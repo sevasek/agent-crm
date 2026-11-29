@@ -14,8 +14,11 @@ from app.services import icp as icp_service
 from app.services import offers as offers_service
 from app.services import pipeline_stages, stage_automations
 from app.services.auth import is_valid_slug
+from app.services.deals import CALL_OUTCOMES
+from app.services.delegated_tasks import TASK_STATUSES, configured_task_owners, default_owner
+from app.services.activities import VALID_TYPES
 from app.services.catalog import (
-    get_or_create_service, get_service, list_services, slug_from_name, update_catalog_service,
+    get_or_create_service, get_service, get_service_by_slug, list_services, slug_from_name, update_catalog_service,
 )
 from app.services.deal_tags import (
     TAG_HELP, define_tag, delete_tag, list_tag_definitions, normalize_tag, rename_tag, tag_colors,
@@ -38,19 +41,38 @@ class CatalogOut(Out):
     stages: list[dict]
     offers: list[dict]
     lost_reasons: list[dict]
+    icp_fields: list[dict]
+    icp_operators: list[dict]
+    tag_fields: list[str]
+    metric_field: str
+    call_outcomes: list[dict]
+    activity_types: list[str]
+    delegated_task_default_owner: str | None = None
+    delegated_task_statuses: list[str]
+    delegated_task_owners: list[str] | None = None  # only when DELEGATED_TASK_OWNERS is set
 
 
 @router.get("/catalog", response_model=CatalogOut)
 def read_catalog():
     """Active services and offers, pipeline stages, lost reasons and the ICP field and operator lists, in one call."""
-    return {
+    payload = {
         "services": [service_brief(s) for s in list_services(active_only=True)],
         "stages": [stage_brief(s) for s in pipeline_stages.list_stages()],
         "offers": [offer_brief(o) for o in offers_service.list_offers(active_only=True)],
         "lost_reasons": [_lost_reason(r) for r in list_lost_reasons()],
         "icp_fields": [{"key": k, "label": v} for k, v in icp_service.MATCHABLE_FIELDS.items()],
         "icp_operators": [{"key": k, "label": v} for k, v in icp_service.OPERATORS.items()],
+        "tag_fields": sorted(icp_service.TAG_FIELDS),
+        "metric_field": icp_service.METRIC_FIELD,
+        "call_outcomes": [{"key": key, "label": label} for key, label, _target in CALL_OUTCOMES],
+        "activity_types": sorted(VALID_TYPES - {"system"}),
+        "delegated_task_default_owner": default_owner(),
+        "delegated_task_statuses": list(TASK_STATUSES),
     }
+    owners = configured_task_owners()
+    if owners:
+        payload["delegated_task_owners"] = owners
+    return payload
 
 
 # ---- services ----
@@ -165,8 +187,10 @@ class OfferList(Out):
 
 
 class OfferCreate(ApiModel):
+    """Scope to a service with `service_id` or `service_slug` (both must agree)."""
     name: str
     service_id: int | None = None
+    service_slug: str | None = None
     price: float | None = None
     currency: str | None = None
     description: str | None = None
@@ -181,6 +205,7 @@ class OfferUpdate(ApiModel):
     """Only the fields you send change. `null` clears service_id, price and the text fields."""
     name: str = None
     service_id: int | None = None
+    service_slug: str | None = None
     price: float | None = None
     currency: str = None
     description: str | None = None
@@ -189,6 +214,20 @@ class OfferUpdate(ApiModel):
     price_anchor: str | None = None
     is_default: bool = None
     active: bool = None
+
+
+def _offer_service(service_id, slug):
+    """(service_id or None, error response or None) from an id and/or a slug."""
+    by_slug = None
+    if slug and slug.strip():
+        by_slug = get_service_by_slug(slug.strip().lower())
+        if not by_slug:
+            return None, json_error("invalid_service", 422, message=f"No service with slug {slug.strip()!r}")
+    if service_id and not get_service(service_id):
+        return None, json_error("invalid_service", 422)
+    if by_slug and service_id and by_slug["id"] != service_id:
+        return None, json_error("scope_conflict", 422, message="service_id and service_slug refer to different services")
+    return (by_slug["id"] if by_slug else service_id) or None, None
 
 
 def _offer_problem(error):
@@ -219,13 +258,14 @@ def create_offer_endpoint(body: OfferCreate):
         return json_error("name_required", 422)
     if body.price is not None and body.price < 0:
         return json_error("invalid_price", 422)
-    if body.service_id and not get_service(body.service_id):
-        return json_error("invalid_service", 422)
-    already = offers_service.find_offer(name, service_id=body.service_id or None)
+    service_id, problem = _offer_service(body.service_id, body.service_slug)
+    if problem:
+        return problem
+    already = offers_service.find_offer(name, service_id=service_id)
     offer, error = offers_service.create_offer(
         name, pitch=body.pitch or "", proof_point=body.proof_point or "",
         price_anchor=body.price_anchor or "", is_default=body.is_default, active=body.active,
-        service_id=body.service_id or None, price=body.price,
+        service_id=service_id, price=body.price,
         currency=(body.currency or "").strip().upper() or "USD", description=body.description or "",
     )
     if error:
@@ -241,9 +281,11 @@ def update_offer_endpoint(offer_id: int, body: OfferUpdate):
         return json_error("no_fields", 422)
     if (fields.get("price") or 0) < 0:
         return json_error("invalid_price", 422)
-    for key in ("pitch", "proof_point", "price_anchor", "description"):
-        if key in fields and fields[key] is None:
-            fields[key] = ""
+    if fields.get("service_slug"):
+        fields["service_id"], problem = _offer_service(fields.get("service_id"), fields["service_slug"])
+        if problem:
+            return problem
+    fields.pop("service_slug", None)
     offer, error = offers_service.update_offer(offer_id, **fields)
     if error:
         return _offer_problem(error)
@@ -353,6 +395,8 @@ class IcpCriterionList(Out):
     has_more: bool
     fields: list[dict]
     operators: list[dict]
+    tag_fields: list[str]
+    metric_field: str
 
 
 class IcpCriterionCreate(ApiModel):
@@ -527,8 +571,25 @@ def _automation_error(error):
     return json_error(error, 409 if error == "name_taken" else 422, message=_AUTOMATION_MESSAGES.get(error))
 
 
+_ACTION_FIELDS = {
+    "delegated_task": {"type", "owner", "title", "brief", "due_in_days"},
+    "spawn_child_deals": {"type", "service_slugs", "service_ids"},
+}
+
+
 def _actions(body_actions):
-    return [a.model_dump(exclude_unset=True) for a in body_actions]
+    """(action dicts, error response). A field the action's type does not use is a 422."""
+    out = []
+    for action in body_actions:
+        sent = action.model_dump(exclude_unset=True)
+        extra = sorted(set(sent) - _ACTION_FIELDS[action.type])
+        if extra:
+            return None, json_error(
+                "field_not_applicable", 422,
+                message=f"{', '.join(extra)} does not apply to a {action.type} action",
+            )
+        out.append(sent)
+    return out, None
 
 
 @router.get("/stage-automations", response_model=AutomationList)
@@ -539,9 +600,12 @@ def list_stage_automations_endpoint(limit: LimitQ = DEFAULT_LIMIT, offset: Offse
 
 @router.post("/stage-automations", status_code=201, response_model=AutomationOne)
 def create_stage_automation_endpoint(body: AutomationCreate):
+    actions, problem = _actions(body.actions)
+    if problem:
+        return problem
     automation, error = stage_automations.create_automation(
         body.name, body.stage_key, service_id=body.service_id, service_slug=body.service_slug,
-        offer_id=body.offer_id, enabled=body.enabled, actions=_actions(body.actions),
+        offer_id=body.offer_id, enabled=body.enabled, actions=actions,
     )
     if error:
         return _automation_error(error)
@@ -551,10 +615,10 @@ def create_stage_automation_endpoint(body: AutomationCreate):
 @router.patch("/stage-automations/{automation_id}", response_model=AutomationOne)
 def update_stage_automation_endpoint(automation_id: int, body: AutomationUpdate):
     fields = body.model_dump(exclude_unset=True, exclude={"actions"})
-    if "service_slug" in fields and fields["service_slug"] is None:
-        fields["service_slug"] = ""
     if "actions" in body.model_fields_set:
-        fields["actions"] = _actions(body.actions)
+        fields["actions"], problem = _actions(body.actions)
+        if problem:
+            return problem
     if not fields:
         return json_error("no_fields", 422)
     automation, error = stage_automations.update_automation(automation_id, **fields)

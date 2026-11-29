@@ -372,9 +372,14 @@ def test_tag_rename_merge_and_delete(client, adm):
 
 def test_campaign_tags_cannot_be_renamed_or_deleted(client, adm):
     deal_id = _tagged_deal("campaign:spring-2026", "plain")
-    for body in ({"new_tag": "other"},):
+    for body in ({"new_tag": "other"}, {"new_tag": "other", "merge": True}):
         resp = client.post("/api/v1/tags/campaign:spring-2026/rename", json=body, headers=adm)
         assert resp.status_code == 409 and resp.json()["error"] == "campaign_tag"
+    for variant in ("CAMPAIGN:spring-2026", "%20Campaign:Spring-2026%20"):
+        assert client.post(f"/api/v1/tags/{variant}/rename", json={"new_tag": "x"}, headers=adm).status_code == 409
+        assert client.delete(f"/api/v1/tags/{variant}", headers=adm).status_code == 409
+    merge_in = client.post("/api/v1/tags/plain/rename", json={"new_tag": " CAMPAIGN:x ", "merge": True}, headers=adm)
+    assert merge_in.status_code == 409
     to_campaign = client.post("/api/v1/tags/plain/rename", json={"new_tag": "campaign:x"}, headers=adm)
     assert to_campaign.status_code == 409 and to_campaign.json()["error"] == "campaign_tag"
     gone = client.delete("/api/v1/tags/campaign:spring-2026", headers=adm)
@@ -390,3 +395,51 @@ def test_openapi_lists_config_routes(client):
         assert path in paths
     assert "ServiceCreate" in client.get("/openapi.json").json()["components"]["schemas"]
     assert deal_tags  # imported for the service-level assertions above
+
+
+def test_catalog_has_the_mcp_list_catalog_fields(client, adm, monkeypatch):
+    monkeypatch.setenv("DELEGATED_TASK_OWNERS", "alice,bob")
+    body = client.get("/api/v1/catalog", headers=adm).json()
+    for key in ("call_outcomes", "activity_types", "delegated_task_statuses", "tag_fields", "icp_fields"):
+        assert body[key], key
+    assert "system" not in body["activity_types"] and "delegated_task_default_owner" in body
+    assert body["delegated_task_owners"] == ["alice", "bob"]
+    assert body["metric_field"] == "company_metric"
+    schema = client.get("/openapi.json").json()["components"]["schemas"]["CatalogOut"]["properties"]
+    assert "call_outcomes" in schema and "icp_operators" in schema
+
+
+def test_offers_take_service_slug(client, adm):
+    sid = create_service("Audit", "audit")
+    other = create_service("Other", "other")
+    made = client.post("/api/v1/offers", json={"name": "O", "service_slug": "AUDIT"}, headers=adm)
+    assert made.status_code == 201 and made.json()["offer"]["service_id"] == sid
+    both = client.post("/api/v1/offers", json={"name": "O", "service_slug": "audit", "service_id": sid}, headers=adm)
+    assert both.status_code == 200
+    bad = client.post("/api/v1/offers", json={"name": "P", "service_slug": "nope"}, headers=adm)
+    assert bad.status_code == 422 and bad.json()["error"] == "invalid_service"
+    clash = client.post("/api/v1/offers", json={"name": "P", "service_slug": "audit", "service_id": other}, headers=adm)
+    assert clash.status_code == 422
+    oid = made.json()["offer"]["id"]
+    moved = client.patch(f"/api/v1/offers/{oid}", json={"service_slug": "other"}, headers=adm)
+    assert moved.json()["offer"]["service_id"] == other
+    assert client.patch(f"/api/v1/offers/{oid}", json={"service_slug": "nope"}, headers=adm).status_code == 422
+
+
+def test_offer_create_dedups_on_the_stored_name(client, adm):
+    first = client.post("/api/v1/offers", json={"name": "Ctl"}, headers=adm)
+    again = client.post("/api/v1/offers", json={"name": "Ctl\u0000"}, headers=adm)
+    assert first.status_code == 201 and again.status_code == 200
+    assert again.json()["status"] == "existing" and again.json()["offer"]["id"] == first.json()["offer"]["id"]
+
+
+def test_action_fields_that_do_not_apply_are_422(client, adm):
+    stage = list_stages()[0]["key"]
+    sid = create_service("Audit", "audit")
+    base = {"name": "A", "stage_key": stage}
+    for action in (_task_action(service_ids=[sid]), {"type": "spawn_child_deals", "service_ids": [sid], "title": "x"}):
+        resp = client.post("/api/v1/stage-automations", json={**base, "actions": [action]}, headers=adm)
+        assert resp.status_code == 422 and resp.json()["error"] == "field_not_applicable"
+    ok = client.post("/api/v1/stage-automations", json={**base, "actions": [_task_action()]}, headers=adm).json()["automation"]
+    patched = client.patch(f"/api/v1/stage-automations/{ok['id']}", json={"actions": [_task_action(service_slugs=["audit"])]}, headers=adm)
+    assert patched.status_code == 422 and patched.json()["error"] == "field_not_applicable"

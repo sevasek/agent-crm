@@ -48,21 +48,30 @@ def delete_api_key(user_id: int, key_id: int) -> bool:
         return cursor.rowcount > 0
 
 
-def verify_api_key(plaintext: str):
-    """Return the matching key row and mark it used, or None."""
+def find_api_key(plaintext: str):
+    """Return the matching key row without marking it used, or None."""
     if not plaintext:
         return None
     with get_db() as db:
         row = db.execute(
             "SELECT * FROM api_keys WHERE key_hash = ?", (_hash_key(plaintext),)
         ).fetchone()
-        if not row:
-            return None
-        db.execute(
-            "UPDATE api_keys SET last_used_at = CURRENT_TIMESTAMP WHERE id = ?", (row["id"],)
-        )
+        return dict(row) if row else None
+
+
+def mark_api_key_used(key_id: int) -> None:
+    with get_db() as db:
+        db.execute("UPDATE api_keys SET last_used_at = CURRENT_TIMESTAMP WHERE id = ?", (key_id,))
         db.commit()
-        return dict(db.execute("SELECT * FROM api_keys WHERE id = ?", (row["id"],)).fetchone())
+
+
+def verify_api_key(plaintext: str):
+    """Return the matching key row and mark it used, or None."""
+    row = find_api_key(plaintext)
+    if not row:
+        return None
+    mark_api_key_used(row["id"])
+    return find_api_key(plaintext)
 
 
 def scope_allows(granted: str, required: str) -> bool:

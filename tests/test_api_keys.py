@@ -1,3 +1,5 @@
+import pytest
+
 from app.services import api_keys
 from app.services.auth import create_user
 from app.services.catalog import create_service
@@ -90,3 +92,61 @@ def test_create_and_revoke_api_key_via_settings_page(logged_in_client):
     assert deleted.status_code == 303
     listing = logged_in_client.get("/settings")
     assert "importer bot" not in listing.text
+
+
+def test_new_key_defaults_to_write_and_rejects_unknown_scope(db):
+    row, _ = api_keys.create_api_key(1, "bot")
+    assert row["scope"] == "write"
+    with pytest.raises(ValueError):
+        api_keys.create_api_key(1, "bot", "root")
+
+
+LEAD = {"leads": [{"name": "X", "service_slug": "consulting"}]}
+
+
+@pytest.mark.parametrize("scope, leads_status, stages_status", [
+    ("read", 401, 401),
+    ("write", 200, 401),
+    ("admin", 200, 200),
+])
+def test_key_scope_gates_each_route(client, db, monkeypatch, scope, leads_status, stages_status):
+    monkeypatch.delenv("CRM_API_KEY", raising=False)
+    monkeypatch.delenv("CRM_STAGES_API_KEY", raising=False)
+    create_service("Consulting", "consulting")
+    user_id = create_user("test@example.com", "Test User", "password123")
+    _, plaintext = api_keys.create_api_key(user_id, "bot", scope)
+    headers = {"X-API-Key": plaintext}
+    assert client.post("/api/v1/leads", json=LEAD, headers=headers).status_code == leads_status
+    assert client.get("/api/v1/stages", headers=headers).status_code == stages_status
+    delete = client.delete("/api/v1/stages/no-such-stage", headers=headers)
+    assert delete.status_code == (401 if stages_status == 401 else 404)
+
+
+def test_deprecated_env_keys_still_work_on_their_own_route_only(client, db, monkeypatch, caplog):
+    monkeypatch.setenv("CRM_API_KEY", "legacy-leads")
+    monkeypatch.setenv("CRM_STAGES_API_KEY", "legacy-stages")
+    monkeypatch.setattr("app.routers.api._warned_legacy_keys", set())
+    create_service("Consulting", "consulting")
+    leads = {"X-API-Key": "legacy-leads"}
+    stages = {"X-API-Key": "legacy-stages"}
+    with caplog.at_level("WARNING", logger="app.routers.api"):
+        assert client.post("/api/v1/leads", json=LEAD, headers=leads).status_code == 200
+        assert client.get("/api/v1/stages", headers=stages).status_code == 200
+    assert "CRM_API_KEY is deprecated" in caplog.text
+    assert "CRM_STAGES_API_KEY is deprecated" in caplog.text
+    assert client.get("/api/v1/stages", headers=leads).status_code == 401
+    assert client.post("/api/v1/leads", json=LEAD, headers=stages).status_code == 401
+
+
+def test_settings_page_creates_key_with_chosen_scope(logged_in_client):
+    page = logged_in_client.get("/settings")
+    csrf = page.text.split('name="csrf_token" value="')[1].split('"')[0]
+    logged_in_client.post(
+        "/settings/api-keys/new",
+        data={"label": "stage bot", "scope": "admin", "csrf_token": csrf},
+    )
+    logged_in_client.post(
+        "/settings/api-keys/new",
+        data={"label": "bad", "scope": "root", "csrf_token": csrf},
+    )
+    assert [(k["label"], k["scope"]) for k in api_keys.list_api_keys(1)] == [("stage bot", "admin")]

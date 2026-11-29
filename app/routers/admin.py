@@ -1867,11 +1867,14 @@ async def account_settings(request: Request, user=Depends(require_login)):
 @router.post("/settings/api-keys/new")
 async def create_api_key_submit(
     request: Request,
-    label: str = Form(""), csrf_token: str = Form(...), user=Depends(require_login),
+    label: str = Form(""), scope: str = Form("write"),
+    csrf_token: str = Form(...), user=Depends(require_login),
 ):
     if not validate_csrf_token(csrf_token, get_session_cookie(request)):
         return RedirectResponse("/settings", status_code=303)
-    _, new_key = api_keys_service.create_api_key(user["id"], label)
+    if scope not in api_keys_service.SCOPES:
+        return RedirectResponse("/settings", status_code=303)
+    _, new_key = api_keys_service.create_api_key(user["id"], label, scope)
     # Rendered directly (not redirected) so the plaintext key can be shown
     # once — it's never recoverable after this response, since only its hash
     # is stored.

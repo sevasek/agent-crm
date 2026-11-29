@@ -1,10 +1,11 @@
 import json
+import logging
 import math
 
 from fastapi import APIRouter, Request, Header
 from fastapi.responses import JSONResponse, Response
 
-from app.services.api_keys import verify_api_key
+from app.services.api_keys import scope_allows, verify_api_key
 from app.services.auth import (
     check_env_api_key,
     check_rate_limit_retry,
@@ -15,6 +16,8 @@ from app.services.auth import (
 from app.services.client_ip import get_client_ip, ip_allowlist_permits
 from app.services.leads import DEPRECATION_TYPE_OMITTED, ingest_lead
 from app.services import pipeline_stages
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/api/v1", tags=["api"])
 
@@ -29,37 +32,46 @@ def _json_error(error: str, status_code: int, *, close: bool = False):
     return JSONResponse({"error": error}, status_code=status_code, headers=headers)
 
 
-def _leads_api_identity(x_api_key: str) -> str | None:
-    # Per-user keys created in Account Settings are checked first (the
-    # intended path going forward); CRM_API_KEY stays as a legacy shared
-    # fallback for bots already configured with it. Settings keys do not
-    # authorize /mcp or /api/v1/stages.
-    if x_api_key:
-        row = verify_api_key(x_api_key)
-        if row:
-            return user_key_rate_limit_identity(row["id"])
-    if check_env_api_key(x_api_key, "CRM_API_KEY"):
-        return env_key_rate_limit_identity("CRM_API_KEY")
-    return None
+def _key_identity(required_scope: str, legacy_env: str):
+    """Return identity_fn(x_api_key) -> rate-limit identity or None.
+
+    A per-user key from Account Settings must carry `required_scope` (or a
+    higher one). `legacy_env` is the shared env secret this route accepted
+    before scoped keys; it still works but is deprecated (#217) and is
+    removed with MCP (#220).
+    """
+    def identity(x_api_key: str) -> str | None:
+        if x_api_key:
+            row = verify_api_key(x_api_key)
+            if row:
+                if scope_allows(row.get("scope") or "", required_scope):
+                    return user_key_rate_limit_identity(row["id"])
+                return None
+        if check_env_api_key(x_api_key, legacy_env):
+            _warn_legacy_key(legacy_env)
+            return env_key_rate_limit_identity(legacy_env)
+        return None
+    return identity
 
 
-def _stages_api_identity(x_api_key: str) -> str | None:
-    # Deliberately a separate secret from CRM_API_KEY. That key is the
-    # lead-ingest credential — proxy-allowlisted for "post a lead",
-    # nothing more. Pipeline config (stage roles, reorder, delete) is a much
-    # bigger blast radius than ingest, so it gets its own key rather than
-    # inheriting whatever trust CRM_API_KEY already carries elsewhere.
-    if check_env_api_key(x_api_key, "CRM_STAGES_API_KEY"):
-        return env_key_rate_limit_identity("CRM_STAGES_API_KEY")
-    return None
+_warned_legacy_keys: set[str] = set()
+
+
+def _warn_legacy_key(env_name: str) -> None:
+    # Once per process, so a busy bot does not flood the log.
+    if env_name not in _warned_legacy_keys:
+        _warned_legacy_keys.add(env_name)
+        logger.warning(
+            "%s is deprecated: create a scoped key in Account Settings instead", env_name,
+        )
+
+
+_leads_api_identity = _key_identity("write", "CRM_API_KEY")
+_stages_api_identity = _key_identity("admin", "CRM_STAGES_API_KEY")
 
 
 def _check_api_key(x_api_key: str) -> bool:
     return _leads_api_identity(x_api_key) is not None
-
-
-def _check_stages_api_key(x_api_key: str) -> bool:
-    return _stages_api_identity(x_api_key) is not None
 
 
 # Separate lists. Unset = no IP restriction (other clients, local dev).
@@ -201,10 +213,10 @@ async def create_leads(request: Request, x_api_key: str = Header(default="")):
 # The deal pipeline (new -> contacted -> qualified -> ... -> won/lost) is
 # configurable, not hardcoded — see app.services.pipeline_stages. These
 # endpoints let a script or agent read/reshape the workflow as the business
-# learns what it takes to close and upsell. Gated by CRM_STAGES_API_KEY, a
-# secret deliberately separate from CRM_API_KEY (leads/ingest) — pipeline
-# config (roles, reorder, delete) is a much bigger blast radius than "post a
-# lead", so it doesn't inherit whatever trust the ingest key carries.
+# learns what it takes to close and upsell. Gated by an `admin`-scope key
+# (or the deprecated CRM_STAGES_API_KEY): pipeline config (roles, reorder,
+# delete) is a much bigger blast radius than "post a lead", so a `write`
+# key that can ingest leads cannot reshape the pipeline.
 
 _STAGE_BOOL_FIELDS = ("is_default", "is_qualified_pool", "triggers_nurture", "is_won", "is_lost")
 

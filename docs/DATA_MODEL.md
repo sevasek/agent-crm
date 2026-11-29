@@ -279,8 +279,9 @@ The pipeline itself, in board-column order. `deals.stage` stores the `key`.
 
 Seeded once on first start, then just data. Edit it in `/admin/stages`, or with
 `GET / POST / PATCH / DELETE /api/v1/stages` and `POST /api/v1/stages/reorder`
-(gated by `CRM_STAGES_API_KEY`, deliberately separate from the ingest key
-because reshaping the pipeline has a larger blast radius than posting a lead).
+(gated by an `admin`-scope API key, or the deprecated `CRM_STAGES_API_KEY`.
+A `write` key that can post leads cannot reshape the pipeline, because that
+has a larger blast radius).
 
 Default stages: `new` (default) → `contacted` → `qualified` (call-queue pool) →
 `nurture` (triggers nurture) → `proposal` → `won` / `lost`.
@@ -626,8 +627,9 @@ deal, moving between two `is_won` stages, or entering `is_lost` does not fire.
 
 ## Lead ingest
 
-**`POST /api/v1/leads`** takes up to 100 items per call (`X-API-Key:
-$CRM_API_KEY`, header only, fail-closed when unset, rate-limited, body capped).
+**`POST /api/v1/leads`** takes up to 100 items per call (`X-API-Key:` a
+`write`-scope key, or the deprecated `CRM_API_KEY`; header only, rate-limited,
+body capped).
 The CLI `scripts/inject_leads.py` runs the same logic in-process.
 
 Default `type` is **lead**. That creates a deal record only — no partner.

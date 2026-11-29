@@ -24,8 +24,8 @@ as `vX.Y.Z` and `latest`, as documented in the README.
 - Delete a partner or deal: `DELETE /api/v1/partners/{id}` and
   `DELETE /api/v1/deals/{id}`. A delete that would orphan linked records is
   refused with 409; `?cascade=true` removes the record's own dependents and
-  is the privacy-erasure path; other partners' merged records are kept and
-  listed by id. Rules in `docs/DATA_MODEL.md` (#209).
+  is the privacy-erasure path; it answers 200 with what was deleted, and other
+  partners' merged records are kept and listed by id. Rules in `docs/DATA_MODEL.md` (#209).
 - API keys have a scope: `read`, `write` or `admin` (migration 17). Choose it
   when creating a key in Account Settings. Lead ingest needs `write`;
   `/api/v1/stages` changes need `admin`, so a per-user key can now configure

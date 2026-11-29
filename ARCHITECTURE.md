@@ -98,8 +98,9 @@ the model to copy.
 - **`status` only on create:** 201 `created`, or 200 `existing` /
   `duplicate_open_deal` when it would duplicate. Updates and other changes
   return just the record: the HTTP code says it worked.
-- **Status codes:** 201 on create, 204 on delete (200 with a body when the
-  delete has something to report), 404 `not_found`, 409 for a state conflict
+- **Status codes:** 201 on create, 200 on delete with
+  `{"deleted": {"id": N, ...}}` (partners and deals add counts and
+  `merge_sources_unlinked` / `merge_targets` lists; never 204), 404 `not_found`, 409 for a state conflict
   (`blocking` holds counts), 411 `length_required` for a body with no
   Content-Length, 422 for validation, 403 `insufficient_scope` / 401
   `invalid_api_key` for auth (a valid key with too low a scope is 403, counted

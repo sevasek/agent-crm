@@ -3,7 +3,7 @@
 from typing import Annotated, Literal
 
 from fastapi import Query
-from fastapi.responses import JSONResponse, Response
+from fastapi.responses import JSONResponse
 from pydantic import Field
 
 from app.routers.api_common import (
@@ -488,15 +488,12 @@ def restore_deal_endpoint(deal_id: int):
     return {"deal": deal_brief(deal)}
 
 
-@router.delete(
-    "/deals/{deal_id}", status_code=204, response_class=Response,
-    responses={200: {"model": DeleteOut, "description": "Deleted; other records had merge links, listed by id"}},
-)
+@router.delete("/deals/{deal_id}", response_model=DeleteOut)
 def delete_deal_endpoint(deal_id: int, cascade: bool = False):
-    """Permanently delete a deal record. 409 if it has child deals or linked records; `cascade=true` removes the deal's own records. Returns 204, or 200 listing other records that had merge links (see docs/DATA_MODEL.md)."""
+    """Permanently delete a deal record. 409 if it has child deals or linked records; `cascade=true` removes the deal's own records. Returns 200 with what was deleted and the ids of other records that had merge links (see docs/DATA_MODEL.md)."""
     result, code = delete_deal(deal_id, cascade=cascade)
     if code == "not_found":
         return _error("not_found", 404)
     if code:
         return _error(code, 409, blocking=result)
-    return delete_response(result)
+    return delete_response(deal_id, result)

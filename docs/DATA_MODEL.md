@@ -442,10 +442,10 @@ Why: a company's people and a deal's children are other records with their own d
 
 **Another partner's records are never deleted.** A deal that belongs to a different partner (or to none) and was merged into a deleted deal keeps its row. Only its `merged_into_id` is cleared. A merge copies the source's empty-field contact data (email, phone and so on) onto the target, so a record the deleted deal was merged into may still hold the erased person's data.
 
-When there are such records the delete answers `200` instead of `204`, with:
+A successful delete answers `200` with what was removed and the merge links (empty lists when there are none):
 
 ```json
-{"deleted": {"deals": 1, "activities": 3}, "merge_sources_unlinked": [41], "merge_targets": [57]}
+{"deleted": {"id": 12, "deals": 1, "activities": 3}, "merge_sources_unlinked": [41], "merge_targets": [57]}
 ```
 
 `merge_sources_unlinked` are other records that were merged into the deleted ones (now unlinked). `merge_targets` are records the deleted ones were merged into (they may hold copied contact fields). Review them and delete by id if the data must go.

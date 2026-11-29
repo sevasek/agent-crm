@@ -214,7 +214,9 @@ def _count(db, table, where="1=1", params=()):
 
 def test_delete_bare_partner(client, db, rw):
     pid = create_partner("Junk")
-    assert client.delete(f"/api/v1/partners/{pid}", headers=rw).status_code == 204
+    resp = client.delete(f"/api/v1/partners/{pid}", headers=rw)
+    assert resp.status_code == 200
+    assert resp.json() == {"deleted": {"id": pid}, "merge_sources_unlinked": [], "merge_targets": []}
     assert get_partner(pid) is None
     assert client.delete(f"/api/v1/partners/{pid}", headers=rw).status_code == 404
 
@@ -237,8 +239,8 @@ def test_delete_company_with_people_is_refused_even_with_cascade(client, db, rw)
     resp = client.delete(f"/api/v1/partners/{company}?cascade=true", headers=rw)
     assert resp.status_code == 409 and resp.json() == {"error": "has_people", "blocking": {"people": 1}}
     assert get_partner(person) is not None and get_partner(company) is not None
-    assert client.delete(f"/api/v1/partners/{person}", headers=rw).status_code == 204
-    assert client.delete(f"/api/v1/partners/{company}", headers=rw).status_code == 204
+    assert client.delete(f"/api/v1/partners/{person}", headers=rw).status_code == 200
+    assert client.delete(f"/api/v1/partners/{company}", headers=rw).status_code == 200
 
 
 def test_cascade_leaves_no_trace_of_the_partner(client, db, rw):
@@ -258,7 +260,7 @@ def test_cascade_leaves_no_trace_of_the_partner(client, db, rw):
             "INSERT INTO delegated_tasks (deal_id, partner_id, title) VALUES (?, ?, 't')", (deal_id, pid))
         conn.commit()
 
-    assert client.delete(f"/api/v1/partners/{pid}?cascade=true", headers=rw).status_code == 204
+    assert client.delete(f"/api/v1/partners/{pid}?cascade=true", headers=rw).status_code == 200
 
     assert _count(db, "partners", "id = ?", (pid,)) == 0
     assert _count(db, "deals", "id IN (?, ?)", (deal_id, child_id)) == 0
@@ -320,5 +322,5 @@ def test_cascade_removes_the_partners_own_merged_duplicates(client, db, rw):
     deal_id = create_deal(pid, service_id)
     dup_id = create_deal(pid, create_service("Training", "training"))
     _merge_into(db, dup_id, deal_id)
-    assert client.delete(f"/api/v1/partners/{pid}?cascade=true", headers=rw).status_code == 204
+    assert client.delete(f"/api/v1/partners/{pid}?cascade=true", headers=rw).status_code == 200
     assert _count(db, "deals", "id IN (?, ?)", (deal_id, dup_id)) == 0

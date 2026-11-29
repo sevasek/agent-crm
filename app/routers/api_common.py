@@ -61,16 +61,15 @@ class Out(BaseModel):
 
 
 class DeleteOut(Out):
-    """200 body of a delete that left merge links behind (otherwise 204, no body)."""
+    """200 body of every delete. `deleted` always has `id`; the lists are empty when there is nothing to report."""
     deleted: dict[str, int]
     merge_sources_unlinked: list[int]
     merge_targets: list[int]
 
 
-def delete_response(result: dict):
-    """204, or 200 with the ids of other records that had merge links to the deleted ones."""
-    if not result["merge_sources_unlinked"] and not result["merge_targets"]:
-        return Response(status_code=204)
+def delete_response(record_id: int, result: dict):
+    """The 200 body of a delete: what was removed, plus merge links to other records."""
+    result["deleted"] = {"id": record_id, **result["deleted"]}
     return JSONResponse(result)
 
 

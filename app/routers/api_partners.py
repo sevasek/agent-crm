@@ -3,7 +3,7 @@
 from typing import Annotated, Literal
 
 from fastapi import Query
-from fastapi.responses import JSONResponse, Response
+from fastapi.responses import JSONResponse
 
 from app.routers.api_common import (
     ApiModel, DEFAULT_LIMIT, DeleteOut, LimitQ, OffsetQ, Out, api_router, delete_response,
@@ -265,15 +265,12 @@ def update_partner_tags(partner_id: int, body: PartnerTagsUpdate):
     return {"tags": tags_for_partner(partner_id)}
 
 
-@router.delete(
-    "/partners/{partner_id}", status_code=204, response_class=Response,
-    responses={200: {"model": DeleteOut, "description": "Deleted; other records had merge links, listed by id"}},
-)
+@router.delete("/partners/{partner_id}", response_model=DeleteOut)
 def delete_partner_endpoint(partner_id: int, cascade: bool = False):
-    """Permanently delete a partner. 409 if it still has people or linked records; `cascade=true` removes the partner's own records. Returns 204, or 200 listing other records that had merge links (see docs/DATA_MODEL.md)."""
+    """Permanently delete a partner. 409 if it still has people or linked records; `cascade=true` removes the partner's own records. Returns 200 with what was deleted and the ids of other records that had merge links (see docs/DATA_MODEL.md)."""
     result, error = delete_partner(partner_id, cascade=cascade)
     if error == "not_found":
         return _not_found()
     if error:
         return json_error(error, 409, blocking=result)
-    return delete_response(result)
+    return delete_response(partner_id, result)

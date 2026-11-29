@@ -289,7 +289,7 @@ def test_delete_deal_requires_cascade_for_its_records(client, db, rw, world):
     assert _count(db, "activities", "deal_id = ?", (deal_id,)) >= 1
     assert _count(db, "deal_tags", "deal_id = ?", (deal_id,)) == 1
 
-    assert client.delete(f"/api/v1/deals/{deal_id}?cascade=true", headers=rw).status_code == 204
+    assert client.delete(f"/api/v1/deals/{deal_id}?cascade=true", headers=rw).status_code == 200
     assert get_deal(deal_id) is None
     assert _count(db, "activities", "deal_id = ?", (deal_id,)) == 0
     assert _count(db, "deal_tags", "deal_id = ?", (deal_id,)) == 0
@@ -307,7 +307,7 @@ def test_delete_deal_removes_delegated_tasks_on_cascade_only(client, db, rw, wor
         conn.commit()
     assert client.delete(f"/api/v1/deals/{deal_id}", headers=rw).json()["blocking"] == {"delegated_tasks": 1}
     assert _count(db, "delegated_tasks", "deal_id = ?", (deal_id,)) == 1
-    assert client.delete(f"/api/v1/deals/{deal_id}?cascade=true", headers=rw).status_code == 204
+    assert client.delete(f"/api/v1/deals/{deal_id}?cascade=true", headers=rw).status_code == 200
     assert _count(db, "delegated_tasks", "deal_id = ?", (deal_id,)) == 0
 
 
@@ -319,14 +319,14 @@ def test_delete_deal_with_children_is_refused_even_with_cascade(client, db, rw, 
     assert resp.json() == {"error": "has_child_deals", "blocking": {"child_deals": 1}}
     assert get_deal(parent) is not None and get_deal(child) is not None
     assert _count(db, "activities", "deal_id = ?", (parent,)) >= 1
-    assert client.delete(f"/api/v1/deals/{child}?cascade=true", headers=rw).status_code == 204
-    assert client.delete(f"/api/v1/deals/{parent}?cascade=true", headers=rw).status_code == 204
+    assert client.delete(f"/api/v1/deals/{child}?cascade=true", headers=rw).status_code == 200
+    assert client.delete(f"/api/v1/deals/{parent}?cascade=true", headers=rw).status_code == 200
 
 
 def test_delete_deal_keeps_partner_and_other_deals(client, db, rw, world):
     keep = create_deal(world["partner_id"], world["service_id"])
     gone = create_deal(world["partner_id"], create_service("Training", "training"))
-    assert client.delete(f"/api/v1/deals/{gone}?cascade=true", headers=rw).status_code == 204
+    assert client.delete(f"/api/v1/deals/{gone}?cascade=true", headers=rw).status_code == 200
     assert get_deal(keep) is not None
     assert list_activities_for_deal(keep)
     assert _count(db, "partners", "id = ?", (world["partner_id"],)) == 1

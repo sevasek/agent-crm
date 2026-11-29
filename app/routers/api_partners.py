@@ -1,12 +1,13 @@
 """/api/v1 partners: search, read, create, update, tags, delete."""
 
-from typing import Annotated
+from typing import Annotated, Literal
 
 from fastapi import Query
 from fastapi.responses import JSONResponse, Response
 
 from app.routers.api_common import (
-    ApiModel, DEFAULT_LIMIT, LimitQ, OffsetQ, api_router, json_error, slice_page,
+    ApiModel, DEFAULT_LIMIT, DeleteOut, LimitQ, OffsetQ, Out, api_router, delete_response,
+    json_error, slice_page,
 )
 from app.serialize import activity_brief, deal_brief, partner_brief
 from app.services import pipeline_stages
@@ -23,6 +24,29 @@ from app.services.partners import (
 )
 
 router = api_router(tags=["partners"])
+
+
+class PartnerBrief(Out):
+    id: int
+    name: str | None = None
+    is_company: bool | None = None
+
+
+class PartnerOne(Out):
+    partner: PartnerBrief
+
+
+class PartnerCreated(PartnerOne):
+    status: Literal["created", "existing"]
+
+
+class PartnerList(Out):
+    partners: list[PartnerBrief]
+    has_more: bool
+
+
+class TagsOut(Out):
+    tags: list[str]
 
 
 class PartnerCreate(ApiModel):
@@ -47,9 +71,10 @@ class PartnerCreate(ApiModel):
 
 
 class PartnerUpdate(ApiModel):
-    """Only the fields you send change. By default only empty fields are filled."""
-    name: str | None = None
-    is_company: bool | None = None
+    """Only the fields you send change. By default only empty fields are filled.
+    `null` clears a field, except `name`, `is_company` and `fill_empty_only`, which cannot be null."""
+    name: str = None  # not nullable: an explicit null is a 422
+    is_company: bool = None
     parent_id: int | None = None
     email: str | None = None
     phone: str | None = None
@@ -96,7 +121,7 @@ def _with_metrics(partner):
     return partner
 
 
-@router.get("/partners")
+@router.get("/partners", response_model=PartnerList)
 def search_partners(
     q: str = "",
     tag: Annotated[list[str] | None, Query()] = None,
@@ -126,7 +151,7 @@ def search_partners(
     return {"partners": out, "has_more": has_more}
 
 
-@router.get("/partners/{partner_id}")
+@router.get("/partners/{partner_id}", response_model=PartnerOne)
 def read_partner(partner_id: int, activity_limit: Annotated[int, Query(ge=0, le=100)] = 10):
     """The partner with its company, people, deals, leads and recent activity."""
     partner = get_partner(partner_id)
@@ -158,7 +183,10 @@ def read_partner(partner_id: int, activity_limit: Annotated[int, Query(ge=0, le=
     }}
 
 
-@router.post("/partners", status_code=201)
+@router.post(
+    "/partners", status_code=201, response_model=PartnerCreated,
+    responses={200: {"model": PartnerCreated, "description": "An email match: the existing partner, status `existing`"}},
+)
 def create_partner_endpoint(body: PartnerCreate):
     """Create a partner. An email that already exists returns that partner with status `existing` (200)."""
     name = body.name.strip()
@@ -176,15 +204,19 @@ def create_partner_endpoint(body: PartnerCreate):
     return {"partner": partner_brief(get_partner(partner_id)), "status": "created"}
 
 
-@router.patch("/partners/{partner_id}")
+@router.patch("/partners/{partner_id}", response_model=PartnerOne)
 def update_partner_endpoint(partner_id: int, body: PartnerUpdate):
-    """Update a partner. With `fill_empty_only` (default) only empty fields change and `is_company` is left alone."""
+    """Update a partner. With `fill_empty_only` (default) only empty fields change and `is_company` is left alone; an unchanged result is still 200 with the record."""
     partner = get_partner(partner_id)
     if not partner:
         return _not_found()
     updates = body.model_dump(exclude_unset=True, exclude={"fill_empty_only"})
     if not updates:
         return json_error("no_fields", 422)
+    if "name" in updates:
+        updates["name"] = updates["name"].strip()
+        if not updates["name"]:
+            return json_error("name_required", 422)
     problem = _parent_problem(updates.get("parent_id"), partner_id)
     if problem:
         return problem
@@ -200,19 +232,19 @@ def update_partner_endpoint(partner_id: int, body: PartnerUpdate):
                 applied[field] = value
         updates = applied
         if not updates:
-            return {"partner": partner_brief(partner), "status": "unchanged"}
+            return {"partner": partner_brief(partner)}
     update_partner(partner_id, **updates)
-    return {"partner": partner_brief(get_partner(partner_id)), "status": "updated"}
+    return {"partner": partner_brief(get_partner(partner_id))}
 
 
-@router.get("/partners/{partner_id}/tags")
+@router.get("/partners/{partner_id}/tags", response_model=TagsOut)
 def read_partner_tags(partner_id: int):
     if not get_partner(partner_id):
         return _not_found()
     return {"tags": tags_for_partner(partner_id)}
 
 
-@router.patch("/partners/{partner_id}/tags")
+@router.patch("/partners/{partner_id}/tags", response_model=TagsOut)
 def update_partner_tags(partner_id: int, body: PartnerTagsUpdate):
     if not get_partner(partner_id):
         return _not_found()
@@ -233,12 +265,15 @@ def update_partner_tags(partner_id: int, body: PartnerTagsUpdate):
     return {"tags": tags_for_partner(partner_id)}
 
 
-@router.delete("/partners/{partner_id}", status_code=204)
+@router.delete(
+    "/partners/{partner_id}", status_code=204, response_class=Response,
+    responses={200: {"model": DeleteOut, "description": "Deleted; other records had merge links, listed by id"}},
+)
 def delete_partner_endpoint(partner_id: int, cascade: bool = False):
-    """Permanently delete a partner. 409 if it still has people or linked records; `cascade=true` removes the linked records."""
-    blocking, error = delete_partner(partner_id, cascade=cascade)
+    """Permanently delete a partner. 409 if it still has people or linked records; `cascade=true` removes the partner's own records. Returns 204, or 200 listing other records that had merge links (see docs/DATA_MODEL.md)."""
+    result, error = delete_partner(partner_id, cascade=cascade)
     if error == "not_found":
         return _not_found()
     if error:
-        return json_error(error, 409, blocking=blocking)
-    return Response(status_code=204)
+        return json_error(error, 409, blocking=result)
+    return delete_response(result)

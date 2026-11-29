@@ -12,12 +12,15 @@ parses the body, so an unauthenticated caller never gets a body parsed.
 
 from typing import Annotated
 
-from fastapi import APIRouter, Query, Request
+from fastapi import APIRouter, Query, Request, Security
+from fastapi.security import APIKeyHeader
+from fastapi.exception_handlers import http_exception_handler
 from fastapi.exceptions import RequestValidationError
 from fastapi.exception_handlers import request_validation_exception_handler
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, Response
 from fastapi.routing import APIRoute
 from pydantic import BaseModel, ConfigDict
+from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app.serialize import paginate
 from app.services.api_keys import find_api_key, mark_api_key_used, scope_allows
@@ -38,8 +41,52 @@ OffsetQ = Annotated[int, Query(ge=0)]
 
 
 class ApiModel(BaseModel):
-    """Base for request bodies. Unknown fields are a 422, so a typo is not silently dropped."""
-    model_config = ConfigDict(extra="forbid")
+    """Base for request bodies. Unknown fields are a 422, so a typo is not silently dropped.
+    NaN and Infinity are rejected. An explicit `null` clears a nullable field; a field
+    declared without `| None` rejects it."""
+    model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
+
+
+class ErrorOut(BaseModel):
+    """Every error body. `blocking` is on 409s, `details` on `validation_error`."""
+    error: str
+    message: str | None = None
+    details: list[dict] | None = None
+    blocking: dict | None = None
+
+
+class Out(BaseModel):
+    """Base for response models: the named fields are documented, the rest pass through."""
+    model_config = ConfigDict(extra="allow")
+
+
+class DeleteOut(Out):
+    """200 body of a delete that left merge links behind (otherwise 204, no body)."""
+    deleted: dict[str, int]
+    merge_sources_unlinked: list[int]
+    merge_targets: list[int]
+
+
+def delete_response(result: dict):
+    """204, or 200 with the ids of other records that had merge links to the deleted ones."""
+    if not result["merge_sources_unlinked"] and not result["merge_targets"]:
+        return Response(status_code=204)
+    return JSONResponse(result)
+
+
+_ERRORS = {
+    401: "invalid_api_key: missing or unknown X-API-Key",
+    403: "insufficient_scope: the key's scope is too low",
+    404: "not_found",
+    409: "The request conflicts with the record's state; see `blocking`",
+    411: "length_required: send a Content-Length header with a body",
+    413: "payload_too_large",
+    415: "unsupported_media_type: send application/json",
+    422: "validation_error (with `details`), invalid_json, or a named rule such as invalid_stage",
+    429: "rate_limited (see Retry-After)",
+}
+ERROR_RESPONSES = {code: {"model": ErrorOut, "description": text} for code, text in _ERRORS.items()}
+_api_key_header = APIKeyHeader(name="X-API-Key", auto_error=False, description="Per-user API key")
 
 
 def json_error(error: str, status_code: int, *, close: bool = False, **extra):
@@ -136,7 +183,7 @@ def scoped_identity(required_scope: str):
     return identity
 
 
-async def _gate(request: Request, required_scope: str):
+async def _gate(request: Request, required_scope: str, query_params: set):
     """Auth + rate limit, then body cap and content type. Returns an error response or None."""
     blocked = api_rate_limited(
         request, request.headers.get("x-api-key", ""), RATE_LIMIT_ACTION,
@@ -146,15 +193,15 @@ async def _gate(request: Request, required_scope: str):
         return blocked
     if content_length_exceeds_cap(request):
         return json_error("payload_too_large", 413, close=True)
+    unknown = sorted(set(request.query_params) - query_params)
+    if unknown:
+        details = [{"loc": ["query", name], "msg": "unknown query parameter"} for name in unknown]
+        return json_error("validation_error", 422, details=details)
     if body_is_present(request):
         if not is_json_content_type(request.headers.get("content-type") or ""):
             return json_error("unsupported_media_type", 415, close=True)
         if request.headers.get("content-length") is None:
-            # Chunked upload: no declared size, so read it under the cap here.
-            raw = await read_body_capped(request)
-            if raw is None:
-                return json_error("payload_too_large", 413, close=True)
-            request._body = raw  # Starlette's own cache; the handler reads it from here.
+            return json_error("length_required", 411, close=True)
     return None
 
 
@@ -165,9 +212,10 @@ class ApiRoute(APIRoute):
     def get_route_handler(self):
         handler = super().get_route_handler()
         needed = "read" if self.methods <= {"GET", "HEAD"} else self.write_scope
+        declared = {p.alias for p in self.dependant.query_params}
 
         async def gated(request: Request):
-            denied = await _gate(request, needed)
+            denied = await _gate(request, needed, declared)
             return denied if denied else await handler(request)
 
         return gated
@@ -180,12 +228,18 @@ class AdminApiRoute(ApiRoute):
 def api_router(*, config: bool = False, **kwargs) -> APIRouter:
     """A /api/v1 router. `config=True` for configuration resources: writes need `admin`."""
     return APIRouter(
-        prefix="/api/v1", route_class=AdminApiRoute if config else ApiRoute, **kwargs,
+        prefix="/api/v1",
+        route_class=AdminApiRoute if config else ApiRoute,
+        dependencies=[Security(_api_key_header)],  # documents the scheme; _gate does the check
+        responses=ERROR_RESPONSES,
+        **kwargs,
     )
 
 
 def slice_page(rows, limit: int, offset: int):
     """(rows for this page, has_more) from a full list."""
+    # ponytail: callers load the whole list, then slice. Fine while a table fits in
+    # memory; push LIMIT/OFFSET (with an id tiebreak in ORDER BY) into the service when it doesn't.
     return paginate(list(rows)[offset:], limit)
 
 
@@ -193,5 +247,16 @@ async def api_validation_handler(request: Request, exc: RequestValidationError):
     """422 in the API error shape for /api/v1; other routes keep FastAPI's default."""
     if not request.url.path.startswith("/api/v1"):
         return await request_validation_exception_handler(request, exc)
-    details = [{"loc": list(e["loc"]), "msg": e["msg"]} for e in exc.errors()]
+    errors = exc.errors()
+    if any(e["type"] == "json_invalid" for e in errors):
+        return json_error("invalid_json", 422)
+    details = [{"loc": list(e["loc"]), "msg": e["msg"]} for e in errors]
     return json_error("validation_error", 422, details=details)
+
+
+async def api_http_exception_handler(request: Request, exc: StarletteHTTPException):
+    """Unknown paths and wrong methods under /api/v1 use the API error shape."""
+    code = {404: "not_found", 405: "method_not_allowed"}.get(exc.status_code)
+    if not request.url.path.startswith("/api/v1") or not code:
+        return await http_exception_handler(request, exc)
+    return JSONResponse({"error": code}, status_code=exc.status_code, headers=exc.headers)

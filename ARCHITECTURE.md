@@ -91,20 +91,42 @@ the model to copy.
   `api_router`'s gate. Do not repeat them in an endpoint.
 - **Shapes:** one record is `{"<singular>": {...}}`; a list is
   `{"<plural>": [...], "has_more": bool}` taking `limit` (default 50, max 200)
-  and `offset` (`LimitQ`, `OffsetQ`, `slice_page`). A small set that is not a
-  page (a partner's tags) is `{"tags": [...]}`. Create returns the record and a
-  `status` (`created`, or `existing` / `duplicate_open_deal` with 200 when it
-  would duplicate); updates return the record and `status`.
-- **Status codes:** 201 on create, 204 on delete, 404 `not_found`, 409 for a
-  state conflict (`blocking` holds counts), 422 for validation.
+  and `offset` (`LimitQ`, `OffsetQ`, `slice_page`). `has_more` means "ask for
+  the next offset" and nothing else; a capped batch operation says
+  `truncated`. A small set that is not a page (a partner's tags) is
+  `{"tags": [...]}`.
+- **`status` only on create:** 201 `created`, or 200 `existing` /
+  `duplicate_open_deal` when it would duplicate. Updates and other changes
+  return just the record: the HTTP code says it worked.
+- **Status codes:** 201 on create, 204 on delete (200 with a body when the
+  delete has something to report), 404 `not_found`, 409 for a state conflict
+  (`blocking` holds counts), 411 `length_required` for a body with no
+  Content-Length, 422 for validation, 403 `insufficient_scope` / 401
+  `invalid_api_key` for auth (a valid key with too low a scope is 403, counted
+  in that key's own rate-limit bucket; an unknown key is 401). Unknown paths
+  and wrong methods under `/api/v1` are `{"error": "not_found"}` /
+  `{"error": "method_not_allowed"}`.
 - **Errors** are `{"error": "<code>"}` (`json_error`), optionally with
   `message`. Pydantic validation errors become
-  `{"error": "validation_error", "details": [...]}`.
+  `{"error": "validation_error", "details": [...]}`; malformed JSON is
+  `{"error": "invalid_json"}`; an unknown query parameter is a 422
+  `validation_error` (the gate checks it against the endpoint's declared
+  parameters). All of these are `ErrorOut` in OpenAPI.
 - **Request bodies are Pydantic models** that extend `ApiModel` (unknown fields
-  are a 422), so `/openapi.json` documents them. Use `model_fields_set` to tell
-  "sent null" from "not sent".
+  are a 422, NaN and Infinity are rejected), so `/openapi.json` documents them.
+  `null` is the only way to clear a nullable field; declare a field without
+  `| None` (`name: str = None`) when null must be rejected. Use
+  `model_fields_set` to tell "sent null" from "not sent".
+- **Every endpoint declares `response_model=`** (subclass `Out` from
+  `api_common.py`; name the keys a client relies on, extras pass through) and
+  lists extra 2xx outcomes in `responses=`. `api_router` already adds the
+  `X-API-Key` security scheme and the shared `ErrorOut` responses
+  (401/403/404/409/411/413/415/422/429). `tests/test_api_common.py` fails if a
+  route lacks them, or if an `/api/v1` route bypasses `api_router`.
 - **Endpoints are plain `def`** and call the service layer. No SQL in routers.
-  Reuse `app/serialize.py` for response shapes.
+  Reuse `app/serialize.py` for response shapes. `slice_page` loads the whole
+  list then slices (marked `ponytail:`); move to LIMIT/OFFSET in the service
+  when a table gets large.
 
 ## 6. When to stop
 

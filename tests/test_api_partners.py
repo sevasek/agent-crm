@@ -59,17 +59,9 @@ def test_content_type_and_size_cap_apply_before_parsing(client, rw):
     assert resp.status_code == 413 and resp.json() == {"error": "payload_too_large"}
 
 
-def test_chunked_body_is_capped_and_parsed(client, rw):
-    headers = {**rw, "Content-Type": "application/json"}
-    ok = client.post("/api/v1/partners", content=iter([b'{"name": ', b'"Chunky"}']), headers=headers)
-    assert ok.status_code == 201 and ok.json()["partner"]["name"] == "Chunky"
-    huge = client.post("/api/v1/partners", content=iter([b"x" * (1024 * 1024 + 1)]), headers=headers)
-    assert huge.status_code == 413
-
-
 def test_invalid_json_and_unknown_fields_are_422_in_api_shape(client, rw):
     bad = client.post("/api/v1/partners", content=b"{nope", headers={**rw, "Content-Type": "application/json"})
-    assert bad.status_code == 422 and bad.json()["error"] == "validation_error"
+    assert bad.status_code == 422 and bad.json() == {"error": "invalid_json"}
     unknown = client.post("/api/v1/partners", json={"name": "X", "nmae": "typo"}, headers=rw)
     assert unknown.status_code == 422 and unknown.json()["error"] == "validation_error"
     assert client.post("/api/v1/partners", json={}, headers=rw).status_code == 422
@@ -148,16 +140,36 @@ def test_create_partner_rejects_blank_name_and_bad_parent(client, rw):
 def test_update_partner_fill_empty_only_by_default(client, rw):
     pid = create_partner("Jane", email="jane@example.com", title="Director")
     url = f"/api/v1/partners/{pid}"
-    unchanged = client.patch(url, json={"title": "CEO"}, headers=rw).json()
-    assert unchanged["status"] == "unchanged"
+    unchanged = client.patch(url, json={"title": "CEO"}, headers=rw)
+    assert unchanged.status_code == 200 and "status" not in unchanged.json()
     assert get_partner(pid)["title"] == "Director"
 
-    filled = client.patch(url, json={"phone": "0400111222"}, headers=rw).json()
-    assert filled["status"] == "updated"
+    assert client.patch(url, json={"phone": "0400111222"}, headers=rw).status_code == 200
     assert get_partner(pid)["phone"] == "0400111222" and get_partner(pid)["title"] == "Director"
 
     over = client.patch(url, json={"title": "CEO", "fill_empty_only": False}, headers=rw).json()
     assert over["partner"]["title"] == "CEO"
+
+
+@pytest.mark.parametrize("body", [
+    {"name": None, "fill_empty_only": False},
+    {"is_company": None, "fill_empty_only": False},
+    {"fill_empty_only": None, "title": "x"},
+])
+def test_update_partner_rejects_null_on_required_fields(client, rw, body):
+    pid = create_partner("Jane")
+    resp = client.patch(f"/api/v1/partners/{pid}", json=body, headers=rw)
+    assert resp.status_code == 422 and resp.json()["error"] == "validation_error"
+    assert get_partner(pid)["name"] == "Jane"
+
+
+def test_update_partner_rejects_blank_name_and_null_clears_others(client, rw):
+    pid = create_partner("Jane", title="Director")
+    url = f"/api/v1/partners/{pid}"
+    blank = client.patch(url, json={"name": "  ", "fill_empty_only": False}, headers=rw)
+    assert blank.status_code == 422 and blank.json()["error"] == "name_required"
+    assert client.patch(url, json={"title": None, "fill_empty_only": False}, headers=rw).status_code == 200
+    assert get_partner(pid)["title"] is None
 
 
 def test_update_partner_errors(client, rw):
@@ -215,6 +227,8 @@ def test_delete_partner_with_linked_records_needs_cascade(client, db, rw):
     assert resp.status_code == 409 and resp.json()["error"] == "has_dependents"
     assert resp.json()["blocking"]["deals"] == 1
     assert get_partner(pid) is not None
+    assert _count(db, "deals", "partner_id = ?", (pid,)) == 1
+    assert _count(db, "activities", "partner_id = ?", (pid,)) >= 1
 
 
 def test_delete_company_with_people_is_refused_even_with_cascade(client, db, rw):
@@ -222,6 +236,7 @@ def test_delete_company_with_people_is_refused_even_with_cascade(client, db, rw)
     person = create_partner("Sam", parent_id=company)
     resp = client.delete(f"/api/v1/partners/{company}?cascade=true", headers=rw)
     assert resp.status_code == 409 and resp.json() == {"error": "has_people", "blocking": {"people": 1}}
+    assert get_partner(person) is not None and get_partner(company) is not None
     assert client.delete(f"/api/v1/partners/{person}", headers=rw).status_code == 204
     assert client.delete(f"/api/v1/partners/{company}", headers=rw).status_code == 204
 
@@ -257,15 +272,53 @@ def test_cascade_leaves_no_trace_of_the_partner(client, db, rw):
     assert _count(db, "deals", "id = ?", (keep_deal,)) == 1
 
 
-def test_cascade_also_removes_deals_merged_into_the_partners_deals(client, db, rw):
+def _merge_into(db, source_id, target_id):
+    with db.get_db() as conn:
+        conn.execute("UPDATE deals SET merged_into_id = ?, active = 0 WHERE id = ?", (target_id, source_id))
+        conn.commit()
+
+
+def test_cascade_keeps_other_partners_merged_deals_and_reports_them(client, db, rw):
     service_id = create_service("Consulting", "consulting")
     pid = create_partner("Jane")
     deal_id = create_deal(pid, service_id)
     other = create_partner("Duplicate")
     dup_id = create_deal(other, service_id)
-    with db.get_db() as conn:
-        conn.execute("UPDATE deals SET merged_into_id = ?, active = 0 WHERE id = ?", (deal_id, dup_id))
-        conn.commit()
-    assert client.delete(f"/api/v1/partners/{pid}?cascade=true", headers=rw).status_code == 204
-    assert _count(db, "deals", "id = ?", (dup_id,)) == 0
+    _merge_into(db, dup_id, deal_id)
+    refused = client.delete(f"/api/v1/partners/{pid}", headers=rw)
+    assert refused.status_code == 409 and refused.json()["blocking"]["merge_sources_unlinked"] == 1
+
+    resp = client.delete(f"/api/v1/partners/{pid}?cascade=true", headers=rw)
+    assert resp.status_code == 200
+    assert resp.json()["merge_sources_unlinked"] == [dup_id] and resp.json()["merge_targets"] == []
+    assert _count(db, "deals", "id = ?", (deal_id,)) == 0
+    assert _count(db, "deals", "id = ? AND merged_into_id IS NULL", (dup_id,)) == 1
     assert get_partner(other) is not None
+
+
+def test_cascade_reports_records_that_hold_copied_contact_fields(client, db, rw):
+    service_id = create_service("Consulting", "consulting")
+    pid = create_partner("Erase Me")
+    source = create_deal(pid, service_id)
+    other = create_partner("Other")
+    target = create_deal(other, service_id)
+    with db.get_db() as conn:  # what merge_leads does: the target's empty fields are filled from the source
+        conn.execute("UPDATE deals SET email = 'erase@example.com', phone = '0400' WHERE id = ?", (target,))
+        conn.commit()
+    _merge_into(db, source, target)
+
+    resp = client.delete(f"/api/v1/partners/{pid}?cascade=true", headers=rw)
+    assert resp.status_code == 200 and resp.json()["merge_targets"] == [target]
+    assert _count(db, "deals", "id = ?", (source,)) == 0
+    # The copy is still there for the operator to erase by id.
+    assert _count(db, "deals", "id = ? AND email = 'erase@example.com'", (target,)) == 1
+
+
+def test_cascade_removes_the_partners_own_merged_duplicates(client, db, rw):
+    service_id = create_service("Consulting", "consulting")
+    pid = create_partner("Jane")
+    deal_id = create_deal(pid, service_id)
+    dup_id = create_deal(pid, create_service("Training", "training"))
+    _merge_into(db, dup_id, deal_id)
+    assert client.delete(f"/api/v1/partners/{pid}?cascade=true", headers=rw).status_code == 204
+    assert _count(db, "deals", "id IN (?, ?)", (deal_id, dup_id)) == 0

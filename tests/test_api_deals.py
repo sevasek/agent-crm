@@ -286,6 +286,8 @@ def test_delete_deal_requires_cascade_for_its_records(client, db, rw, world):
     assert resp.status_code == 409 and resp.json()["error"] == "has_dependents"
     assert resp.json()["blocking"]["activities"] >= 1 and resp.json()["blocking"]["deal_tags"] == 1
     assert get_deal(deal_id) is not None
+    assert _count(db, "activities", "deal_id = ?", (deal_id,)) >= 1
+    assert _count(db, "deal_tags", "deal_id = ?", (deal_id,)) == 1
 
     assert client.delete(f"/api/v1/deals/{deal_id}?cascade=true", headers=rw).status_code == 204
     assert get_deal(deal_id) is None
@@ -304,6 +306,7 @@ def test_delete_deal_removes_delegated_tasks_on_cascade_only(client, db, rw, wor
         )
         conn.commit()
     assert client.delete(f"/api/v1/deals/{deal_id}", headers=rw).json()["blocking"] == {"delegated_tasks": 1}
+    assert _count(db, "delegated_tasks", "deal_id = ?", (deal_id,)) == 1
     assert client.delete(f"/api/v1/deals/{deal_id}?cascade=true", headers=rw).status_code == 204
     assert _count(db, "delegated_tasks", "deal_id = ?", (deal_id,)) == 0
 
@@ -314,7 +317,8 @@ def test_delete_deal_with_children_is_refused_even_with_cascade(client, db, rw, 
     resp = client.delete(f"/api/v1/deals/{parent}?cascade=true", headers=rw)
     assert resp.status_code == 409
     assert resp.json() == {"error": "has_child_deals", "blocking": {"child_deals": 1}}
-    assert get_deal(parent) is not None
+    assert get_deal(parent) is not None and get_deal(child) is not None
+    assert _count(db, "activities", "deal_id = ?", (parent,)) >= 1
     assert client.delete(f"/api/v1/deals/{child}?cascade=true", headers=rw).status_code == 204
     assert client.delete(f"/api/v1/deals/{parent}?cascade=true", headers=rw).status_code == 204
 
@@ -328,13 +332,40 @@ def test_delete_deal_keeps_partner_and_other_deals(client, db, rw, world):
     assert _count(db, "partners", "id = ?", (world["partner_id"],)) == 1
 
 
-def test_delete_cascade_removes_merged_duplicates(client, db, rw, world):
+def test_delete_cascade_unlinks_other_partners_merged_deals(client, db, rw, world):
     target = create_deal(world["partner_id"], world["service_id"])
     dup = create_deal(create_partner("Dup"), world["service_id"])
+    own = create_deal(world["partner_id"], create_service("Training", "training"))
     with db.get_db() as conn:
-        conn.execute("UPDATE deals SET merged_into_id = ?, active = 0 WHERE id = ?", (target, dup))
+        conn.execute("UPDATE deals SET merged_into_id = ?, active = 0 WHERE id IN (?, ?)", (target, dup, own))
         conn.commit()
     refused = client.delete(f"/api/v1/deals/{target}", headers=rw).json()
-    assert refused["blocking"]["merged_deals"] == 1
-    assert client.delete(f"/api/v1/deals/{target}?cascade=true", headers=rw).status_code == 204
-    assert get_deal(dup) is None
+    assert refused["blocking"]["merged_deals"] == 1 and refused["blocking"]["merge_sources_unlinked"] == 1
+    assert get_deal(target) is not None and get_deal(dup) is not None and get_deal(own) is not None
+    resp = client.delete(f"/api/v1/deals/{target}?cascade=true", headers=rw)
+    assert resp.status_code == 200 and resp.json()["merge_sources_unlinked"] == [dup]
+    assert get_deal(target) is None and get_deal(own) is None
+    assert get_deal(dup)["merged_into_id"] is None
+
+
+def test_bulk_update_unknown_lost_reason_changes_nothing(client, rw, world):
+    deal_id = create_deal(world["partner_id"], world["service_id"])
+    resp = client.post("/api/v1/deals/bulk-update", json={
+        "deal_ids": [deal_id], "set_stage": "qualified", "lost_reason": "zzz-unknown"}, headers=rw)
+    assert resp.status_code == 422 and resp.json()["error"] == "invalid_lost_reason"
+    assert get_deal(deal_id)["stage"] != "qualified"
+
+
+def test_null_clears_parent_deal_id_and_zero_is_not_a_sentinel(client, rw, world):
+    parent = create_deal(world["partner_id"], world["service_id"])
+    child = create_deal(world["partner_id"], create_service("Training", "training"), parent_deal_id=parent)
+    url = f"/api/v1/deals/{child}"
+    assert client.patch(url, json={"parent_deal_id": None}, headers=rw).json()["deal"]["parent_deal_id"] is None
+    assert get_deal(child)["parent_deal_id"] is None
+
+
+def test_bulk_update_reports_truncated_not_has_more(client, rw, world):
+    deal_id = create_deal(world["partner_id"], world["service_id"])
+    body = client.post("/api/v1/deals/bulk-update", json={
+        "deal_ids": [deal_id], "next_action": "x"}, headers=rw).json()
+    assert body == {"updated_ids": [deal_id], "truncated": False}

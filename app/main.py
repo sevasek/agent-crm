@@ -11,7 +11,8 @@ from fastapi.responses import HTMLResponse, RedirectResponse, JSONResponse, Resp
 from fastapi.templating import Jinja2Templates
 
 from app.database import get_db, get_db_path, init_db
-from app.routers.api_common import api_validation_handler
+from starlette.exceptions import HTTPException as StarletteHTTPException
+from app.routers.api_common import api_http_exception_handler, api_validation_handler
 from app.routers import admin, auth, api, api_deals, api_partners, mcp, oauth
 from app.routers.auth import get_current_user, session_cookie_name
 from app.services.auth import generate_csrf_token, maybe_bootstrap_admin, should_use_secure_cookies
@@ -197,6 +198,7 @@ def create_app() -> FastAPI:
     application.include_router(api_partners.router)
     application.include_router(api_deals.router)
     application.add_exception_handler(RequestValidationError, api_validation_handler)
+    application.add_exception_handler(StarletteHTTPException, api_http_exception_handler)
     application.include_router(mcp.router)
     application.include_router(oauth.router)
 

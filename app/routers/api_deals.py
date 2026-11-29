@@ -1,13 +1,14 @@
 """/api/v1 deals: list, read, create, update, stage, owner, bulk update, lost/restore, delete."""
 
-from typing import Annotated
+from typing import Annotated, Literal
 
 from fastapi import Query
 from fastapi.responses import JSONResponse, Response
 from pydantic import Field
 
 from app.routers.api_common import (
-    ApiModel, DEFAULT_LIMIT, LimitQ, OffsetQ, api_router, json_error, slice_page,
+    ApiModel, DEFAULT_LIMIT, DeleteOut, LimitQ, OffsetQ, Out, api_router, delete_response,
+    json_error, slice_page,
 )
 from app.serialize import (
     activity_brief, deal_brief, delegated_task_brief, icp_brief, offer_brief,
@@ -27,11 +28,45 @@ from app.services.deals import (
 )
 from app.services.deletion import delete_deal
 from app.services.delegated_tasks import list_tasks
+from app.services.lost_reasons import resolve_lost_reason
 from app.services.offers import get_offer
 from app.services.partners import get_partner
 from app.services.staleness import list_due_deals
 
 router = api_router(tags=["deals"])
+
+
+class DealBrief(Out):
+    id: int
+    partner_id: int | None = None
+    stage: str | None = None
+    active: bool | None = None
+
+
+class DealOne(Out):
+    deal: DealBrief
+
+
+class DealCreated(DealOne):
+    status: Literal["created", "duplicate_open_deal"]
+
+
+class DealList(Out):
+    deals: list[DealBrief]
+    has_more: bool
+
+
+class DealStaged(DealOne):
+    child_deals: list[dict]
+
+
+class DealLost(DealOne):
+    nurture: dict | None = None
+
+
+class BulkOut(Out):
+    updated_ids: list[int]
+    truncated: bool
 
 MAX_BULK = 50
 
@@ -49,7 +84,7 @@ class DealFields(ApiModel):
     offer_id: int | None = None
     owner_key: str | None = None
     external_ref: str | None = None
-    parent_deal_id: int | None = None
+    parent_deal_id: int | None = None  # null clears it
     probability: int | None = Field(default=None, ge=0, le=100)
     priority: int | None = Field(default=None, ge=0, le=3)
     expected_close: str | None = None
@@ -160,13 +195,11 @@ def _deal_updates(body):
         value = getattr(body, field)
         if field == "owner_key":
             value = clean_owner_key(value)
-        elif field in ("offer_id", "parent_deal_id") and value == 0:
-            value = None
         updates[field] = value
     return updates
 
 
-@router.get("/deals")
+@router.get("/deals", response_model=DealList)
 def list_deals_endpoint(
     stage: str | None = None,
     partner_id: int | None = None,
@@ -208,7 +241,7 @@ def list_deals_endpoint(
     return {"deals": [deal_brief(d) for d in page], "has_more": has_more}
 
 
-@router.get("/deals/{deal_id}")
+@router.get("/deals/{deal_id}", response_model=DealOne)
 def read_deal(deal_id: int, activity_limit: Annotated[int, Query(ge=0, le=100)] = 10):
     """The deal with its partner, service, offer, ICP fit, child deals, tasks and recent activity."""
     deal = get_deal(deal_id)
@@ -231,7 +264,10 @@ def read_deal(deal_id: int, activity_limit: Annotated[int, Query(ge=0, le=100)] 
     }}
 
 
-@router.post("/deals", status_code=201)
+@router.post(
+    "/deals", status_code=201, response_model=DealCreated,
+    responses={200: {"model": DealCreated, "description": "The partner already has an open deal for that service: status `duplicate_open_deal`"}},
+)
 def create_deal_endpoint(body: DealCreate):
     """Create an opportunity. If the partner already has an open deal for that service, returns it with status `duplicate_open_deal` (200)."""
     partner = get_partner(body.partner_id)
@@ -277,7 +313,7 @@ def create_deal_endpoint(body: DealCreate):
     return {"deal": deal_brief(get_deal(deal_id)), "status": "created"}
 
 
-@router.patch("/deals/{deal_id}")
+@router.patch("/deals/{deal_id}", response_model=DealOne)
 def update_deal_endpoint(deal_id: int, body: DealUpdate):
     deal = get_deal(deal_id)
     if not deal:
@@ -328,7 +364,7 @@ def update_deal_endpoint(deal_id: int, body: DealUpdate):
     return {"deal": deal_brief(get_deal(deal_id))}
 
 
-@router.put("/deals/{deal_id}/stage")
+@router.put("/deals/{deal_id}/stage", response_model=DealStaged)
 def set_stage_endpoint(deal_id: int, body: StageBody):
     """Move an opportunity to a pipeline stage."""
     deal = get_deal(deal_id)
@@ -349,7 +385,7 @@ def set_stage_endpoint(deal_id: int, body: StageBody):
     }
 
 
-@router.put("/deals/{deal_id}/owner")
+@router.put("/deals/{deal_id}/owner", response_model=DealOne)
 def set_owner_endpoint(deal_id: int, body: OwnerBody):
     deal = get_deal(deal_id)
     if not deal:
@@ -360,7 +396,7 @@ def set_owner_endpoint(deal_id: int, body: OwnerBody):
     return {"deal": deal_brief(get_deal(deal_id))}
 
 
-@router.post("/deals/bulk-update")
+@router.post("/deals/bulk-update", response_model=BulkOut)
 def bulk_update_endpoint(body: BulkUpdate):
     """Change up to 50 open opportunities at once. One of deal_ids or service_slug is required so it cannot touch the whole pipeline."""
     deal_ids = body.deal_ids or []
@@ -382,6 +418,8 @@ def bulk_update_endpoint(body: BulkUpdate):
     service_slug = (body.service_slug or "").strip().lower() or None
     if not deal_ids and not service_slug:
         return _error("filter_required", message="Pass deal_ids or service_slug.")
+    if body.lost_reason and not resolve_lost_reason(None, body.lost_reason):
+        return _error("invalid_lost_reason", message=f"Unknown lost reason {body.lost_reason!r}")
     add_tags, error = _tags(body.add_tags)
     if error:
         return error
@@ -399,7 +437,7 @@ def bulk_update_endpoint(body: BulkUpdate):
         stage=body.stage, owner_key=clean_owner_key(body.owner_key), service_slug=service_slug,
         deal_ids=deal_ids or None, type="opportunity",
     )
-    has_more = len(rows) > MAX_BULK
+    truncated = len(rows) > MAX_BULK
     rows = rows[:MAX_BULK]
     if set_service is not None:
         offer_arg = body.offer_id if "offer_id" in body.model_fields_set else UNSET
@@ -425,10 +463,10 @@ def bulk_update_endpoint(body: BulkUpdate):
         if body.lost_reason:
             mark_lost(deal["id"], lost_reason=body.lost_reason)
         updated.append(deal["id"])
-    return {"updated_ids": updated, "has_more": has_more}
+    return {"updated_ids": updated, "truncated": truncated}
 
 
-@router.post("/deals/{deal_id}/lost")
+@router.post("/deals/{deal_id}/lost", response_model=DealLost)
 def mark_lost_endpoint(deal_id: int, body: LostBody):
     """Archive a lead or opportunity with a lost reason. Runs nurture on the first archive."""
     deal, code = mark_lost(
@@ -442,7 +480,7 @@ def mark_lost_endpoint(deal_id: int, body: LostBody):
     return payload
 
 
-@router.post("/deals/{deal_id}/restore")
+@router.post("/deals/{deal_id}/restore", response_model=DealOne)
 def restore_deal_endpoint(deal_id: int):
     deal, code = restore_deal(deal_id)
     if code:
@@ -450,12 +488,15 @@ def restore_deal_endpoint(deal_id: int):
     return {"deal": deal_brief(deal)}
 
 
-@router.delete("/deals/{deal_id}", status_code=204)
+@router.delete(
+    "/deals/{deal_id}", status_code=204, response_class=Response,
+    responses={200: {"model": DeleteOut, "description": "Deleted; other records had merge links, listed by id"}},
+)
 def delete_deal_endpoint(deal_id: int, cascade: bool = False):
-    """Permanently delete a deal record. 409 if it has child deals or linked records; `cascade=true` removes the linked records."""
-    blocking, code = delete_deal(deal_id, cascade=cascade)
+    """Permanently delete a deal record. 409 if it has child deals or linked records; `cascade=true` removes the deal's own records. Returns 204, or 200 listing other records that had merge links (see docs/DATA_MODEL.md)."""
+    result, code = delete_deal(deal_id, cascade=cascade)
     if code == "not_found":
         return _error("not_found", 404)
     if code:
-        return _error(code, 409, blocking=blocking)
-    return Response(status_code=204)
+        return _error(code, 409, blocking=result)
+    return delete_response(result)

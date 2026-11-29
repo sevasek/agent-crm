@@ -13,6 +13,17 @@ as `vX.Y.Z` and `latest`, as documented in the README.
 
 ### Added
 
+- REST API for partners and deals under `/api/v1`: search and read partners,
+  create and update them (empty fields only, unless `fill_empty_only` is
+  false), edit partner tags; list, read, create and update deals, set stage
+  and owner, bulk update, mark lost, restore. Per-user keys only: `read` for
+  GET, `write` for changes; the deprecated env keys are not accepted. Shared
+  helpers live in `app/routers/api_common.py`, and the conventions in
+  `ARCHITECTURE.md` (part of #218).
+- Delete a partner or deal: `DELETE /api/v1/partners/{id}` and
+  `DELETE /api/v1/deals/{id}`. A delete that would orphan linked records is
+  refused with 409; `?cascade=true` removes the record's own dependents and
+  is the privacy-erasure path. Rules in `docs/DATA_MODEL.md` (#209).
 - API keys have a scope: `read`, `write` or `admin` (migration 17). Choose it
   when creating a key in Account Settings. Lead ingest needs `write`;
   `/api/v1/stages` needs `admin`, so a per-user key can now configure the

@@ -1,0 +1,244 @@
+"""/api/v1 partners: search, read, create, update, tags, delete."""
+
+from typing import Annotated
+
+from fastapi import Query
+from fastapi.responses import JSONResponse, Response
+
+from app.routers.api_common import (
+    ApiModel, DEFAULT_LIMIT, LimitQ, OffsetQ, api_router, json_error, slice_page,
+)
+from app.serialize import activity_brief, deal_brief, partner_brief
+from app.services import pipeline_stages
+from app.services.activities import list_activities_for_partner
+from app.services.deals import list_deals
+from app.services.deletion import delete_partner
+from app.services.partner_metrics import latest_snapshots
+from app.services.partner_tags import (
+    TAG_HELP, apply_partner_tags, attach_tags, parse_tag_list, tags_for_partner,
+)
+from app.services.partners import (
+    create_partner, get_children, get_partner, get_partner_by_email,
+    list_partners, update_partner,
+)
+
+router = api_router(tags=["partners"])
+
+
+class PartnerCreate(ApiModel):
+    name: str
+    is_company: bool = False
+    parent_id: int | None = None
+    email: str | None = None
+    phone: str | None = None
+    website: str | None = None
+    title: str | None = None
+    address: str | None = None
+    preferred_channel: str | None = None
+    industry: str | None = None
+    team_size: int | None = None
+    social_url: str | None = None
+    linkedin_url: str | None = None
+    x_url: str | None = None
+    instagram_url: str | None = None
+    facebook_url: str | None = None
+    youtube_url: str | None = None
+    owner_key: str | None = None
+
+
+class PartnerUpdate(ApiModel):
+    """Only the fields you send change. By default only empty fields are filled."""
+    name: str | None = None
+    is_company: bool | None = None
+    parent_id: int | None = None
+    email: str | None = None
+    phone: str | None = None
+    website: str | None = None
+    title: str | None = None
+    address: str | None = None
+    preferred_channel: str | None = None
+    industry: str | None = None
+    team_size: int | None = None
+    social_url: str | None = None
+    linkedin_url: str | None = None
+    x_url: str | None = None
+    instagram_url: str | None = None
+    facebook_url: str | None = None
+    youtube_url: str | None = None
+    owner_key: str | None = None
+    fill_empty_only: bool = True
+
+
+class PartnerTagsUpdate(ApiModel):
+    """`tags` replaces the set; `add_tags` / `remove_tags` merge."""
+    tags: list[str] | None = None
+    add_tags: list[str] | None = None
+    remove_tags: list[str] | None = None
+
+
+def _not_found():
+    return json_error("not_found", 404)
+
+
+def _parent_problem(parent_id, self_id=None):
+    """An error response if parent_id is not an existing company, else None."""
+    if parent_id is None:
+        return None
+    parent = get_partner(parent_id)
+    if not parent or not parent["is_company"] or parent_id == self_id:
+        return json_error("invalid_parent_id", 422)
+    return None
+
+
+def _with_metrics(partner):
+    latest, error = latest_snapshots(partner["id"])
+    partner["latest_metrics"] = [] if error else latest
+    return partner
+
+
+@router.get("/partners")
+def search_partners(
+    q: str = "",
+    tag: Annotated[list[str] | None, Query()] = None,
+    limit: LimitQ = DEFAULT_LIMIT,
+    offset: OffsetQ = 0,
+):
+    """Search by name, email, phone or website. Repeat `tag` to require every tag."""
+    tags = None
+    if tag:
+        tags, error = parse_tag_list(tag)
+        if error:
+            return json_error("invalid_tag", 422, message=error)
+    rows, has_more = slice_page(list_partners(search=q.strip(), tags=tags), limit, offset)
+    companies = {}
+    for partner in rows:
+        parent_id = partner.get("parent_id")
+        if parent_id and parent_id not in companies:
+            companies[parent_id] = get_partner(parent_id)
+    attach_tags(rows)
+    out = []
+    for partner in rows:
+        brief = partner_brief(partner)
+        company = companies.get(partner.get("parent_id"))
+        if company:
+            brief["company"] = partner_brief(company)
+        out.append(brief)
+    return {"partners": out, "has_more": has_more}
+
+
+@router.get("/partners/{partner_id}")
+def read_partner(partner_id: int, activity_limit: Annotated[int, Query(ge=0, le=100)] = 10):
+    """The partner with its company, people, deals, leads and recent activity."""
+    partner = get_partner(partner_id)
+    if not partner:
+        return _not_found()
+    company = get_partner(partner["parent_id"]) if partner.get("parent_id") else None
+    people = get_children(partner_id)
+    attach_tags([partner, *people, *([company] if company else [])])
+    _with_metrics(partner)
+    if company:
+        _with_metrics(company)
+    won_keys = pipeline_stages.won_stage_keys()
+    is_customer = any(
+        d.get("stage") in won_keys
+        for d in list_deals(partner_id=partner_id, type="opportunity", include_lost=True)
+    )
+    activities, activities_has_more = slice_page(
+        list_activities_for_partner(partner_id), activity_limit, 0,
+    )
+    return {"partner": {
+        **partner_brief(partner),
+        "company": partner_brief(company),
+        "people": [partner_brief(p) for p in people],
+        "deals": [deal_brief(d) for d in list_deals(partner_id=partner_id)],
+        "leads": [deal_brief(d) for d in list_deals(partner_id=partner_id, type="lead")],
+        "is_customer": is_customer,
+        "activities": [activity_brief(a) for a in activities],
+        "activities_has_more": activities_has_more,
+    }}
+
+
+@router.post("/partners", status_code=201)
+def create_partner_endpoint(body: PartnerCreate):
+    """Create a partner. An email that already exists returns that partner with status `existing` (200)."""
+    name = body.name.strip()
+    if not name:
+        return json_error("name_required", 422)
+    email = (body.email or "").strip()
+    existing = get_partner_by_email(email) if email else None
+    if existing:
+        return JSONResponse({"partner": partner_brief(existing), "status": "existing"})
+    problem = _parent_problem(body.parent_id)
+    if problem:
+        return problem
+    fields = body.model_dump(exclude={"name"}, exclude_none=True)
+    partner_id = create_partner(name, **fields)
+    return {"partner": partner_brief(get_partner(partner_id)), "status": "created"}
+
+
+@router.patch("/partners/{partner_id}")
+def update_partner_endpoint(partner_id: int, body: PartnerUpdate):
+    """Update a partner. With `fill_empty_only` (default) only empty fields change and `is_company` is left alone."""
+    partner = get_partner(partner_id)
+    if not partner:
+        return _not_found()
+    updates = body.model_dump(exclude_unset=True, exclude={"fill_empty_only"})
+    if not updates:
+        return json_error("no_fields", 422)
+    problem = _parent_problem(updates.get("parent_id"), partner_id)
+    if problem:
+        return problem
+    if body.fill_empty_only:
+        applied = {}
+        for field, value in updates.items():
+            if field == "is_company":
+                continue
+            if field == "parent_id":
+                if not partner.get("parent_id") and value:
+                    applied[field] = value
+            elif partner.get(field) in (None, "") and value not in (None, ""):
+                applied[field] = value
+        updates = applied
+        if not updates:
+            return {"partner": partner_brief(partner), "status": "unchanged"}
+    update_partner(partner_id, **updates)
+    return {"partner": partner_brief(get_partner(partner_id)), "status": "updated"}
+
+
+@router.get("/partners/{partner_id}/tags")
+def read_partner_tags(partner_id: int):
+    if not get_partner(partner_id):
+        return _not_found()
+    return {"tags": tags_for_partner(partner_id)}
+
+
+@router.patch("/partners/{partner_id}/tags")
+def update_partner_tags(partner_id: int, body: PartnerTagsUpdate):
+    if not get_partner(partner_id):
+        return _not_found()
+    ops = {}
+    for sent, key in ((body.tags, "replace"), (body.add_tags, "add"), (body.remove_tags, "remove")):
+        if sent is not None:
+            parsed, error = parse_tag_list(sent)
+            if error:
+                return json_error("invalid_tag", 422, message=error)
+            ops[key] = parsed
+    if not ops:
+        return json_error("tags_required", 422, message=TAG_HELP)
+    error = apply_partner_tags(partner_id, **ops)
+    if error == "not_found":
+        return _not_found()
+    if error:
+        return json_error(error, 422)
+    return {"tags": tags_for_partner(partner_id)}
+
+
+@router.delete("/partners/{partner_id}", status_code=204)
+def delete_partner_endpoint(partner_id: int, cascade: bool = False):
+    """Permanently delete a partner. 409 if it still has people or linked records; `cascade=true` removes the linked records."""
+    blocking, error = delete_partner(partner_id, cascade=cascade)
+    if error == "not_found":
+        return _not_found()
+    if error:
+        return json_error(error, 409, blocking=blocking)
+    return Response(status_code=204)

@@ -1,5 +1,5 @@
 """MCP wrappers for the lead tools."""
-from app.mcp.serialize import deal_brief, partner_brief
+from app.serialize import deal_brief, partner_brief
 from app.mcp.tools import (
     _err,
     _id_arg,

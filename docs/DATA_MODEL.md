@@ -2,7 +2,7 @@
 
 Every field in the database, plus the ingest rules and the two outbound notifications.
 Day-to-day use is [Using the CRM](USING.md). What the product includes is [Scope](SCOPE.md).
-The agent tools are [MCP: the agent interface](MCP.md).
+The agent tools are [MCP: the agent interface](MCP.md). The REST API is described at `/openapi.json`.
 
 The tables are created in `app/database.py`.
 
@@ -426,6 +426,21 @@ plus `delegated_tasks` for hand-offs. Same partner; cycles are rejected. The
 admin deal form sets or clears the link and lists children; pipeline cards
 show "follow-on of #N" and a child count; `get_deal` returns `child_deals`.
 That is the post-sale model.
+
+### Deleting records
+
+`DELETE /api/v1/partners/{id}` and `DELETE /api/v1/deals/{id}` remove a row for good. There is no web UI button. This is also the privacy-erasure path: with `?cascade=true` nothing keyed to the partner is left behind. Take a backup first if you may need the data back.
+
+A delete that would orphan or silently destroy records you did not name is refused with `409` and `{"error": "<code>", "blocking": {<counts>}}`. Nothing is written on a refusal.
+
+| Delete | Refused when (`409`) | `cascade=true` also removes |
+|---|---|---|
+| Deal record | `has_child_deals`: other deals have it as `parent_deal_id`. Always, even with cascade. | its `activities`, `delegated_tasks`, `deal_tags`, and any deal merged into it (`merged_into_id`, with their own dependents). Without cascade, any of these gives `has_dependents`. |
+| Partner | `has_people`: a person partner has it as `parent_id`. Always, even with cascade. `has_child_deals`: a deal outside the partner's own has one of its deals as parent. | every deal record with `partner_id` = the partner (leads included) and their dependents as above, plus the partner's `activities`, `delegated_tasks`, `partner_tags` and `partner_metric_snapshots`. Without cascade, any of these gives `has_dependents`. |
+
+Why: a company's people and a deal's children are other records with their own data. Delete or detach them first, so one call never erases someone you did not name. A new deal always has a "created" activity, so deleting a deal that has any history needs `cascade=true`.
+
+What a cascade leaves: the service, offer, lost reason and tag definitions (configuration, no personal data), and other partners' records. A lead with no `partner_id` that only shares the partner's email is not linked, so it is not touched; delete it by id. Merged duplicates are removed because they carry the same person's contact data. Stage board order is compacted afterwards.
 
 ### Indexes
 

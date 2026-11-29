@@ -1,7 +1,7 @@
 """MCP resources and prompts — grounding catalogs plus operator playbooks."""
 
 from app.mcp import INSTRUCTIONS
-from app.mcp.serialize import offer_brief, service_brief, stage_brief
+from app.serialize import offer_brief, service_brief, stage_brief
 from app.mcp.tools import _CALL_OUTCOME_KEYS
 from app.mcp.util import dumps
 from app.services import pipeline_stages

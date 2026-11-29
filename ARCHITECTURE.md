@@ -22,6 +22,8 @@ One process, one sqlite database. No queue, no second service.
 | `app/routers/admin.py`, templates | Operator web UI (HTML forms, CSRF) |
 | `app/routers/auth.py`, `services/auth.py` | Login, sessions, passwords, rate limits |
 | `app/routers/api.py` | `/api/v1` REST: lead ingest, pipeline stages |
+| `app/routers/api_common.py`, `api_<group>.py` | `/api/v1` shared auth/body/pagination helpers, and one router per resource group (partners, deals, ...) |
+| `app/serialize.py` | Compact JSON shapes for partners, deals and activities, shared by REST and MCP |
 | `services/api_keys.py` | Per-user API keys and their scope (`read` < `write` < `admin`) |
 | `app/routers/mcp.py`, `app/mcp/` | `/mcp` agent endpoint (being removed, #220) |
 | `app/routers/oauth.py`, `services/mcp_oauth.py` | OAuth 2.1 server for hosted MCP connectors (being removed, #220) |
@@ -38,7 +40,6 @@ routers / mcp / scripts → services → database
   rules. They call a service, so every entry point behaves the same.
 - ✕ Services must not import routers or know about HTTP.
 - ✕ The UI must not call `/api/v1` or `/mcp`; it calls services directly.
-
 ## 4. How data moves
 
 - **Operator action:** form POST → `admin.py` (session + CSRF check) →
@@ -63,6 +64,40 @@ routers / mcp / scripts → services → database
 - The CRM holds data and plain formulas; judgement stays with the agent
   (`docs/SCOPE.md`).
 - One operator, one login. No roles or per-user permissions beyond key scope.
+
+## 5a. REST conventions
+
+Every new `/api/v1` resource follows these. `app/routers/api_partners.py` is
+the model to copy.
+
+- **One file per resource group:** `app/routers/api_<group>.py` with
+  `router = api_router(tags=["<group>"])` from `api_common.py`, registered in
+  `app/main.py`. `api_router(config=True)` is for configuration resources.
+- **Auth is the `X-API-Key` header only,** a per-user key. `api_router` checks it
+  before the body is read: GET needs `read`; POST/PUT/PATCH/DELETE need `write`
+  on records (partners, deals, leads, activities, campaigns, tasks) or `admin`
+  on configuration (services, offers, lost reasons, ICP criteria, stage
+  automations, tag definitions, stages). The deprecated env keys are not
+  accepted on new routes. A key without the scope gets the same `401
+  invalid_api_key` as an unknown key.
+- **Rate limit, body cap (1 MiB) and JSON content-type check** are in
+  `api_router`'s gate. Do not repeat them in an endpoint.
+- **Shapes:** one record is `{"<singular>": {...}}`; a list is
+  `{"<plural>": [...], "has_more": bool}` taking `limit` (default 50, max 200)
+  and `offset` (`LimitQ`, `OffsetQ`, `slice_page`). A small set that is not a
+  page (a partner's tags) is `{"tags": [...]}`. Create returns the record and a
+  `status` (`created`, or `existing` / `duplicate_open_deal` with 200 when it
+  would duplicate); updates return the record and `status`.
+- **Status codes:** 201 on create, 204 on delete, 404 `not_found`, 409 for a
+  state conflict (`blocking` holds counts), 422 for validation.
+- **Errors** are `{"error": "<code>"}` (`json_error`), optionally with
+  `message`. Pydantic validation errors become
+  `{"error": "validation_error", "details": [...]}`.
+- **Request bodies are Pydantic models** that extend `ApiModel` (unknown fields
+  are a 422), so `/openapi.json` documents them. Use `model_fields_set` to tell
+  "sent null" from "not sent".
+- **Endpoints are plain `def`** and call the service layer. No SQL in routers.
+  Reuse `app/serialize.py` for response shapes.
 
 ## 6. When to stop
 

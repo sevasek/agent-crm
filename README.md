@@ -259,6 +259,19 @@ service. Field meanings and matching rules are in
 markdown files, see `scripts/import_clients.py` (still opportunity by
 default; `--type lead` is opt-in).
 
+## API
+
+`/api/v1` is the REST API. Send `X-API-Key: <key>` (header only), with a key
+from **Account Settings → API keys**: `read` for GET, `write` to change
+records, `admin` to change configuration. `/openapi.json` (and `/docs`) lists
+every endpoint and request body. Today it covers lead ingest, pipeline stages,
+partners and deals (including delete, with `?cascade=true` for erasure);
+errors are `{"error": "<code>"}`.
+
+```bash
+curl -H "X-API-Key: $KEY" "http://localhost:8000/api/v1/partners?q=jane"
+```
+
 ## Docs
 
 [`USING.md`](docs/USING.md) the screens, in plain language ·

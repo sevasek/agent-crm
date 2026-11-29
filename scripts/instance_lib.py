@@ -194,8 +194,6 @@ def render_env(
     app_gid = _numeric_id(app_gid, "APP_GID")
     keys = secrets_map or {
         "SECRET_KEY": generate_secret(),
-        "CRM_API_KEY": generate_secret(),
-        "CRM_STAGES_API_KEY": generate_secret(),
         "CRM_MCP_API_KEY": generate_secret(),
     }
     project = f"crm-{name}"
@@ -220,8 +218,6 @@ CRM_ENV_FILE={env_file}
 BASE_URL={hint}
 SECURE_COOKIES=true
 
-CRM_API_KEY={keys["CRM_API_KEY"]}
-CRM_STAGES_API_KEY={keys["CRM_STAGES_API_KEY"]}
 CRM_MCP_API_KEY={keys["CRM_MCP_API_KEY"]}
 
 # Compose-network CIDR covers default Docker bridges (prefer CIDR over a

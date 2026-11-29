@@ -27,6 +27,7 @@ from app.database import (
     migrate_014,
     migrate_015,
     migrate_016,
+    migrate_017,
     row_to_dict,
 )
 
@@ -99,8 +100,8 @@ def test_init_db_sets_user_version(db):
 
 def test_schema_version_is_only_applied_via_numbered_migration():
     """Future columns must be a new migrate_00N + SCHEMA_VERSION bump."""
-    assert SCHEMA_VERSION == 16
-    assert set(MIGRATIONS) == {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16}
+    assert SCHEMA_VERSION == 17
+    assert set(MIGRATIONS) == {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17}
     assert MIGRATIONS[1] is migrate_001
     assert MIGRATIONS[2] is migrate_002
     assert MIGRATIONS[3] is migrate_003
@@ -117,6 +118,7 @@ def test_schema_version_is_only_applied_via_numbered_migration():
     assert MIGRATIONS[14] is migrate_014
     assert MIGRATIONS[15] is migrate_015
     assert MIGRATIONS[16] is migrate_016
+    assert MIGRATIONS[17] is migrate_017
 
 
 def test_init_db_refuses_newer_schema(tmp_path, monkeypatch):
@@ -664,6 +666,41 @@ def test_init_db_migrates_v15_backfills_tag_definitions(tmp_path, monkeypatch):
         assert conn.execute("SELECT COUNT(*) FROM tags").fetchone()[0] == 3
 
 
+def test_init_db_migrates_v16_gives_existing_api_keys_write_scope(tmp_path, monkeypatch):
+    """A live v16 file's keys keep lead-ingest access (`write`), and the
+    column rejects an unknown scope."""
+    path = tmp_path / "data" / "crm.db"
+    path.parent.mkdir()
+    monkeypatch.setattr("app.database.DB_PATH", str(path))
+    monkeypatch.delenv("BACKUP_DIR", raising=False)
+    with get_db() as db:
+        for step in (migrate_001, migrate_002, migrate_003, migrate_004,
+                     migrate_005, migrate_006, migrate_007, migrate_008,
+                     migrate_009, migrate_010, migrate_011, migrate_012,
+                     migrate_013, migrate_014, migrate_015, migrate_016):
+            step(db)
+        db.execute(
+            "INSERT INTO users (id, email, name, password_hash) VALUES (1, 'a@b.c', 'A', 'hash')"
+        )
+        db.execute(
+            "INSERT INTO api_keys (user_id, label, key_hash, key_prefix)"
+            " VALUES (1, 'bot', 'h', 'crm_abc')"
+        )
+        db.execute("PRAGMA user_version = 16")
+        db.commit()
+    init_db()
+    with get_db() as conn:
+        assert get_user_version(conn) == SCHEMA_VERSION
+        row = conn.execute("SELECT label, scope FROM api_keys").fetchone()
+        assert tuple(row) == ("bot", "write")
+        with pytest.raises(sqlite3.IntegrityError):
+            conn.execute(
+                "INSERT INTO api_keys (user_id, label, key_hash, key_prefix, scope)"
+                " VALUES (1, 'x', 'h2', 'crm_def', 'root')"
+            )
+        migrate_017(conn)  # re-running is a no-op
+
+
 # Schema version -> a test that upgrades a populated database into it.
 UPGRADE_TESTS = {
     1: test_init_db_migrates_legacy_version_0,
@@ -677,6 +714,7 @@ UPGRADE_TESTS = {
     14: test_init_db_migrates_v13_expires_never_changed_passwords,
     15: test_init_db_migrates_v14_adds_metric_snapshots,
     16: test_init_db_migrates_v15_backfills_tag_definitions,
+    17: test_init_db_migrates_v16_gives_existing_api_keys_write_scope,
 }
 # Shipped before this guard with no upgrade test of their own. Never add to it.
 GRANDFATHERED = frozenset({2, 6, 8, 10, 11})

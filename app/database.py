@@ -18,7 +18,7 @@ IntegrityConflict = sqlite3.IntegrityError
 # migrate_00N and bump this constant. Never add columns to an already
 # shipped version in place. Every new migration needs an upgrade test in
 # UPGRADE_TESTS (tests/test_database.py), or CI fails.
-SCHEMA_VERSION = 16
+SCHEMA_VERSION = 17
 
 
 class SchemaVersionError(RuntimeError):
@@ -1109,6 +1109,18 @@ def migrate_016(db) -> None:
     )
 
 
+def migrate_017(db) -> None:
+    """Give each API key a scope: read < write < admin.
+
+    Existing keys only ever reached lead ingest, so they become `write`.
+    Stage configuration now needs an `admin` key.
+    """
+    _add_column_if_missing(
+        db, "api_keys", "scope",
+        "scope TEXT NOT NULL DEFAULT 'write' CHECK (scope IN ('read', 'write', 'admin'))",
+    )
+
+
 MIGRATIONS = {
     1: migrate_001,
     2: migrate_002,
@@ -1126,6 +1138,7 @@ MIGRATIONS = {
     14: migrate_014,
     15: migrate_015,
     16: migrate_016,
+    17: migrate_017,
 }
 
 

@@ -239,7 +239,9 @@ export BACKUP_DIR=instances/acme/backups
 
 ## Ingest leads
 
-`POST /api/v1/leads` with `X-API-Key: $CRM_API_KEY` (header only), or from the CLI.
+`POST /api/v1/leads` with `X-API-Key: <key>` (header only), or from the CLI.
+Create the key in **Account Settings → API keys** with the `write` scope.
+The shared `CRM_API_KEY` env secret still works but is deprecated.
 Each item may set `"type": "lead"` (default) or `"type": "opportunity"`.
 Default ingest creates a **lead** and does not create a partner. Jobs that
 still need a partner and an opportunity must send `"type": "opportunity"`
@@ -261,6 +263,7 @@ default; `--type lead` is opt-in).
 
 [`USING.md`](docs/USING.md) the screens, in plain language ·
 [`SCOPE.md`](docs/SCOPE.md) what's in and out ·
+[`ARCHITECTURE.md`](ARCHITECTURE.md) how the parts fit together ·
 [`DATA_MODEL.md`](docs/DATA_MODEL.md) entities, schema and ingest rules ·
 [`MCP.md`](docs/MCP.md) the agent interface ·
 [`CLIENT_DEPLOY.md`](docs/CLIENT_DEPLOY.md) new client instance on a VPS ·

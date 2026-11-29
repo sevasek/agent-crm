@@ -20,8 +20,8 @@ deals, move stages, record call outcomes, log timeline activities, manage
 services and offers, assign owners, bulk-update deals, and hand deal-scoped work
 to another agent or a person.
 
-It cannot delete records, reshape the pipeline (that is `CRM_STAGES_API_KEY`
-and `/admin/stages`), manage users, or send email.
+It cannot delete records, reshape the pipeline (that takes an `admin`-scope API key
+or `/admin/stages`), manage users, or send email.
 
 Tools tell the agent to **search before create**, prefer `create_lead` /
 `ingest_leads` for research candidates (not `create_partner`), default
@@ -31,8 +31,8 @@ after a live call.
 
 ## Auth
 
-`CRM_MCP_API_KEY` is a **separate** secret from `CRM_API_KEY` (lead ingest) and
-`CRM_STAGES_API_KEY` (pipeline config). Unset means fail closed.
+`CRM_MCP_API_KEY` is a **separate** secret from the scoped API keys in Account
+Settings (and the deprecated `CRM_API_KEY` / `CRM_STAGES_API_KEY`). Unset means fail closed.
 
 Send it as `Authorization: Bearer <key>` or `X-API-Key: <key>`. Query-string
 keys are ignored.

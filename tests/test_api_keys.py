@@ -1,3 +1,5 @@
+import pytest
+
 from app.services import api_keys
 from app.services.auth import create_user
 from app.services.catalog import create_service
@@ -90,3 +92,120 @@ def test_create_and_revoke_api_key_via_settings_page(logged_in_client):
     assert deleted.status_code == 303
     listing = logged_in_client.get("/settings")
     assert "importer bot" not in listing.text
+
+
+def test_new_key_defaults_to_write_and_rejects_unknown_scope(db):
+    row, _ = api_keys.create_api_key(1, "bot")
+    assert row["scope"] == "write"
+    with pytest.raises(ValueError):
+        api_keys.create_api_key(1, "bot", "root")
+
+
+LEAD = {"leads": [{"name": "X", "service_slug": "consulting"}]}
+
+
+def _scoped_key(scope):
+    create_service("Consulting", "consulting")
+    user_id = create_user("test@example.com", "Test User", "password123")
+    return api_keys.create_api_key(user_id, "bot", scope)
+
+
+# (method, path, json body)
+STAGE_CALLS = [
+    ("post", "/api/v1/stages", {"key": "demo", "label": "Demo"}),
+    ("patch", "/api/v1/stages/new", {"label": "New!"}),
+    ("post", "/api/v1/stages/reorder", {"order": ["new"]}),
+    ("delete", "/api/v1/stages/no-such-stage", None),
+]
+
+
+@pytest.mark.parametrize("scope, leads_status, stage_get_status, stage_change_ok", [
+    ("read", 403, 200, False),
+    ("write", 200, 200, False),
+    ("admin", 200, 200, True),
+])
+def test_key_scope_gates_each_route(
+    client, db, monkeypatch, scope, leads_status, stage_get_status, stage_change_ok,
+):
+    monkeypatch.delenv("CRM_API_KEY", raising=False)
+    # Set: a too-low per-user key must be refused, not fall through to this.
+    monkeypatch.setenv("CRM_STAGES_API_KEY", "legacy-stages")
+    _, plaintext = _scoped_key(scope)
+    headers = {"X-API-Key": plaintext}
+    assert client.post("/api/v1/leads", json=LEAD, headers=headers).status_code == leads_status
+    assert client.get("/api/v1/stages", headers=headers).status_code == stage_get_status
+    assert client.get("/api/v1/stages/new", headers=headers).status_code == stage_get_status
+    for method, path, body in STAGE_CALLS:
+        resp = client.request(method.upper(), path, json=body, headers=headers)
+        if stage_change_ok:
+            assert resp.status_code not in (401, 403), (method, path)
+        else:
+            assert resp.status_code == 403, (method, path)
+            assert resp.json() == {"error": "insufficient_scope"}
+
+
+def test_unknown_key_is_401_not_403(client, db):
+    resp = client.get("/api/v1/stages", headers={"X-API-Key": "crm_nope"})
+    assert resp.status_code == 401
+    assert resp.json() == {"error": "invalid_api_key"}
+
+
+def test_too_low_scope_does_not_fill_the_ip_bucket(client, db):
+    _, read_key = _scoped_key("read")
+    for _ in range(35):
+        assert client.post(
+            "/api/v1/stages", json={"key": "d", "label": "D"}, headers={"X-API-Key": read_key},
+        ).status_code == 403
+    # Same IP, bad key: still 401, not 429 from the read key's refusals.
+    assert client.get("/api/v1/stages", headers={"X-API-Key": "crm_nope"}).status_code == 401
+
+
+def test_too_low_scope_leaves_last_used_untouched(client, db):
+    _, plaintext = _scoped_key("read")
+    assert client.post(
+        "/api/v1/leads", json=LEAD, headers={"X-API-Key": plaintext},
+    ).status_code == 403
+    assert api_keys.find_api_key(plaintext)["last_used_at"] is None
+    assert client.get("/api/v1/stages", headers={"X-API-Key": plaintext}).status_code == 200
+    assert api_keys.find_api_key(plaintext)["last_used_at"] is not None
+
+
+def test_unknown_scope_on_settings_form_shows_error(logged_in_client):
+    page = logged_in_client.get("/settings")
+    csrf = page.text.split('name="csrf_token" value="')[1].split('"')[0]
+    resp = logged_in_client.post(
+        "/settings/api-keys/new", data={"label": "x", "scope": "root", "csrf_token": csrf},
+    )
+    assert resp.status_code == 400
+    assert "Unknown scope" in resp.text
+    assert api_keys.list_api_keys(1) == []
+
+
+def test_deprecated_env_keys_still_work_on_their_own_route_only(client, db, monkeypatch, caplog):
+    monkeypatch.setenv("CRM_API_KEY", "legacy-leads")
+    monkeypatch.setenv("CRM_STAGES_API_KEY", "legacy-stages")
+    monkeypatch.setattr("app.routers.api._warned_legacy_keys", set())
+    create_service("Consulting", "consulting")
+    leads = {"X-API-Key": "legacy-leads"}
+    stages = {"X-API-Key": "legacy-stages"}
+    with caplog.at_level("WARNING", logger="app.routers.api"):
+        assert client.post("/api/v1/leads", json=LEAD, headers=leads).status_code == 200
+        assert client.get("/api/v1/stages", headers=stages).status_code == 200
+    assert "CRM_API_KEY is deprecated" in caplog.text
+    assert "CRM_STAGES_API_KEY is deprecated" in caplog.text
+    assert client.get("/api/v1/stages", headers=leads).status_code == 401
+    assert client.post("/api/v1/leads", json=LEAD, headers=stages).status_code == 401
+
+
+def test_settings_page_creates_key_with_chosen_scope(logged_in_client):
+    page = logged_in_client.get("/settings")
+    csrf = page.text.split('name="csrf_token" value="')[1].split('"')[0]
+    logged_in_client.post(
+        "/settings/api-keys/new",
+        data={"label": "stage bot", "scope": "admin", "csrf_token": csrf},
+    )
+    logged_in_client.post(
+        "/settings/api-keys/new",
+        data={"label": "bad", "scope": "root", "csrf_token": csrf},
+    )
+    assert [(k["label"], k["scope"]) for k in api_keys.list_api_keys(1)] == [("stage bot", "admin")]

@@ -47,11 +47,15 @@
 
 <h2>API keys</h2>
 <p class="muted">
-    Give a bot or script access to the <code>/api/v1/leads</code> endpoint by creating a key
-    below and sending it as the <code>X-API-Key</code> header. This is not the Grok MCP
-    secret (<code>CRM_MCP_API_KEY</code>) and does not authorize <code>/mcp</code> or
-    <code>/api/v1/stages</code>.
+    Give a bot or script access to <code>/api/v1</code> by creating a key below and sending
+    it as the <code>X-API-Key</code> header. Pick the smallest scope that does the job:
 </p>
+<ul class="muted">
+    <li><strong>Read</strong>: look things up, change nothing.</li>
+    <li><strong>Write</strong>: also create and update records, e.g. post leads to <code>/api/v1/leads</code>.</li>
+    <li><strong>Admin</strong>: also change CRM configuration, e.g. the pipeline stages at <code>/api/v1/stages</code>.</li>
+</ul>
+<p class="muted">These keys do not authorize <code>/mcp</code>.</p>
 
 {% if new_key %}
 <div class="api-key-new">
@@ -63,12 +67,15 @@
 </div>
 {% endif %}
 
+{% if api_key_error %}<p class="error">{{ api_key_error }}</p>{% endif %}
+
 <table>
-    <tr><th>Label</th><th>Key</th><th>Created</th><th>Last used</th><th></th></tr>
+    <tr><th>Label</th><th>Key</th><th>Scope</th><th>Created</th><th>Last used</th><th></th></tr>
     {% for k in api_keys %}
     <tr>
         <td>{{ k.label }}</td>
         <td><code>{{ k.key_prefix }}…</code></td>
+        <td>{{ k.scope | capitalize }}</td>
         <td class="nowrap">{{ k.created_at }}</td>
         <td class="nowrap">{{ k.last_used_at or "Never" }}</td>
         <td>
@@ -79,7 +86,7 @@
         </td>
     </tr>
     {% else %}
-    <tr><td colspan="5" class="muted">No API keys yet.</td></tr>
+    <tr><td colspan="6" class="muted">No API keys yet.</td></tr>
     {% endfor %}
 </table>
 
@@ -89,6 +96,14 @@
     <div class="form-row">
         <label for="label">Label</label>
         <input type="text" id="label" name="label" placeholder="e.g. lead-import job" required>
+    </div>
+    <div class="form-row">
+        <label for="scope">Scope</label>
+        <select id="scope" name="scope">
+            <option value="read">Read</option>
+            <option value="write" selected>Write</option>
+            <option value="admin">Admin</option>
+        </select>
     </div>
     <button type="submit">Create key</button>
 </form>

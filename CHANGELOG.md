@@ -13,6 +13,14 @@ as `vX.Y.Z` and `latest`, as documented in the README.
 
 ### Added
 
+- API keys have a scope: `read`, `write` or `admin` (migration 17). Choose it
+  when creating a key in Account Settings. Lead ingest needs `write`;
+  `/api/v1/stages` changes need `admin`, so a per-user key can now configure
+  the pipeline; the stage GETs accept `read`. A valid key with too low a scope
+  gets 403 `insufficient_scope` (not 401) and its own rate-limit bucket, and
+  its `last_used_at` is not updated. Existing keys become `write` and keep
+  their lead-ingest access.
+
 - Definitions → Tags: a `tags` table (migration 16) gives each deal tag a
   description and an optional palette colour. The page lists every tag with
   its deal count, and can add, edit, rename, merge (renaming onto an
@@ -39,6 +47,13 @@ as `vX.Y.Z` and `latest`, as documented in the README.
 
 - MCP `list_tags` includes tags that are defined but on no deal yet
   (`count` 0). It used to list only tags in use.
+
+### Deprecated
+
+- `CRM_API_KEY` and `CRM_STAGES_API_KEY`. Use a scoped key from Account
+  Settings instead. Both still work and log a warning; they are removed
+  together with MCP (#220). New instances from `scripts/new-instance.sh` no
+  longer get them.
 
 ## [1.1.0] - 2026-11-23
 

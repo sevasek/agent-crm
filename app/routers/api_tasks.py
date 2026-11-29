@@ -6,7 +6,10 @@ Tasks are records (`write`). There is no delete: finish a task with `complete` o
 `status` to `cancelled`.
 """
 
+from typing import Annotated, Literal
+
 from fastapi.responses import JSONResponse
+from pydantic import BeforeValidator
 
 from app.routers.api_common import (
     ApiModel, DEFAULT_LIMIT, LimitQ, OffsetQ, Out, api_router, json_error, slice_page,
@@ -14,17 +17,25 @@ from app.routers.api_common import (
 from app.serialize import deal_brief, delegated_task_brief, partner_brief
 from app.services.deals import get_deal
 from app.services.delegated_tasks import (
-    TASK_STATUSES, clean_task_status, complete_task, create_task, get_task, list_tasks, update_task,
+    TASK_STATUSES, clean_task_owner, complete_task, create_task, get_task, list_tasks, update_task,
 )
 from app.services.partners import get_partner
 from app.services.staleness import parse_action_date
 
 router = api_router(tags=["delegated-tasks"])
 
+
+def _lower(value):
+    return value.strip().lower() if isinstance(value, str) else value
+
+StatusQ = Annotated[
+    Literal["proposed", "delegated", "done", "cancelled"] | None, BeforeValidator(_lower),
+]
+
 _MESSAGES = {
     "invalid_owner": "owner must be a slug: letters, digits, hyphens",
     "invalid_status": f"status must be one of: {', '.join(TASK_STATUSES)}",
-    "invalid_due_date": "due_date must be YYYY-MM-DD",
+    "invalid_due_date": "due_date must be a date such as 2026-12-01",
     "title_required": "title is required",
 }
 
@@ -98,15 +109,15 @@ def _bad_date(value):
 @router.get("/delegated-tasks", response_model=TaskList)
 def list_delegated_tasks(
     owner: str | None = None,
-    status: str | None = None,
+    status: StatusQ = None,
     deal_id: int | None = None,
     due_only: bool = False,
     limit: LimitQ = DEFAULT_LIMIT,
     offset: OffsetQ = 0,
 ):
     """Tasks ordered by due date. The default-owner agent polls with `owner=<slug>&status=delegated`. `due_only=true` is due today or earlier. Each task carries its webhook delivery state."""
-    if status and not clean_task_status(status):
-        return _fail("invalid_status")
+    if owner and not clean_task_owner(owner):
+        return _fail("invalid_owner")
     rows = list_tasks(owner=owner, status=status, deal_id=deal_id, due_only=due_only)
     page, has_more = slice_page(rows, limit, offset)
     return {"tasks": [delegated_task_brief(t) for t in page], "has_more": has_more}

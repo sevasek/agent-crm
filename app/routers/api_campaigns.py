@@ -6,14 +6,16 @@ Only the service's slug rename does, so the rule that `campaign:` tags are not r
 or deleted as plain tags stays intact.
 """
 
+from typing import Annotated, Literal
+
+from pydantic import BeforeValidator
+
 from app.routers.api_common import (
     ApiModel, DEFAULT_LIMIT, LimitQ, OffsetQ, Out, api_router, json_error, slice_page,
 )
-from app.services.campaign_metrics_adapter import (
-    PERIODS, metrics_for_campaign, summary_from_metrics,
-)
+from app.services.campaign_metrics_adapter import metrics_for_campaign, summary_from_metrics
 from app.services.campaigns import (
-    ERROR_MESSAGES, STATUSES, archive_campaign, create_campaign, get_campaign,
+    ERROR_MESSAGES, archive_campaign, create_campaign, get_campaign,
     list_campaign_deals, list_campaigns, unarchive_campaign, update_campaign,
 )
 from app.services.catalog import get_service_by_slug
@@ -21,6 +23,16 @@ from app.services.catalog import get_service_by_slug
 router = api_router(tags=["campaigns"])
 
 _STATUS_CODE = {"not_found": 404, "duplicate_slug": 409}
+
+
+def _lower(value):
+    return value.strip().lower() if isinstance(value, str) else value
+
+# Filters are case-insensitive like MCP, and listed in OpenAPI. Kept in step with the service by a test.
+StatusQ = Annotated[
+    Literal["draft", "active", "paused", "completed", "archived"] | None, BeforeValidator(_lower),
+]
+PeriodQ = Annotated[Literal["week", "month", "year"] | None, BeforeValidator(_lower)]
 
 
 class CampaignBrief(Out):
@@ -125,16 +137,14 @@ def _fields(body, *, creating):
 
 @router.get("/campaigns", response_model=CampaignList)
 def list_campaigns_endpoint(
-    status: str | None = None,
+    status: StatusQ = None,
     include_archived: bool = False,
     limit: LimitQ = DEFAULT_LIMIT,
     offset: OffsetQ = 0,
 ):
     """Campaigns with win/loss, percent complete and pace. Archived ones are left out unless `status=archived` or `include_archived=true`."""
-    if status and status not in STATUSES:
-        return _fail("invalid_status")
     rows, has_more = slice_page(
-        list_campaigns(status=status or None, include_archived=include_archived), limit, offset,
+        list_campaigns(status=status, include_archived=include_archived), limit, offset,
     )
     out = []
     for campaign in rows:
@@ -158,10 +168,8 @@ def list_campaigns_endpoint(
 
 
 @router.get("/campaigns/{campaign_id}", response_model=CampaignDetail)
-def read_campaign(campaign_id: int, period: str | None = None):
+def read_campaign(campaign_id: int, period: PeriodQ = None):
     """One campaign with its results, targets, pacing and deals (the campaign page's numbers). `period` (week, month or year) adds the breakdown; without it `periods` is null."""
-    if period and period not in PERIODS:
-        return json_error("invalid_period", 422, message="period must be week, month, or year")
     campaign = get_campaign(campaign_id)
     if not campaign:
         return _fail("not_found")
@@ -178,7 +186,7 @@ def read_campaign(campaign_id: int, period: str | None = None):
     } for d in list_campaign_deals(campaign["slug"])]
     return {
         "campaign": campaign,
-        "metrics": metrics_for_campaign(campaign, period=period or None),
+        "metrics": metrics_for_campaign(campaign, period=period),
         "deals": deals,
     }
 

@@ -369,3 +369,16 @@ def test_bulk_update_reports_truncated_not_has_more(client, rw, world):
     body = client.post("/api/v1/deals/bulk-update", json={
         "deal_ids": [deal_id], "next_action": "x"}, headers=rw).json()
     assert body == {"updated_ids": [deal_id], "truncated": False}
+
+
+def test_json_true_is_not_an_id(client, rw, world):
+    # strict ApiModel (#239): true must not be read as partner 1 / service 1 / deal 1
+    assert world["partner_id"] == 1 and world["service_id"] == 1
+    for body in (
+        {"partner_id": True, "service_slug": "consulting"},
+        {"partner_id": 1, "service_id": True},
+    ):
+        resp = client.post("/api/v1/deals", json=body, headers=rw)
+        assert resp.status_code == 422 and resp.json()["error"] == "validation_error"
+    resp = client.post("/api/v1/deals/bulk-update", json={"deal_ids": [True], "set_stage": "qualified"}, headers=rw)
+    assert resp.status_code == 422 and resp.json()["error"] == "validation_error"

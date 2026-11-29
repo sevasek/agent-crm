@@ -155,7 +155,10 @@ def test_list_filters_and_pages(client, rw, keys, deal_id):
     page = client.get("/api/v1/delegated-tasks?limit=2", headers=keys["read"]).json()
     assert len(page["tasks"]) == 2 and page["has_more"] is True
     bad = client.get("/api/v1/delegated-tasks?status=bogus", headers=keys["read"])
-    assert bad.status_code == 422 and bad.json()["error"] == "invalid_status"
+    assert bad.status_code == 422 and bad.json()["error"] == "validation_error"
+    assert ids("?status=PROPOSED") == [b]
+    bad = client.get("/api/v1/delegated-tasks?owner=!!!", headers=keys["read"])
+    assert bad.status_code == 422 and bad.json()["error"] == "invalid_owner"
     assert client.get("/api/v1/delegated-tasks?nope=1", headers=keys["read"]).status_code == 422
 
 
@@ -224,3 +227,16 @@ def test_complete_writes_notes_and_timeline_once(client, rw, keys, deal_id):
 
 def test_complete_missing_task_is_404(client, rw):
     assert client.post("/api/v1/delegated-tasks/9999/complete", headers=rw).status_code == 404
+
+
+def test_json_true_is_not_a_deal_id(client, rw, deal_id):
+    assert deal_id == 1  # true would otherwise be read as deal 1
+    resp = client.post("/api/v1/delegated-tasks", headers=rw, json={"deal_id": True, "title": "X"})
+    assert resp.status_code == 422 and resp.json()["error"] == "validation_error"
+    assert client.get("/api/v1/delegated-tasks", headers=rw).json()["tasks"] == []
+
+
+def test_due_date_message_names_accepted_form(client, rw, deal_id):
+    resp = _create(client, rw, deal_id, due_date="soon")
+    assert "such as" in resp.json()["message"]
+    assert _create(client, rw, deal_id, title="Slash", due_date="2026/12/01").json()["task"]["due_date"] == "2026-12-01"

@@ -92,7 +92,8 @@ def test_get_includes_deals_and_period(client, db, keys):
 def test_get_rejects_unknown_period_and_missing_campaign(client, keys):
     cid = _make()["id"]
     bad = client.get(f"/api/v1/campaigns/{cid}?period=day", headers=keys["read"])
-    assert bad.status_code == 422 and bad.json()["error"] == "invalid_period"
+    assert bad.status_code == 422 and bad.json()["error"] == "validation_error"
+    assert client.get(f"/api/v1/campaigns/{cid}?period=WEEK", headers=keys["read"]).status_code == 200
     missing = client.get("/api/v1/campaigns/9999", headers=keys["read"])
     assert missing.status_code == 404 and missing.json()["error"] == "not_found"
 
@@ -109,7 +110,8 @@ def test_list_hides_archived_and_filters_status(client, keys):
     assert set(ids("?include_archived=true")) == {live["id"], old["id"]}
     assert ids("?status=archived") == [old["id"]]
     bad = client.get("/api/v1/campaigns?status=nope", headers=keys["read"])
-    assert bad.status_code == 422 and bad.json()["error"] == "invalid_status"
+    assert bad.status_code == 422 and bad.json()["error"] == "validation_error"
+    assert ids("?status=ARCHIVED") == [old["id"]]
     assert client.get("/api/v1/campaigns?bogus=1", headers=keys["read"]).status_code == 422
 
 
@@ -234,3 +236,29 @@ def test_archive_missing_campaign_is_404(client, rw):
 def test_there_is_no_delete(client, rw):
     cid = _make()["id"]
     assert client.delete(f"/api/v1/campaigns/{cid}", headers=rw).status_code == 405
+
+
+def test_filter_enums_match_the_service_and_openapi(client):
+    from app.services.campaign_metrics_adapter import PERIODS
+    from app.services.campaigns import STATUSES
+
+    spec = client.get("/openapi.json").json()
+    params = {p["name"]: p for p in spec["paths"]["/api/v1/campaigns"]["get"]["parameters"]}
+    enum = next(o["enum"] for o in params["status"]["schema"]["anyOf"] if "enum" in o)
+    assert tuple(enum) == STATUSES
+    params = {p["name"]: p for p in spec["paths"]["/api/v1/campaigns/{campaign_id}"]["get"]["parameters"]}
+    assert tuple(next(o["enum"] for o in params["period"]["schema"]["anyOf"] if "enum" in o)) == PERIODS
+
+
+# ---- strict types (#239) ----
+
+def test_json_true_is_not_a_number(client, rw):
+    for field in ("service_id", "offer_id", "target_leads", "target_won_value"):
+        resp = client.post("/api/v1/campaigns", headers=rw, json={"name": "X", field: True})
+        assert resp.status_code == 422 and resp.json()["error"] == "validation_error", field
+    assert client.get("/api/v1/campaigns", headers=rw).json()["campaigns"] == []
+
+
+def test_int_into_float_field_still_works(client, rw):
+    resp = client.post("/api/v1/campaigns", headers=rw, json={"name": "X", "target_won_value": 1000})
+    assert resp.status_code == 201 and resp.json()["campaign"]["target_won_value"] == 1000

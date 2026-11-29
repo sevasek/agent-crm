@@ -90,6 +90,9 @@ def test_list_filters_and_latest_only(client, rw, keys, company):
         _snap(company, "google-review-count", 312, captured_at="2026-02-01"),
         _snap(company, "google-review-count", 340, captured_at="2026-08-01T12:00:00Z"),
     )
+    newest = _list(client, keys, company, "?latest_only=true").json()
+    assert len(newest["snapshots"]) == 2 and len(_list(client, keys, company).json()["snapshots"]) == 4
+    assert {r["numeric_value"] for r in newest["snapshots"]} == {4.8, 340}
     day = _list(client, keys, company, "?captured_after=2026-08-01&captured_before=2026-08-01&latest_only=true").json()
     assert {r["metric_key"]: r["numeric_value"] for r in day["snapshots"]} == {
         "google-rating": 4.8, "google-review-count": 340,
@@ -166,3 +169,19 @@ def test_body_shape_is_validated(client, rw, company):
                  {"snapshots": [_snap(company, value="abc")]}, {"snapshots": "x"}):
         resp = client.post(URL, headers=rw, json=body)
         assert resp.status_code == 422 and resp.json()["error"] == "validation_error", body
+
+
+def test_error_bodies_omit_null_extras(client, rw, company):
+    empty = _record(client, rw).json()
+    assert empty["error"] == "empty_snapshots" and "index" not in empty
+    zero = client.post(URL, headers=rw, json={"snapshots": [_snap(0)]})
+    assert zero.status_code == 422 and zero.json()["error"] == "validation_error"
+
+
+def test_json_true_is_not_a_number(client, rw, company):
+    assert company == 1  # true would otherwise be read as partner 1
+    for snapshot in (_snap(True), _snap(company, value=True)):
+        resp = client.post(URL, headers=rw, json={"snapshots": [snapshot]})
+        assert resp.status_code == 422 and resp.json()["error"] == "validation_error"
+    assert list_snapshots(company)[0] == []
+    assert _record(client, rw, _snap(company, value=5)).json()["snapshots"][0]["numeric_value"] == 5

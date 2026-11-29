@@ -3,6 +3,8 @@
 Recording only appends; history is never updated or deleted.
 """
 
+from pydantic import Field
+
 from app.routers.api_common import (
     ApiModel, DEFAULT_LIMIT, LimitQ, OffsetQ, Out, api_router, json_error, slice_page,
 )
@@ -36,7 +38,7 @@ class SnapshotsCreated(Out):
 
 
 class SnapshotIn(ApiModel):
-    partner_id: int
+    partner_id: int = Field(ge=1)
     metric_key: str
     source: str
     numeric_value: float | None = None
@@ -51,6 +53,7 @@ class SnapshotsIn(ApiModel):
 
 def _fail(code, **extra):
     messages = {**ERROR_MESSAGES, "partner_not_found": "No partner with that id."}
+    extra = {k: v for k, v in extra.items() if v is not None}
     return json_error(code, 422, message=messages.get(code, code), **extra)
 
 

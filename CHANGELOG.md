@@ -13,6 +13,14 @@ as `vX.Y.Z` and `latest`, as documented in the README.
 
 ### Added
 
+- REST API for leads, activities and the call workflow under `/api/v1` (part of
+  #218): list, read, update, convert and merge leads, and find duplicates
+  (`/leads`, `/leads/duplicates`, `/leads/{id}`, `/leads/{id}/convert`,
+  `/leads/{id}/merge`); list and log activities (`/activities`); the call queue
+  (`/calls/queue`), `POST /deals/{id}/call-outcome` and due follow-ups
+  (`/followups`). Creating a lead stays `POST /api/v1/leads`; lost and restore
+  are the deal endpoints. `GET /leads` pages by `offset`, so
+  `list_leads` no longer caps `limit` at 50 itself (MCP still does).
 - REST API for partners and deals under `/api/v1`: search and read partners,
   create and update them (empty fields only, unless `fill_empty_only` is
   false), edit partner tags; list, read, create and update deals, set stage

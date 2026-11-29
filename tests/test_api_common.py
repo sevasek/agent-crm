@@ -73,23 +73,22 @@ def test_gate_check_catches_a_plain_router_next_to_a_legacy_path(client):
 
     plain = APIRouter(prefix="/api/v1")
 
-    @plain.get("/leads/{lead_id}")
+    @plain.get("/leads/{lead_id}/plain-router")
     def sneaky(lead_id: int):
         return {}
 
     client.app.include_router(plain)
     client.app.openapi_schema = None  # rebuild the schema with the new router
-    assert ("GET", "/api/v1/leads/{lead_id}", 200) in _answers_without_a_key(client)
+    assert ("GET", "/api/v1/leads/{lead_id}/plain-router", 200) in _answers_without_a_key(client)
 
 
 def test_openapi_has_security_scheme_and_response_schemas(client):
     spec = client.get("/openapi.json").json()
     scheme = next(iter(spec["components"]["securitySchemes"].values()))
     assert scheme == {"type": "apiKey", "in": "header", "name": "X-API-Key", "description": "Per-user API key"}
-    legacy = ("/api/v1/leads", "/api/v1/stages")
     checked = 0
     for path, ops in spec["paths"].items():
-        if not path.startswith("/api/v1") or path.startswith(legacy):
+        if not path.startswith("/api/v1") or path == "/api/v1/leads" or path.startswith("/api/v1/stages"):
             continue
         for method, op in ops.items():
             assert op["security"], (method, path)

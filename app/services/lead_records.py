@@ -491,7 +491,7 @@ def list_leads(*, query="", owner="", service_slug="", tags=None, source_prefix=
     wanted, impossible = coerce_tag_filter(tags)
     if impossible:
         return []
-    limit = max(1, min(int(limit or 50), 50))
+    limit = max(1, int(limit or 50))  # callers cap it: MCP at 50, REST pages by offset + limit
     sort_key = sort if sort in LIST_SORTS else "updated"
     rows = []
     sql = "SELECT * FROM deals WHERE type = 'lead'"

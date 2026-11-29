@@ -995,9 +995,12 @@ def log_activity_tool(arguments):
         if error:
             return error
     source_url = as_text(arguments.get("source_url")).strip() or None
-    activity_id = log_activity(
-        partner_id, activity_type, body, deal_id=deal_id, source_url=source_url,
-    )
+    try:
+        activity_id = log_activity(
+            partner_id, activity_type, body, deal_id=deal_id, source_url=source_url,
+        )
+    except ValueError as exc:
+        return _err(str(exc), "That deal and partner cannot be logged together.")
     if deal_id:
         rows = list_activities_for_deal(deal_id)
     else:

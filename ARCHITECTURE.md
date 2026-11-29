@@ -136,6 +136,8 @@ the model to copy.
   `GET|PATCH /leads/{id}`, `POST /leads/{id}/convert` and `POST /leads/{id}/merge`
   (a lead's lost / restore are `POST /deals/{id}/lost` and `/restore`). A
   convert conflict is a 409 with `blocking` (`candidates` or `deal_id`).
+  Dates (`next_action_date`, `expected_close`) are `IsoDate` (YYYY-MM-DD or `""`),
+  422 `invalid_date`. `PATCH` `tags: null` clears every tag.
   `api_activities.py` holds `/activities` and the call workflow (`/calls/queue`,
   `POST /deals/{id}/call-outcome`, `/followups`).
 

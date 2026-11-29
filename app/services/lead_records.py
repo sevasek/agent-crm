@@ -650,7 +650,7 @@ def convert_lead(
     lead_id: int, *, partner_action="auto", partner_id=None, service_slug="",
     stage=None, value_estimate=None, expected_close=None, probability=None,
     offer_id=None, next_action=None, next_action_date=None, owner=None,
-    owner_key=None, note="",
+    owner_key=None, note="", priority=None,
 ):
     """Returns (result_dict, None) or (None, error, extra)."""
     lead = get_deal(lead_id)
@@ -696,6 +696,7 @@ def convert_lead(
                    value_estimate = COALESCE(?, value_estimate),
                    expected_close = COALESCE(?, expected_close),
                    probability = COALESCE(?, probability),
+                   priority = COALESCE(?, priority),
                    offer_id = COALESCE(?, offer_id),
                    next_action = COALESCE(?, next_action),
                    next_action_date = COALESCE(?, next_action_date),
@@ -706,6 +707,7 @@ def convert_lead(
                 partner["id"], service["id"], now, target_stage,
                 value_estimate, expected_close,
                 _clean_int(probability, minimum=0, maximum=100) if probability is not None else None,
+                _clean_int(priority, minimum=0, maximum=3) if priority is not None else None,
                 offer_value,
                 sanitize_text(next_action, max_len=500) if next_action is not None else None,
                 next_action_date if next_action_date is not None else None,

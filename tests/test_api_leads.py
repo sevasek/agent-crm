@@ -144,7 +144,6 @@ def test_update_lead_errors(client, rw, svc):
     assert patch(lead_id, {"partner_id": 9999}).json()["error"] == "partner_not_found"
     assert patch(lead_id, {"nope": 1}).status_code == 422
     assert patch(lead_id, {"probability": 101}).status_code == 422
-    assert patch(lead_id, {"source": None}).status_code == 422
     assert patch(lead_id, {"add_tags": ["bad tag!!"]}).json()["error"] == "invalid_tag"
 
 
@@ -181,7 +180,7 @@ def test_convert_lead_creates_partner_and_opportunity(client, rw, svc):
 def test_convert_lead_errors(client, rw, svc):
     lead_id = _lead(contact_name="Dana", email="dana@x.example")
     url = f"/api/v1/leads/{lead_id}/convert"
-    assert client.post("/api/v1/leads/999/convert", json={}, headers=rw).status_code == 409
+    assert client.post("/api/v1/leads/999/convert", json={}, headers=rw).json() == {"error": "not_found"}
     assert client.post(url, json={}, headers=rw).json()["error"] == "missing_service"
     assert client.post(url, json={"service_slug": "nope"}, headers=rw).json()["error"] == "missing_service"
     assert client.post(url, json={"service_slug": "consulting", "partner_action": "x"}, headers=rw).status_code == 422
@@ -233,4 +232,83 @@ def test_merge_leads_errors(client, rw, svc):
     assert client.post(url, json={"source_ids": list(range(1, 12))}, headers=rw).status_code == 422
     assert client.post(url, json={"source_ids": [target]}, headers=rw).json()["error"] == "invalid_merge"
     assert client.post("/api/v1/leads/999/merge", json={"source_ids": [target]}, headers=rw).status_code == 404
+    missing = client.post(url, json={"source_ids": [999]}, headers=rw)
+    assert missing.status_code == 422 and missing.json()["error"] == "source_not_found"
     assert client.post(url, json={}, headers=rw).status_code == 422
+
+
+# ---- review fixes ----
+
+def test_list_leads_service_fit_due_and_sort_filters(client, rw, svc):
+    other = create_service("Other", "other")
+    a = _lead(company_name="Alpha", website="https://alpha.example", next_action_date="2020-01-01")
+    b = _lead(company_name="Beta", website="https://beta.example", next_action_date="2999-01-01")
+    client.patch(f"/api/v1/leads/{a}", json={"service_slug": "consulting"}, headers=rw)
+    client.patch(f"/api/v1/leads/{b}", json={"service_slug": "other"}, headers=rw)
+
+    def ids(query):
+        return [r["id"] for r in client.get(f"/api/v1/leads{query}", headers=rw).json()["leads"]]
+
+    assert ids("?service_slug=consulting") == [a]
+    assert ids("?service_slug=nope") == []
+    assert ids("?due_only=true") == [a]
+    assert ids("?sort=next_action_date") == [a, b]
+    assert ids("?sort=created") == [b, a]
+    assert ids("?min_fit=1000") == []
+    assert sorted(ids("?min_fit=0")) == [a, b]
+    assert other
+
+
+def test_update_lead_null_clears_with_fill_empty_only_false(client, rw, svc):
+    lead_id = _lead(source="first", tags=["a"])
+    kept = client.patch(f"/api/v1/leads/{lead_id}", json={"source": None}, headers=rw)
+    assert kept.status_code == 200 and kept.json()["lead"]["source"] == "first"  # default never clears
+    cleared = client.patch(f"/api/v1/leads/{lead_id}", json={"source": None, "fill_empty_only": False}, headers=rw)
+    assert cleared.json()["lead"]["source"] is None
+    assert client.patch(f"/api/v1/leads/{lead_id}", json={"tags": ["x", "y"]}, headers=rw).json()["lead"]["tags"] == ["x", "y"]
+    assert client.patch(f"/api/v1/leads/{lead_id}", json={"tags": None}, headers=rw).json()["lead"]["tags"] == []
+
+
+def test_lead_dates_and_lengths_are_validated(client, rw, svc):
+    lead_id = _lead()
+    url = f"/api/v1/leads/{lead_id}"
+    for field in ("next_action_date", "expected_close"):
+        for bad in ("notadate", "2026-13-01", "20260101", "2026-1-1"):
+            resp = client.patch(url, json={field: bad}, headers=rw)
+            assert resp.status_code == 422 and resp.json()["error"] == "invalid_date", (field, bad)
+    ok = client.patch(url, json={"next_action_date": "2026-02-03", "expected_close": "2026-03-04"}, headers=rw)
+    assert ok.status_code == 200 and ok.json()["lead"]["next_action_date"] == "2026-02-03"
+    assert client.patch(url, json={"next_action": "x" * 501}, headers=rw).status_code == 422
+    assert client.patch(url, json={"next_action_date": "x" * 100000}, headers=rw).json()["error"] == "invalid_date"
+    bad = client.post(f"{url}/convert", json={"service_slug": "consulting", "next_action_date": "garbage"}, headers=rw)
+    assert bad.json()["error"] == "invalid_date"
+
+
+def test_convert_validates_input_and_applies_owner(client, rw, svc):
+    lead_id = _lead(contact_name="Dana", email="dana@x.example")
+    url = f"/api/v1/leads/{lead_id}/convert"
+    base = {"service_slug": "consulting", "partner_action": "create"}
+    assert client.post(url, json={**base, "stage": "bogus"}, headers=rw).json()["error"] == "invalid_stage"
+    assert client.post(url, json={**base, "offer_id": 999}, headers=rw).json()["error"] == "invalid_offer"
+    assert client.post(url, json={**base, "probability": 500}, headers=rw).status_code == 422
+    assert client.post(url, json={**base, "priority": 4}, headers=rw).status_code == 422
+    assert get_deal(lead_id)["type"] == "lead"
+    resp = client.post(url, json={**base, "owner_key": "Alice", "priority": 2, "probability": 30}, headers=rw)
+    opp = resp.json()["opportunity"]
+    assert opp["owner_key"] == "alice" and opp["priority"] == 2 and opp["probability"] == 30
+
+
+def test_iso_date_survives_strict_models():
+    from pydantic import ValidationError
+    from app.routers.api_common import ApiModel, IsoDate
+
+    class Strict(ApiModel):
+        model_config = {**ApiModel.model_config, "strict": True}
+        when: IsoDate | None = None
+
+    assert Strict(when="2026-01-02").when == "2026-01-02"
+    assert Strict(when="").when == ""
+    with pytest.raises(ValidationError):
+        Strict(when="2026-02-30")
+    with pytest.raises(ValidationError):
+        Strict(when=20260102)

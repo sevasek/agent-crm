@@ -88,16 +88,18 @@ def test_openapi_has_security_scheme_and_response_schemas(client):
     assert scheme == {"type": "apiKey", "in": "header", "name": "X-API-Key", "description": "Per-user API key"}
     checked = 0
     for path, ops in spec["paths"].items():
-        if not path.startswith("/api/v1") or path == "/api/v1/leads" or path.startswith("/api/v1/stages"):
+        if not path.startswith("/api/v1") or path.startswith("/api/v1/stages"):
             continue
         for method, op in ops.items():
+            if (method, path) == ("post", "/api/v1/leads"):  # legacy ingest, not on api_router
+                continue
             assert op["security"], (method, path)
             for code in ("401", "403", "422", "429"):
                 assert op["responses"][code]["content"]["application/json"]["schema"], (method, path, code)
             for code in (c for c in op["responses"] if c.startswith("2") and c != "204"):
                 assert op["responses"][code]["content"]["application/json"]["schema"], (method, path, code)
             checked += 1
-    assert checked >= 17  # partners + deals
+    assert checked >= 28  # partners + deals (17) + leads, activities, calls (11)
     assert "ErrorOut" in spec["components"]["schemas"]
 
 

@@ -199,6 +199,7 @@ def create_app() -> FastAPI:
     application.include_router(api_deals.router)
     application.include_router(api_leads.router)
     application.include_router(api_activities.router)
+    application.include_router(api_activities.calls_router)
     application.add_exception_handler(RequestValidationError, api_validation_handler)
     application.add_exception_handler(StarletteHTTPException, api_http_exception_handler)
     application.include_router(mcp.router)

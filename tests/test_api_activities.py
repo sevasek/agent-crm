@@ -94,6 +94,12 @@ def test_log_activity_validation(client, rw, world):
     mismatch = post({"body": "x", "deal_id": world["deal_id"], "partner_id": other})
     assert mismatch.status_code == 422 and mismatch.json()["error"] == "deal_mismatch"
     assert post({"body": "x", "deal_id": 0}).status_code == 422
+    lead, _ = create_lead(company_name="Acme", website="https://acme.example")
+    ghost = post({"body": "x", "deal_id": lead["id"], "partner_id": 99999})
+    assert ghost.status_code == 422 and ghost.json()["error"] == "partner_not_found"
+    real = post({"body": "x", "deal_id": lead["id"], "partner_id": other})
+    assert real.status_code == 422 and real.json()["error"] == "deal_partner_mismatch"
+    assert list_activities_for_deal(lead["id"]) == []
     assert post({"body": "x", "deal_id": world["deal_id"], "nope": 1}).status_code == 422
 
 
@@ -111,6 +117,7 @@ def test_list_activities_errors(client, rw, world):
     assert client.get("/api/v1/activities", headers=rw).json()["error"] == "id_required"
     assert client.get("/api/v1/activities?deal_id=999", headers=rw).status_code == 404
     assert client.get("/api/v1/activities?partner_id=999", headers=rw).status_code == 404
+    assert client.get("/api/v1/activities?deal_id=0&partner_id=1", headers=rw).status_code == 422
 
 
 # ---- call outcome ----
@@ -163,7 +170,10 @@ def test_call_queue_filters(client, rw, world):
     assert ids("?stage=new&source_prefix=zzz") == []
     assert ids("?stage=new&service_slug=consulting") == [new_id]
     update_deal_fields(world["deal_id"], owner_key="alice")
+    update_deal_fields(new_id, owner_key="bob")
+    second = create_deal(create_partner("Cy", phone="0433333333"), world["service_id"], stage="qualified", owner_key="bob")
     assert ids("?owner_key=alice") == [world["deal_id"]]
+    assert ids("?owner_key=bob") == [second]
     assert len(ids("?include_new=true&limit=1")) == 1
 
 

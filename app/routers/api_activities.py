@@ -21,11 +21,19 @@ from app.services.deals import CALL_OUTCOMES, get_deal, record_call_outcome
 from app.services.partners import get_partner
 from app.services.staleness import list_due_deals
 
-router = api_router()
+router = api_router(tags=["activities"])
+calls_router = api_router(tags=["calls"])
 
 # `system` is reserved for the app.
 ActivityType = Literal[tuple(sorted(VALID_TYPES - {"system"}))]
 CallOutcome = Literal[tuple(key for key, _label, _target in CALL_OUTCOMES)]
+
+
+_ACTIVITY_ERRORS = {
+    "partner_not_found": "No partner with that id.",
+    "deal_mismatch": "That deal does not belong to this partner.",
+    "deal_partner_mismatch": "That deal has no partner (a lead); log it against the deal alone.",
+}
 
 
 class ActivityOne(Out):
@@ -66,9 +74,9 @@ class FollowupsOut(Out):
     has_more: bool
 
 
-@router.get("/activities", tags=["activities"], response_model=ActivityList)
+@router.get("/activities", response_model=ActivityList)
 def list_activities_endpoint(
-    deal_id: int | None = None, partner_id: int | None = None,
+    deal_id: Annotated[int | None, Query(ge=1)] = None, partner_id: Annotated[int | None, Query(ge=1)] = None,
     limit: LimitQ = DEFAULT_LIMIT, offset: OffsetQ = 0,
 ):
     """Timeline for a deal or a partner, newest first. `deal_id` wins if both are sent."""
@@ -86,7 +94,7 @@ def list_activities_endpoint(
     return {"activities": [activity_brief(a) for a in page], "has_more": has_more}
 
 
-@router.post("/activities", tags=["activities"], status_code=201, response_model=ActivityOne)
+@router.post("/activities", status_code=201, response_model=ActivityOne)
 def log_activity_endpoint(body: ActivityCreate):
     """Append a timeline entry. With only deal_id, the partner is taken from the deal."""
     text = body.body.strip()
@@ -99,20 +107,20 @@ def log_activity_endpoint(body: ActivityCreate):
         deal = get_deal(body.deal_id)
         if not deal:
             return json_error("deal_not_found", 422, message="No deal with that id.")
-        if partner_id and deal.get("partner_id") and int(deal["partner_id"]) != partner_id:
-            return json_error("deal_mismatch", 422, message="That deal does not belong to this partner.")
         partner_id = partner_id or deal.get("partner_id")
-    elif not get_partner(partner_id):
-        return json_error("partner_not_found", 422, message="No partner with that id.")
-    activity_id = log_activity(
-        partner_id, body.type, text, deal_id=body.deal_id, source_url=(body.source_url or "").strip() or None,
-    )
+    try:
+        activity_id = log_activity(
+            partner_id, body.type, text, deal_id=body.deal_id, source_url=(body.source_url or "").strip() or None,
+        )
+    except ValueError as exc:
+        code = str(exc)
+        return json_error(code, 422, message=_ACTIVITY_ERRORS.get(code, code))
     rows = list_activities_for_deal(body.deal_id) if body.deal_id else list_activities_for_partner(partner_id)
     match = next((a for a in rows if a["id"] == activity_id), None)
     return {"activity": activity_brief(match) or {"id": activity_id}}
 
 
-@router.get("/calls/queue", tags=["calls"], response_model=CallQueueOut)
+@calls_router.get("/calls/queue", response_model=CallQueueOut)
 def call_queue_endpoint(
     limit: LimitQ = CALL_QUEUE_LIMIT,
     stage: str | None = None,
@@ -157,7 +165,7 @@ def call_queue_endpoint(
     }
 
 
-@router.post("/deals/{deal_id}/call-outcome", tags=["calls"], response_model=CallOutcomeOut)
+@calls_router.post("/deals/{deal_id}/call-outcome", response_model=CallOutcomeOut)
 def call_outcome_endpoint(deal_id: int, body: CallOutcomeBody):
     """Log a live-call result and move the deal per the configured outcomes. `no_answer` leaves the stage alone."""
     deal = get_deal(deal_id)
@@ -172,7 +180,7 @@ def call_outcome_endpoint(deal_id: int, body: CallOutcomeBody):
     return {"deal": deal_brief(get_deal(deal_id)), "outcome": body.outcome}
 
 
-@router.get("/followups", tags=["calls"], response_model=FollowupsOut)
+@calls_router.get("/followups", response_model=FollowupsOut)
 def due_followups_endpoint(
     stage: str | None = None,
     owner_key: str | None = None,

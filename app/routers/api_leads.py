@@ -10,12 +10,14 @@ from fastapi import Query
 from pydantic import Field
 
 from app.routers.api_common import (
-    ApiModel, DEFAULT_LIMIT, LimitQ, OffsetQ, Out, api_router, json_error, slice_page,
+    ApiModel, DEFAULT_LIMIT, IsoDate, LimitQ, OffsetQ, Out, api_router, json_error, slice_page,
 )
 from app.serialize import deal_brief, json_safe, partner_brief
 from app.services.auth import clean_owner_key
 from app.services.deal_tags import parse_tag_list
+from app.services import pipeline_stages
 from app.services.deals import get_deal
+from app.services.offers import get_offer
 from app.services.lead_records import (
     convert_lead, find_duplicates, get_lead, list_leads, merge_leads, update_lead,
 )
@@ -67,32 +69,37 @@ class MergeOut(Out):
     merged_ids: list[int]
 
 
+def _text(n):
+    return Annotated[str | None, Field(max_length=n)]
+
+
 class LeadFields(ApiModel):
-    """Text fields reject null; numeric fields and partner_id take null to clear."""
-    company_name: str = None
-    contact_name: str = None
-    name: str = None
-    email: str = None
-    phone: str = None
-    website: str = None
-    title: str = None
-    address: str = None
-    linkedin_url: str = None
-    x_url: str = None
-    instagram_url: str = None
-    facebook_url: str = None
-    youtube_url: str = None
-    industry: str = None
-    preferred_channel: str = None
-    source: str = None
-    pain_points: str = None
-    goals: str = None
-    next_action: str = None
-    next_action_date: str = None
-    external_ref: str = None
-    expected_close: str = None
-    service_slug: str = None
-    owner_key: str = None
+    """Only the fields you send change; `null` clears one (with `fill_empty_only=false`).
+    Text lengths match the service caps."""
+    company_name: _text(200) = None
+    contact_name: _text(200) = None
+    name: _text(200) = None
+    email: _text(254) = None
+    phone: _text(50) = None
+    website: _text(254) = None
+    title: _text(120) = None
+    address: _text(300) = None
+    linkedin_url: _text(300) = None
+    x_url: _text(300) = None
+    instagram_url: _text(300) = None
+    facebook_url: _text(300) = None
+    youtube_url: _text(300) = None
+    industry: _text(120) = None
+    preferred_channel: _text(20) = None
+    source: _text(120) = None
+    pain_points: _text(2000) = None
+    goals: _text(2000) = None
+    next_action: _text(500) = None
+    next_action_date: IsoDate | None = None
+    external_ref: _text(200) = None
+    expected_close: IsoDate | None = None
+    service_slug: _text(120) = None
+    owner_key: _text(120) = None
     team_size: int | None = Field(default=None, ge=0)
     value_estimate: float | None = None
     probability: int | None = Field(default=None, ge=0, le=100)
@@ -102,7 +109,7 @@ class LeadFields(ApiModel):
 
 class LeadUpdate(LeadFields):
     """Only the fields you send change. `fill_empty_only` (default true) never overwrites a non-empty field.
-    `tags` replaces the set; `add_tags` / `remove_tags` merge."""
+    `tags` replaces the set (`null` clears every tag); `add_tags` / `remove_tags` merge."""
     fill_empty_only: bool = True
     tags: list[str] | None = None
     add_tags: list[str] | None = None
@@ -116,13 +123,14 @@ class ConvertBody(ApiModel):
     service_slug: str = ""
     stage: str | None = None
     value_estimate: float | None = None
-    expected_close: str | None = None
-    probability: int | None = None
+    expected_close: IsoDate | None = None
+    probability: int | None = Field(default=None, ge=0, le=100)
+    priority: int | None = Field(default=None, ge=0, le=3)
     offer_id: int | None = Field(default=None, ge=1)
-    next_action: str | None = None
-    next_action_date: str | None = None
-    owner_key: str | None = None
-    note: str = ""
+    next_action: _text(500) = None
+    next_action_date: IsoDate | None = None
+    owner_key: _text(120) = None
+    note: str = Field(default="", max_length=2000)
 
 
 class MergeBody(ApiModel):
@@ -222,11 +230,18 @@ def update_lead_endpoint(lead_id: int, body: LeadUpdate):
 @router.post("/leads/{lead_id}/convert", response_model=ConvertOut)
 def convert_lead_endpoint(lead_id: int, body: ConvertBody):
     """Convert to an opportunity. 409 `partner_ambiguous` lists `candidates`; `duplicate_open_opportunity` gives the `deal_id`."""
+    if not get_deal(lead_id):
+        return json_error("not_found", 404)
+    stage = (body.stage or "").strip() or None
+    if stage and not pipeline_stages.get_stage(stage):
+        return json_error("invalid_stage", 422, message=f"Unknown stage {stage!r}")
+    if body.offer_id and not get_offer(body.offer_id):
+        return json_error("invalid_offer", 422, message="No offer with that id.")
     result, code = convert_lead(
         lead_id, partner_action=body.partner_action, partner_id=body.partner_id,
-        service_slug=body.service_slug, stage=(body.stage or "").strip() or None,
+        service_slug=body.service_slug, stage=stage,
         value_estimate=body.value_estimate, expected_close=body.expected_close or None,
-        probability=body.probability, offer_id=body.offer_id,
+        probability=body.probability, priority=body.priority, offer_id=body.offer_id,
         next_action=body.next_action or None, next_action_date=body.next_action_date or None,
         owner=clean_owner_key(body.owner_key), note=body.note,
     )
@@ -243,7 +258,11 @@ def convert_lead_endpoint(lead_id: int, body: ConvertBody):
 @router.post("/leads/{target_id}/merge", response_model=MergeOut)
 def merge_leads_endpoint(target_id: int, body: MergeBody):
     """Merge up to 10 source leads into this lead or opportunity. The sources become lost."""
+    if not get_deal(target_id):
+        return json_error("not_found", 404)
     result, code = merge_leads(target_id, body.source_ids)
+    if code == "not_found":
+        return json_error("source_not_found", 422, message="A source id is not a deal record.")
     if code:
         return _fail(code)
     return {

@@ -115,7 +115,8 @@ the model to copy.
   parameters). All of these are `ErrorOut` in OpenAPI.
 - **Request bodies are Pydantic models** that extend `ApiModel` (unknown fields
   are a 422, NaN and Infinity are rejected), so `/openapi.json` documents them.
-  `null` is the only way to clear a nullable field; declare a field without
+  `null` is the only way to clear a nullable field (partner PATCH: only with
+  `fill_empty_only=false`, since the default never changes a non-empty field); declare a field without
   `| None` (`name: str = None`) when null must be rejected. Use
   `model_fields_set` to tell "sent null" from "not sent".
 - **Every endpoint declares `response_model=`** (subclass `Out` from

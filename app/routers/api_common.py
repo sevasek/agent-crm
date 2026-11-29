@@ -63,8 +63,8 @@ class Out(BaseModel):
 class DeleteOut(Out):
     """200 body of every delete. `deleted` always has `id`; the lists are empty when there is nothing to report."""
     deleted: dict[str, int]
-    merge_sources_unlinked: list[int]
-    merge_targets: list[int]
+    merge_sources_unlinked: list[int] = []
+    merge_targets: list[int] = []
 
 
 def delete_response(record_id: int, result: dict):
@@ -204,6 +204,27 @@ async def _gate(request: Request, required_scope: str, query_params: set):
     return None
 
 
+def declared_query_params(dependant) -> set:
+    """Every query parameter name the endpoint accepts: its own, those of its `Depends(...)`
+    sub-dependencies, and the fields (and aliases) of a `Annotated[Model, Query()]` model."""
+    names = set()
+    for param in dependant.query_params:
+        model = param.field_info.annotation
+        if isinstance(model, type) and issubclass(model, BaseModel):
+            for field, info in model.model_fields.items():
+                names.add(field)
+                names.update(a for a in (info.alias, info.validation_alias) if isinstance(a, str))
+        else:
+            names.add(param.alias)
+    for sub in dependant.dependencies:
+        names |= declared_query_params(sub)
+    return names
+
+
+def _is_api_path(path: str) -> bool:
+    return path == "/api/v1" or path.startswith("/api/v1/")
+
+
 class ApiRoute(APIRoute):
     """Runs the auth gate before the endpoint. GET/HEAD need `read`, the rest `write_scope`."""
     write_scope = "write"
@@ -211,7 +232,7 @@ class ApiRoute(APIRoute):
     def get_route_handler(self):
         handler = super().get_route_handler()
         needed = "read" if self.methods <= {"GET", "HEAD"} else self.write_scope
-        declared = {p.alias for p in self.dependant.query_params}
+        declared = declared_query_params(self.dependant)
 
         async def gated(request: Request):
             denied = await _gate(request, needed, declared)
@@ -244,7 +265,7 @@ def slice_page(rows, limit: int, offset: int):
 
 async def api_validation_handler(request: Request, exc: RequestValidationError):
     """422 in the API error shape for /api/v1; other routes keep FastAPI's default."""
-    if not request.url.path.startswith("/api/v1"):
+    if not _is_api_path(request.url.path):
         return await request_validation_exception_handler(request, exc)
     errors = exc.errors()
     if any(e["type"] == "json_invalid" for e in errors):
@@ -256,6 +277,6 @@ async def api_validation_handler(request: Request, exc: RequestValidationError):
 async def api_http_exception_handler(request: Request, exc: StarletteHTTPException):
     """Unknown paths and wrong methods under /api/v1 use the API error shape."""
     code = {404: "not_found", 405: "method_not_allowed"}.get(exc.status_code)
-    if not request.url.path.startswith("/api/v1") or not code:
+    if not _is_api_path(request.url.path) or not code:
         return await http_exception_handler(request, exc)
     return JSONResponse({"error": code}, status_code=exc.status_code, headers=exc.headers)

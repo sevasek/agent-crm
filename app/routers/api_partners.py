@@ -72,7 +72,8 @@ class PartnerCreate(ApiModel):
 
 class PartnerUpdate(ApiModel):
     """Only the fields you send change. By default only empty fields are filled.
-    `null` clears a field, except `name`, `is_company` and `fill_empty_only`, which cannot be null."""
+    `null` clears a field only with `fill_empty_only=false`; with the default it is a no-op on a
+    non-empty field, like any other value. `name`, `is_company` and `fill_empty_only` cannot be null."""
     name: str = None  # not nullable: an explicit null is a 422
     is_company: bool = None
     parent_id: int | None = None

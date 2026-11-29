@@ -125,6 +125,11 @@ the model to copy.
   `X-API-Key` security scheme and the shared `ErrorOut` responses
   (401/403/404/409/411/413/415/422/429). `tests/test_api_common.py` fails if a
   route lacks them, or if an `/api/v1` route bypasses `api_router`.
+- **Configuration resources** live in `app/routers/api_config.py`
+  (`api_router(config=True)`): `/catalog`, `/services`, `/offers`, `/lost-reasons`,
+  `/icp-criteria`, `/stage-automations`, `/tags`. Refusals the web UI makes are 409s
+  with a code (`offer_in_use`, `campaign_tag`, `exists`, `duplicate_name`). A tag has no
+  numeric id: it is addressed by slug, and its delete body is `{"deleted": {"deals": N}, "tag": slug}`.
 - **Endpoints are plain `def`** and call the service layer. No SQL in routers.
   Reuse `app/serialize.py` for response shapes. `slice_page` loads the whole
   list then slices (marked `ponytail:`); move to LIMIT/OFFSET in the service

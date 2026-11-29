@@ -219,7 +219,7 @@ Timestamped intel about a partner. Added in migration 15. A row is one observati
 | `captured_at` | TEXT NOT NULL | When the reading was taken, UTC `YYYY-MM-DDTHH:MM:SS`. A date alone is stored as midnight UTC. |
 | `created_at` | TEXT NOT NULL | When the row was written. |
 
-`list_partner_metrics` returns this partner's own rows, newest first, optionally filtered by `metric_key` and an inclusive `captured_after` / `captured_before`. A date-only end covers that whole day. `record_partner_metric` appends one row. `record_partner_metrics` appends up to 50, all or nothing. `get_partner` includes `latest_metrics`, the newest row of each key.
+`list_partner_metrics` returns this partner's own rows, newest first, optionally filtered by `metric_key` and an inclusive `captured_after` / `captured_before`. A date-only end covers that whole day. `record_partner_metric` appends one row. `record_partner_metrics` appends up to 50, all or nothing. `get_partner` includes `latest_metrics`, the newest row of each key. Over REST: `GET /api/v1/partners/{id}/metrics` lists, and `POST /api/v1/partner-metrics` appends one to 50 snapshots (one list for both the single and batch tools).
 
 An ICP `company_metric` rule does walk up, the same way `company_tag` does. A company partner is scored on its own snapshots. A person partner is scored on the parent company's snapshots. A person's own snapshots do not satisfy the rule. Numeric rules use the newest snapshot of that key that has a number and whose `captured_at` is at or before the moment the score is calculated. A text-only row and a future-dated row are kept in the history and skipped by the comparison.
 

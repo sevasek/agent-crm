@@ -22,6 +22,8 @@ One process, one sqlite database. No queue, no second service.
 | `app/routers/admin.py`, templates | Operator web UI (HTML forms, CSRF) |
 | `app/routers/auth.py`, `services/auth.py` | Login, sessions, passwords, rate limits |
 | `app/routers/api.py` | `/api/v1` REST: lead ingest, pipeline stages |
+| `app/routers/api_common.py`, `api_<group>.py` | `/api/v1` shared auth/body/pagination helpers, and one router per resource group (partners, deals, ...) |
+| `app/serialize.py` | Compact JSON shapes for partners, deals and activities, shared by REST and MCP |
 | `services/api_keys.py` | Per-user API keys and their scope (`read` < `write` < `admin`) |
 | `app/routers/mcp.py`, `app/mcp/` | `/mcp` agent endpoint (being removed, #220) |
 | `app/routers/oauth.py`, `services/mcp_oauth.py` | OAuth 2.1 server for hosted MCP connectors (being removed, #220) |
@@ -68,6 +70,65 @@ Existing exceptions are tracked in #223: `services/deal_tags.py` imports from
 - The CRM holds data and plain formulas; judgement stays with the agent
   (`docs/SCOPE.md`).
 - One operator, one login. No roles or per-user permissions beyond key scope.
+
+## 5a. REST conventions
+
+Every new `/api/v1` resource follows these. `app/routers/api_partners.py` is
+the model to copy.
+
+- **One file per resource group:** `app/routers/api_<group>.py` with
+  `router = api_router(tags=["<group>"])` from `api_common.py`, registered in
+  `app/main.py`. `api_router(config=True)` is for configuration resources.
+- **Auth is the `X-API-Key` header only,** a per-user key. `api_router` checks it
+  before the body is read: GET needs `read`; POST/PUT/PATCH/DELETE need `write`
+  on records (partners, deals, leads, activities, campaigns, tasks) or `admin`
+  on configuration (services, offers, lost reasons, ICP criteria, stage
+  automations, tag definitions, stages). The deprecated env keys are not
+  accepted on new routes. An unknown key is `401
+  invalid_api_key`; a valid key with too low a scope is `403
+  insufficient_scope`.
+- **Rate limit, body cap (1 MiB) and JSON content-type check** are in
+  `api_router`'s gate. Do not repeat them in an endpoint.
+- **Shapes:** one record is `{"<singular>": {...}}`; a list is
+  `{"<plural>": [...], "has_more": bool}` taking `limit` (default 50, max 200)
+  and `offset` (`LimitQ`, `OffsetQ`, `slice_page`). `has_more` means "ask for
+  the next offset" and nothing else; a capped batch operation says
+  `truncated`. A small set that is not a page (a partner's tags) is
+  `{"tags": [...]}`.
+- **`status` only on create:** 201 `created`, or 200 `existing` /
+  `duplicate_open_deal` when it would duplicate. Updates and other changes
+  return just the record: the HTTP code says it worked.
+- **Status codes:** 201 on create, 200 on delete with
+  `{"deleted": {"id": N, ...}}` (partners and deals add counts and
+  `merge_sources_unlinked` / `merge_targets` lists; never 204), 404 `not_found`, 409 for a state conflict
+  (`blocking` holds counts), 411 `length_required` for a body with no
+  Content-Length, 422 for validation, 403 `insufficient_scope` / 401
+  `invalid_api_key` for auth (a valid key with too low a scope is 403, counted
+  in that key's own rate-limit bucket; an unknown key is 401). Unknown paths
+  and wrong methods under `/api/v1` are `{"error": "not_found"}` /
+  `{"error": "method_not_allowed"}`.
+- **Errors** are `{"error": "<code>"}` (`json_error`), optionally with
+  `message`. Pydantic validation errors become
+  `{"error": "validation_error", "details": [...]}`; malformed JSON is
+  `{"error": "invalid_json"}`; an unknown query parameter is a 422
+  `validation_error` (the gate checks it against the endpoint's declared
+  parameters). All of these are `ErrorOut` in OpenAPI.
+- **Request bodies are Pydantic models** that extend `ApiModel` (unknown fields
+  are a 422, NaN and Infinity are rejected), so `/openapi.json` documents them.
+  `null` is the only way to clear a nullable field (partner PATCH: only with
+  `fill_empty_only=false`, since the default never changes a non-empty field); declare a field without
+  `| None` (`name: str = None`) when null must be rejected. Use
+  `model_fields_set` to tell "sent null" from "not sent".
+- **Every endpoint declares `response_model=`** (subclass `Out` from
+  `api_common.py`; name the keys a client relies on, extras pass through) and
+  lists extra 2xx outcomes in `responses=`. `api_router` already adds the
+  `X-API-Key` security scheme and the shared `ErrorOut` responses
+  (401/403/404/409/411/413/415/422/429). `tests/test_api_common.py` fails if a
+  route lacks them, or if an `/api/v1` route bypasses `api_router`.
+- **Endpoints are plain `def`** and call the service layer. No SQL in routers.
+  Reuse `app/serialize.py` for response shapes. `slice_page` loads the whole
+  list then slices (marked `ponytail:`); move to LIMIT/OFFSET in the service
+  when a table gets large.
 
 ## 6. When to stop
 

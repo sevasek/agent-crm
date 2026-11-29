@@ -7,7 +7,7 @@ Stage automations are operator configuration and have their own
 list/create/update/delete tools.
 """
 
-from app.mcp.serialize import (
+from app.serialize import (
     activity_brief,
     deal_brief,
     delegated_task_brief,

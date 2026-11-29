@@ -3,6 +3,8 @@
 import json
 import math
 
+from app.serialize import json_safe, paginate  # noqa: F401  (moved; MCP still imports them from here)
+
 DEFAULT_LIMIT = 20
 MAX_LIMIT = 50
 MAX_ACTIVITIES = 20
@@ -12,22 +14,6 @@ MAX_BODY_BYTES = 256 * 1024
 
 _SQLITE_INT_MIN = -(2**63)
 _SQLITE_INT_MAX = 2**63 - 1
-
-
-def json_safe(value):
-    """sqlite Row / datetimes / bools → JSON-serializable. Never raises."""
-    if value is None or isinstance(value, (str, int, float, bool)):
-        if isinstance(value, float) and not math.isfinite(value):
-            return None
-        return value
-    if isinstance(value, dict):
-        return {str(k): json_safe(v) for k, v in value.items()}
-    if isinstance(value, (list, tuple)):
-        return [json_safe(v) for v in value]
-    try:
-        return str(value)
-    except Exception:
-        return None
 
 
 def dumps(value) -> str:
@@ -113,9 +99,3 @@ def clamp_limit(value, default=DEFAULT_LIMIT, maximum=MAX_LIMIT):
     if parsed is None or parsed < 1:
         return default
     return min(parsed, maximum)
-
-
-def paginate(items, limit):
-    items = list(items)
-    sliced = items[:limit]
-    return sliced, len(items) > limit

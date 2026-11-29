@@ -325,6 +325,7 @@ RATE_LIMIT_MAX_BY_ACTION = {
     "login": 5,
     "leads_api": 30,
     "stages_api": 30,
+    "rest_api": 30,
     # Bots are chatty (initialize + tools/list + several calls per turn).
     # 120/min is the unauthenticated key-guess cap per IP.
     "mcp_api": 120,
@@ -339,6 +340,7 @@ RATE_LIMIT_MAX_BY_ACTION = {
 RATE_LIMIT_MAX_AUTH_BY_ACTION = {
     "leads_api": 120,
     "stages_api": 120,
+    "rest_api": 600,
     "mcp_api": 600,
     # Successful register is keyed on IP: each 201 mints a unique client_id.
     # Successful token is keyed on oauth:{client_id}.

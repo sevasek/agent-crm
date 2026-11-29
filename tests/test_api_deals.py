@@ -60,15 +60,22 @@ def test_scopes_gate_deal_routes(client, keys, world, monkeypatch):
     )
     for method, url, body in writes:
         kwargs = {"json": body} if body else {}
-        for headers in (keys["read"], {"X-API-Key": "legacy"}, {"X-API-Key": "legacy-stages"}):
+        assert getattr(client, method)(url, headers=keys["read"], **kwargs).status_code == 403, (method, url)
+        for headers in ({"X-API-Key": "legacy"}, {"X-API-Key": "legacy-stages"}, {}):
             assert getattr(client, method)(url, headers=headers, **kwargs).status_code == 401, (method, url)
     assert get_deal(deal_id) is not None
 
 
+def test_unknown_key_is_401_not_403(client):
+    resp = client.get("/api/v1/deals", headers={"X-API-Key": "crm_nope"})
+    assert resp.status_code == 401 and resp.json() == {"error": "invalid_api_key"}
+
+
 def test_write_key_is_not_admin(client, keys):
-    # Stage configuration (admin) stays out of reach of a write key.
-    assert client.get("/api/v1/stages", headers=keys["write"]).status_code == 401
-    assert client.get("/api/v1/stages", headers=keys["admin"]).status_code == 200
+    # Configuration (admin) stays out of reach of a write key.
+    denied = client.delete("/api/v1/stages/no-such-stage", headers=keys["write"])
+    assert denied.status_code == 403 and denied.json() == {"error": "insufficient_scope"}
+    assert client.delete("/api/v1/stages/no-such-stage", headers=keys["admin"]).status_code == 404
     assert client.get("/api/v1/deals", headers=keys["admin"]).status_code == 200
 
 

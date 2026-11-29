@@ -40,6 +40,11 @@ routers / mcp / scripts → services → database
   rules. They call a service, so every entry point behaves the same.
 - ✕ Services must not import routers or know about HTTP.
 - ✕ The UI must not call `/api/v1` or `/mcp`; it calls services directly.
+
+Existing exceptions are tracked in #223: `services/deal_tags.py` imports from
+`routers/admin`, `services/client_ip.py` imports a starlette `Request`, and
+`scripts/opportunities_to_leads.py` writes `deals` with raw SQL.
+
 ## 4. How data moves
 
 - **Operator action:** form POST → `admin.py` (session + CSRF check) →
@@ -56,7 +61,8 @@ routers / mcp / scripts → services → database
 - Business logic has one owner: the service layer. A new entry point (REST
   endpoint, CLI command) wraps a service, never re-implements one.
 - Every `/api/v1` route requires a key whose scope covers it: `read` for
-  lookups, `write` for changes, `admin` for configuration such as stages.
+  lookups (including the stage GETs), `write` for changes, `admin` for
+  configuration such as changing stages.
 - Secrets stay server-side; API keys are stored only as hashes and are read
   from headers only, never the query string.
 - Schema changes go through a new numbered migration with an upgrade test,
@@ -78,8 +84,9 @@ the model to copy.
   on records (partners, deals, leads, activities, campaigns, tasks) or `admin`
   on configuration (services, offers, lost reasons, ICP criteria, stage
   automations, tag definitions, stages). The deprecated env keys are not
-  accepted on new routes. A key without the scope gets the same `401
-  invalid_api_key` as an unknown key.
+  accepted on new routes. An unknown key is `401
+  invalid_api_key`; a valid key with too low a scope is `403
+  insufficient_scope`.
 - **Rate limit, body cap (1 MiB) and JSON content-type check** are in
   `api_router`'s gate. Do not repeat them in an endpoint.
 - **Shapes:** one record is `{"<singular>": {...}}`; a list is

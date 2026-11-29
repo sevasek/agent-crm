@@ -67,6 +67,8 @@
 </div>
 {% endif %}
 
+{% if api_key_error %}<p class="error">{{ api_key_error }}</p>{% endif %}
+
 <table>
     <tr><th>Label</th><th>Key</th><th>Scope</th><th>Created</th><th>Last used</th><th></th></tr>
     {% for k in api_keys %}

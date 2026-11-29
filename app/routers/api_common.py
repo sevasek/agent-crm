@@ -20,7 +20,7 @@ from fastapi.routing import APIRoute
 from pydantic import BaseModel, ConfigDict
 
 from app.serialize import paginate
-from app.services.api_keys import scope_allows, verify_api_key
+from app.services.api_keys import find_api_key, mark_api_key_used, scope_allows
 from app.services.auth import (
     check_rate_limit_retry,
     get_rate_limit_key,
@@ -50,8 +50,9 @@ def json_error(error: str, status_code: int, *, close: bool = False, **extra):
 
 
 def api_rate_limited(request: Request, x_api_key: str, action: str, identity_fn):
-    """Auth first. Failed auth counts toward the IP bucket; success uses key id."""
-    identity = identity_fn(x_api_key)
+    """Auth first. An unknown key is a 401 counted against the IP bucket. A known key uses its
+    own bucket, and one with too low a scope is then a 403."""
+    identity, scope_ok = identity_fn(x_api_key)
     if identity is None:
         ip = get_client_ip(request)
         allowed, retry_after = check_rate_limit_retry(
@@ -74,6 +75,8 @@ def api_rate_limited(request: Request, x_api_key: str, action: str, identity_fn)
             status_code=429,
             headers={"Retry-After": str(retry_after), "Connection": "close"},
         )
+    if not scope_ok:
+        return json_error("insufficient_scope", 403, close=True)
     return None
 
 
@@ -116,15 +119,20 @@ async def read_body_capped(request: Request):
 
 
 def scoped_identity(required_scope: str):
-    """identity_fn(x_api_key) for api_rate_limited: a per-user key with `required_scope`.
+    """identity_fn(x_api_key) -> (rate-limit identity, scope_ok) for api_rate_limited.
 
-    Deprecated env keys (CRM_API_KEY, CRM_STAGES_API_KEY) are not accepted here.
+    A per-user key with `required_scope` or higher. Deprecated env keys
+    (CRM_API_KEY, CRM_STAGES_API_KEY) are not accepted here.
     """
-    def identity(x_api_key: str) -> str | None:
-        row = verify_api_key(x_api_key) if x_api_key else None
-        if row and scope_allows(row.get("scope") or "", required_scope):
-            return user_key_rate_limit_identity(row["id"])
-        return None
+    def identity(x_api_key: str):
+        row = find_api_key(x_api_key)
+        if not row:
+            return None, False
+        ident = user_key_rate_limit_identity(row["id"])
+        if not scope_allows(row.get("scope") or "", required_scope):
+            return ident, False
+        mark_api_key_used(row["id"])
+        return ident, True
     return identity
 
 

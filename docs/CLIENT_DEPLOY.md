@@ -54,7 +54,7 @@ sudo -E scripts/new-instance.sh black-diamond Australia/Sydney jem@client.exampl
 `sudo -E` keeps `BASE_URL_HINT` and `APP_UID` if you set them. The script:
 
 - writes `instances/black-diamond/.env` (mode 0600) with a new
-  `SECRET_KEY`, `CRM_API_KEY`, `CRM_STAGES_API_KEY`, and `CRM_MCP_API_KEY`
+  `SECRET_KEY` and `CRM_MCP_API_KEY`; make bot keys in Account Settings
 - allocates the next free `CRM_PORT` (from 8000) and
   `COMPOSE_PROJECT_NAME=crm-black-diamond`
 - chowns `instances/black-diamond/data` and starts compose against that

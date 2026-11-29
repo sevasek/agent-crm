@@ -40,7 +40,8 @@ def test_scopes_gate_partner_routes(client, keys, monkeypatch):
         ("delete", f"/api/v1/partners/{pid}", None),
     ):
         kwargs = {"json": body} if body else {}
-        assert getattr(client, method)(url, headers=keys["read"], **kwargs).status_code == 401
+        denied = getattr(client, method)(url, headers=keys["read"], **kwargs)
+        assert denied.status_code == 403 and denied.json() == {"error": "insufficient_scope"}
         assert getattr(client, method)(url, headers={"X-API-Key": "legacy"}, **kwargs).status_code == 401
     assert client.post("/api/v1/partners", json={"name": "X"}, headers=keys["write"]).status_code == 201
 

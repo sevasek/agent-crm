@@ -14,7 +14,7 @@ from app.routers.api_common import (
     json_error,
     read_body_capped,
 )
-from app.services.api_keys import scope_allows, verify_api_key
+from app.services.api_keys import find_api_key, mark_api_key_used, scope_allows
 from app.services.auth import (
     check_env_api_key,
     env_key_rate_limit_identity,
@@ -32,24 +32,27 @@ MAX_LEADS = 100
 
 
 def _key_identity(required_scope: str, legacy_env: str):
-    """Return identity_fn(x_api_key) -> rate-limit identity or None.
+    """Return identity_fn(x_api_key) -> (rate-limit identity, scope_ok).
 
     A per-user key from Account Settings must carry `required_scope` (or a
-    higher one). `legacy_env` is the shared env secret this route accepted
-    before scoped keys; it still works but is deprecated (#217) and is
-    removed with MCP (#220).
+    higher one). A known key with too low a scope is (its identity, False):
+    the caller answers 403 and never falls through to the env secret.
+    `last_used_at` is only touched when the key is accepted. `legacy_env` is
+    the shared env secret this route accepted before scoped keys; it still
+    works but is deprecated (#217) and is removed with MCP (#220).
     """
-    def identity(x_api_key: str) -> str | None:
-        if x_api_key:
-            row = verify_api_key(x_api_key)
-            if row:
-                if scope_allows(row.get("scope") or "", required_scope):
-                    return user_key_rate_limit_identity(row["id"])
-                return None
+    def identity(x_api_key: str):
+        row = find_api_key(x_api_key)
+        if row:
+            ident = user_key_rate_limit_identity(row["id"])
+            if not scope_allows(row.get("scope") or "", required_scope):
+                return ident, False
+            mark_api_key_used(row["id"])
+            return ident, True
         if check_env_api_key(x_api_key, legacy_env):
             _warn_legacy_key(legacy_env)
-            return env_key_rate_limit_identity(legacy_env)
-        return None
+            return env_key_rate_limit_identity(legacy_env), True
+        return None, False
     return identity
 
 
@@ -67,10 +70,12 @@ def _warn_legacy_key(env_name: str) -> None:
 
 _leads_api_identity = _key_identity("write", "CRM_API_KEY")
 _stages_api_identity = _key_identity("admin", "CRM_STAGES_API_KEY")
+# The stage GETs only look things up, so a `read` key is enough.
+_stages_read_identity = _key_identity("read", "CRM_STAGES_API_KEY")
 
 
 def _check_api_key(x_api_key: str) -> bool:
-    return _leads_api_identity(x_api_key) is not None
+    return _leads_api_identity(x_api_key)[1]
 
 
 # Separate lists. Unset = no IP restriction (other clients, local dev).
@@ -238,12 +243,18 @@ async def _authenticated_json_body(request: Request, x_api_key: str, action: str
     return body, None
 
 
-def _authenticate_get(request: Request, x_api_key: str, action: str = "stages_api"):
-    """Allowlist, then auth + rate limit for read-only (no body) GET endpoints."""
+def _authenticate_get(
+    request: Request, x_api_key: str, action: str = "stages_api",
+    identity_fn=_stages_read_identity,
+):
+    """Allowlist, then auth + rate limit for endpoints with no body.
+
+    Defaults to the `read` identity (the stage GETs); DELETE passes the admin one.
+    """
     blocked = _allowlist_blocked(request, STAGES_IP_ALLOWLIST_ENV)
     if blocked:
         return blocked
-    return api_rate_limited(request, x_api_key, action, _stages_api_identity)
+    return api_rate_limited(request, x_api_key, action, identity_fn)
 
 
 @router.get("/stages")
@@ -319,7 +330,7 @@ async def update_stage_endpoint(key: str, request: Request, x_api_key: str = Hea
 
 @router.delete("/stages/{key}")
 async def delete_stage_endpoint(key: str, request: Request, x_api_key: str = Header(default="")):
-    error = _authenticate_get(request, x_api_key)
+    error = _authenticate_get(request, x_api_key, identity_fn=_stages_api_identity)
     if error:
         return error
     ok, error_code = pipeline_stages.delete_stage(key)

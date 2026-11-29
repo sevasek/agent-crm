@@ -279,7 +279,7 @@ The pipeline itself, in board-column order. `deals.stage` stores the `key`.
 
 Seeded once on first start, then just data. Edit it in `/admin/stages`, or with
 `GET / POST / PATCH / DELETE /api/v1/stages` and `POST /api/v1/stages/reorder`
-(gated by an `admin`-scope API key, or the deprecated `CRM_STAGES_API_KEY`.
+(the GETs take a `read`-scope key or higher, the rest an `admin`-scope key, or the deprecated `CRM_STAGES_API_KEY`.
 A `write` key that can post leads cannot reshape the pipeline, because that
 has a larger blast radius).
 

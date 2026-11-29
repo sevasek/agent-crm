@@ -1873,7 +1873,13 @@ async def create_api_key_submit(
     if not validate_csrf_token(csrf_token, get_session_cookie(request)):
         return RedirectResponse("/settings", status_code=303)
     if scope not in api_keys_service.SCOPES:
-        return RedirectResponse("/settings", status_code=303)
+        return templates.TemplateResponse(request, "admin/settings.html", {
+            "request": request, "user": user,
+            "api_keys": api_keys_service.list_api_keys(user["id"]),
+            "csrf_token": generate_csrf_token(get_session_cookie(request)),
+            "currency_choices": offers_service.CURRENCY_CHOICES,
+            "api_key_error": "Unknown scope. Choose read, write or admin.",
+        }, status_code=400)
     _, new_key = api_keys_service.create_api_key(user["id"], label, scope)
     # Rendered directly (not redirected) so the plaintext key can be shown
     # once — it's never recoverable after this response, since only its hash

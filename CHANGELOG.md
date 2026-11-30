@@ -40,6 +40,12 @@ as `vX.Y.Z` and `latest`, as documented in the README.
   refused with 409; `?cascade=true` removes the record's own dependents and
   is the privacy-erasure path; it answers 200 with what was deleted, and other
   partners' merged records are kept and listed by id. Rules in `docs/DATA_MODEL.md` (#209).
+- REST API for configuration under `/api/v1`, changes need an `admin` key
+  (part of #218): `GET /catalog`; list, create and update services, offers
+  (and delete), lost reasons, ICP criteria (and delete), stage automations (and
+  delete); list, define, update, rename (or merge) and delete tag definitions.
+  Refusals match the web UI: an offer in use, a duplicate name or a `campaign:` tag
+  is a 409 with a code.
 - API keys have a scope: `read`, `write` or `admin` (migration 17). Choose it
   when creating a key in Account Settings. Lead ingest needs `write`;
   `/api/v1/stages` changes need `admin`, so a per-user key can now configure

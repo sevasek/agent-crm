@@ -141,6 +141,11 @@ the model to copy.
   `api_activities.py` holds `/activities` and the call workflow (`/calls/queue`,
   `POST /deals/{id}/call-outcome`, `/followups`).
 
+- **Naming choices:** campaigns, delegated tasks and partner metrics are records
+  (`write`), not configuration. A state change that is not an edit is a POST
+  sub-resource (`/campaigns/{id}/archive`, `/delegated-tasks/{id}/complete`). Recording
+  metrics is `POST /partner-metrics` with a list, since a batch may span partners.
+
 ## 6. When to stop
 
 Stop and ask before a change that would:

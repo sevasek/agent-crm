@@ -603,8 +603,13 @@ async def add_activity(
     type: str = Form("note"), body: str = Form(""),
     csrf_token: str = Form(...), user=Depends(require_login),
 ):
+    if not get_partner(partner_id):
+        return RedirectResponse("/contacts", status_code=303)
     if validate_csrf_token(csrf_token, get_session_cookie(request)) and body.strip():
-        log_activity(partner_id, type, body)
+        try:
+            log_activity(partner_id, type, body)
+        except ValueError:
+            pass  # the partner went away between the check and the write
     return RedirectResponse(f"/contacts/partners/{partner_id}", status_code=303)
 
 

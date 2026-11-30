@@ -62,7 +62,7 @@ class ApiModel(BaseModel):
     """Base for request bodies. Unknown fields are a 422, so a typo is not silently dropped.
     NaN and Infinity are rejected. An explicit `null` clears a nullable field; a field
     declared without `| None` rejects it."""
-    model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
+    model_config = ConfigDict(extra="forbid", allow_inf_nan=False, strict=True)
 
 
 class ErrorOut(BaseModel):

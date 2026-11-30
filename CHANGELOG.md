@@ -39,7 +39,7 @@ as `vX.Y.Z` and `latest`, as documented in the README.
   (`/calls/queue`), `POST /deals/{id}/call-outcome` and due follow-ups
   (`/followups`). Creating a lead stays `POST /api/v1/leads`; lost and restore
   are the deal endpoints. `GET /leads` pages by `offset`, so
-  `list_leads` no longer caps `limit` at 50 itself (MCP still does).
+  `list_leads` no longer caps `limit` at 50 itself.
 - REST API for partners and deals under `/api/v1`: search and read partners,
   create and update them (empty fields only, unless `fill_empty_only` is
   false), edit partner tags; list, read, create and update deals, set stage
@@ -51,7 +51,7 @@ as `vX.Y.Z` and `latest`, as documented in the README.
 - REST API for campaigns, delegated tasks and partner metrics (part of #218):
   `/api/v1/campaigns` (list, read with metrics and deals, create, update, rename
   by `slug`, `archive`, `unarchive`), `/api/v1/delegated-tasks` (list, read, create,
-  update, `complete`; the task webhook fires as it does for MCP) and
+  update, `complete`; the task webhook fires as it does for the service) and
   `/api/v1/partners/{id}/metrics` plus `POST /api/v1/partner-metrics` (append
   1 to 50 snapshots, all or nothing). All need `write` to change, `read` to read.
 - Delete a partner or deal: `DELETE /api/v1/partners/{id}` and
@@ -81,16 +81,13 @@ as `vX.Y.Z` and `latest`, as documented in the README.
   already on a deal and makes `missing:` tags yellow.
   `campaign:` tags can't be renamed or deleted there, because they are
   campaign membership; use the Campaigns page.
-- Applying a tag anywhere (deal and lead forms, lead ingest, MCP,
+- Applying a tag anywhere (deal and lead forms, lead ingest, the API,
   bulk updates, campaign slug renames) defines it if it is new. Tags are
   never rejected for lacking a definition.
 - A tag's pill uses its colour, with black text on every palette slot
   (at least 4.76:1 in light and dark), and shows its description on hover.
 - The Tags box on the deal and lead forms suggests defined tags for the
   tag being typed.
-- MCP: `list_tags` returns every defined tag with `description` and
-  `color`; new `define_tag` creates a tag or sets its description and colour.
-  Partner tags have no definitions and are unchanged.
 - Each deal tag pill (pipeline cards, deals list, partner page, leads list,
   call view) has an × button that removes that tag from the deal in place,
   without reloading the page (`POST /crm/deals/{id}/tags/remove`).
@@ -107,9 +104,8 @@ as `vX.Y.Z` and `latest`, as documented in the README.
 - `scripts/inject_leads.py --http` reads its key from `CRM_KEY`, and the
   unset-key error says to create a write-scope key (#226). It also refuses redirects and `http` URLs
   that are not local (#250).
-- Docs: agent guidance leads with the CLI and REST API; MCP is marked
-  deprecated in the README and docs index (removal in #220).
-- MCP `list_tags` includes tags that are defined but on no deal yet
+- Docs: agent guidance leads with the CLI and REST API.
+- `GET /api/v1/tags` includes tags that are defined but on no deal yet
   (`count` 0). It used to list only tags in use.
 - `/docs`, `/redoc` and `/openapi.json` are hidden when `SECURE_COOKIES` is on or
   `BASE_URL` is set to anything but localhost, 127.0.0.1 or ::1, unless
@@ -118,7 +114,7 @@ as `vX.Y.Z` and `latest`, as documented in the README.
 
 ### Fixed
 
-- Tag descriptions are cleaned and capped at 300 characters in the UI, MCP and
+- Tag descriptions are cleaned and capped at 300 characters in the UI and
   REST. Descriptions already stored over 300 characters are not shortened.
 - Long names cut at a length limit no longer keep a trailing space, so a
   repeated long offer name dedups. Offers, lost reasons and stage automations

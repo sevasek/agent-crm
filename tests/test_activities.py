@@ -25,3 +25,17 @@ def test_deal_scoped_activity(db):
 
     assert len(list_activities_for_deal(1)) == 1
     assert len(list_activities_for_partner(pid)) == 2
+
+
+def test_web_add_activity_on_missing_partner_redirects(logged_in_client):
+    from app.services.auth import generate_csrf_token
+    token = generate_csrf_token(logged_in_client.cookies.get("session"))
+    resp = logged_in_client.post(
+        "/contacts/partners/999/activities", data={"csrf_token": token, "body": "hi"}, follow_redirects=False,
+    )
+    assert resp.status_code == 303 and resp.headers["location"] == "/contacts/partners"
+    partner_id = create_partner("Jane")
+    ok = logged_in_client.post(
+        f"/contacts/partners/{partner_id}/activities", data={"csrf_token": token, "body": "hi"}, follow_redirects=False,
+    )
+    assert ok.status_code == 303 and len(list_activities_for_partner(partner_id)) == 1

@@ -382,3 +382,19 @@ def test_json_true_is_not_an_id(client, rw, world):
         assert resp.status_code == 422 and resp.json()["error"] == "validation_error"
     resp = client.post("/api/v1/deals/bulk-update", json={"deal_ids": [True], "set_stage": "qualified"}, headers=rw)
     assert resp.status_code == 422 and resp.json()["error"] == "validation_error"
+
+
+def test_deal_dates_and_lengths_are_validated(client, rw, world):
+    deal_id = create_deal(world["partner_id"], world["service_id"])
+    for field in ("next_action_date", "expected_close"):
+        for bad in ("notadate", "2026-02-30", "20260101"):
+            resp = client.patch(f"/api/v1/deals/{deal_id}", json={field: bad}, headers=rw)
+            assert resp.status_code == 422 and resp.json()["error"] == "invalid_date", (field, bad)
+        created = client.post("/api/v1/deals", json={
+            "partner_id": world["partner_id"], "service_slug": "consulting", field: "bad",
+        }, headers=rw)
+        assert created.json()["error"] == "invalid_date"
+    assert client.patch(f"/api/v1/deals/{deal_id}", json={"pain_points": "x" * 2001}, headers=rw).status_code == 422
+    assert client.patch(f"/api/v1/deals/{deal_id}", json={"next_action": "x" * 501}, headers=rw).status_code == 422
+    ok = client.patch(f"/api/v1/deals/{deal_id}", json={"next_action_date": "2026-05-06", "expected_close": ""}, headers=rw)
+    assert ok.status_code == 200 and ok.json()["deal"]["next_action_date"] == "2026-05-06"

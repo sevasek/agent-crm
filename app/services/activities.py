@@ -20,16 +20,23 @@ def clean_source_url(value):
 
 def log_activity(partner_id: int, activity_type: str, body: str = "", deal_id: int = None,
                  source_url: str = None) -> int:
-    """Write an activity. partner_id may be null when deal_id is set (D5)."""
+    """Write an activity. partner_id may be null when deal_id is set (D5).
+
+    Raises ValueError with a code: partner_not_found, deal_mismatch, deal_partner_mismatch."""
     if activity_type not in VALID_TYPES:
         activity_type = "note"
     if not partner_id and not deal_id:
         raise ValueError("activity needs a partner_id or a deal_id")
+    from app.services.deals import get_deal
+    from app.services.partners import get_partner
+    if partner_id and not get_partner(partner_id):
+        raise ValueError("partner_not_found")
     if deal_id and partner_id:
-        from app.services.deals import get_deal
         deal = get_deal(deal_id)
         if deal and deal.get("partner_id") and int(deal["partner_id"]) != int(partner_id):
             raise ValueError("deal_mismatch")
+        if deal and not deal.get("partner_id"):
+            raise ValueError("deal_partner_mismatch")  # a lead has no partner until it is converted
     url = clean_source_url(source_url)
     with get_db() as db:
         db.execute("""

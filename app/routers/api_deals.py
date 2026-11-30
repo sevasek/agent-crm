@@ -7,7 +7,7 @@ from fastapi.responses import JSONResponse
 from pydantic import Field
 
 from app.routers.api_common import (
-    ApiModel, DEFAULT_LIMIT, DeleteOut, LimitQ, OffsetQ, Out, api_router, delete_response,
+    ApiModel, DEFAULT_LIMIT, DeleteOut, IsoDate, LimitQ, OffsetQ, Out, api_router, delete_response,
     json_error, slice_page,
 )
 from app.serialize import (
@@ -75,19 +75,19 @@ _LOST_STATUS = {"not_found": 404, "invalid_lost_reason": 422}
 
 
 class DealFields(ApiModel):
-    source: str | None = None
+    source: str | None = Field(default=None, max_length=120)
     value_estimate: float | None = None
-    pain_points: str | None = None
-    goals: str | None = None
-    next_action: str | None = None
-    next_action_date: str | None = None
+    pain_points: str | None = Field(default=None, max_length=2000)
+    goals: str | None = Field(default=None, max_length=2000)
+    next_action: str | None = Field(default=None, max_length=500)
+    next_action_date: IsoDate | None = None
     offer_id: int | None = None
-    owner_key: str | None = None
-    external_ref: str | None = None
+    owner_key: str | None = Field(default=None, max_length=120)
+    external_ref: str | None = Field(default=None, max_length=200)
     parent_deal_id: int | None = None  # null clears it
     probability: int | None = Field(default=None, ge=0, le=100)
     priority: int | None = Field(default=None, ge=0, le=3)
-    expected_close: str | None = None
+    expected_close: IsoDate | None = None
 
 
 class DealCreate(DealFields):

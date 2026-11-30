@@ -10,6 +10,8 @@ Auth, rate limit, body size cap and content-type check run before FastAPI
 parses the body, so an unauthenticated caller never gets a body parsed.
 """
 
+import re
+from datetime import date
 from typing import Annotated
 
 from fastapi import APIRouter, Query, Request, Security
@@ -19,7 +21,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.exception_handlers import request_validation_exception_handler
 from fastapi.responses import JSONResponse, Response
 from fastapi.routing import APIRoute
-from pydantic import BaseModel, ConfigDict
+from pydantic import AfterValidator, BaseModel, ConfigDict
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app.serialize import paginate
@@ -38,6 +40,22 @@ RATE_LIMIT_ACTION = "rest_api"
 
 LimitQ = Annotated[int, Query(ge=1, le=MAX_LIMIT)]
 OffsetQ = Annotated[int, Query(ge=0)]
+
+
+def _iso_date(value: str) -> str:
+    """YYYY-MM-DD, or "" (which clears the field). Anything else is a 422 `invalid_date`."""
+    if value != "":
+        try:
+            if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", value):
+                raise ValueError
+            date.fromisoformat(value)
+        except ValueError:
+            raise ValueError("invalid_date") from None
+    return value
+
+
+# A date sent as text. Use `IsoDate | None` for a nullable field.
+IsoDate = Annotated[str, AfterValidator(_iso_date)]
 
 
 class ApiModel(BaseModel):
@@ -271,6 +289,8 @@ async def api_validation_handler(request: Request, exc: RequestValidationError):
     if any(e["type"] == "json_invalid" for e in errors):
         return json_error("invalid_json", 422)
     details = [{"loc": list(e["loc"]), "msg": e["msg"]} for e in errors]
+    if any(e["type"] == "value_error" and e["msg"].endswith("invalid_date") for e in errors):
+        return json_error("invalid_date", 422, details=details)
     return json_error("validation_error", 422, details=details)
 
 

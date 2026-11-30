@@ -135,6 +135,17 @@ the model to copy.
   list then slices (marked `ponytail:`); move to LIMIT/OFFSET in the service
   when a table gets large.
 
+- **Leads** are deal rows with `type = 'lead'`. Create is the legacy
+  `POST /api/v1/leads` ingest (`app/routers/api.py`, env key, unchanged); the
+  routes in `api_leads.py` are `GET /leads`, `GET /leads/duplicates`,
+  `GET|PATCH /leads/{id}`, `POST /leads/{id}/convert` and `POST /leads/{id}/merge`
+  (a lead's lost / restore are `POST /deals/{id}/lost` and `/restore`). A
+  convert conflict is a 409 with `blocking` (`candidates` or `deal_id`).
+  Dates (`next_action_date`, `expected_close`) are `IsoDate` (YYYY-MM-DD or `""`),
+  422 `invalid_date`. `PATCH` `tags: null` clears every tag.
+  `api_activities.py` holds `/activities` and the call workflow (`/calls/queue`,
+  `POST /deals/{id}/call-outcome`, `/followups`).
+
 - **Naming choices:** campaigns, delegated tasks and partner metrics are records
   (`write`), not configuration. A state change that is not an edit is a POST
   sub-resource (`/campaigns/{id}/archive`, `/delegated-tasks/{id}/complete`). Recording

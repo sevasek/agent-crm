@@ -205,3 +205,11 @@ def test_section_3_walkthrough_partners_unchanged_until_convert(client, db, monk
     due, _ = call(client, "list_due_followups", {"type": "lead"})
     assert parked["lead"]["id"] in [d["id"] for d in due["deals"]]
     assert _partners_count() == before + 2
+
+
+def test_log_activity_lead_with_partner_is_an_error_not_an_exception(client, db, monkeypatch):
+    _enable(monkeypatch)
+    lead = create_lead(company_name="Acme", website="https://acme.example")[0]
+    partner = create_partner("Jane")
+    data, err = call(client, "log_activity", {"deal_id": lead["id"], "partner_id": partner, "body": "x"})
+    assert err is True and data["error"] == "deal_partner_mismatch"

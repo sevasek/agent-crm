@@ -55,18 +55,6 @@ def test_leads_api_accepts_a_created_key(client, db, monkeypatch):
     assert resp.status_code == 200
 
 
-def test_settings_key_does_not_authorize_mcp(client, db, monkeypatch):
-    monkeypatch.setenv("CRM_MCP_API_KEY", "mcp-only")
-    user_id = create_user("test@example.com", "Test User", "password123")
-    _, plaintext = api_keys.create_api_key(user_id, "bot")
-    resp = client.post(
-        "/mcp",
-        json={"jsonrpc": "2.0", "id": 1, "method": "ping"},
-        headers={"X-API-Key": plaintext, "Accept": "application/json"},
-    )
-    assert resp.status_code == 401
-
-
 def test_settings_page_requires_login(client):
     resp = client.get("/settings", follow_redirects=False)
     assert resp.status_code == 303

@@ -1,6 +1,6 @@
 """Build campaign-metrics inputs from the database and call the calculator.
 
-App pages and MCP tools both call `metrics_for_campaign`. They do not
+App pages and the API both call `metrics_for_campaign`. They do not
 count deals themselves.
 
 `compute_campaign_metrics` in `app.services.campaign_metrics` does the

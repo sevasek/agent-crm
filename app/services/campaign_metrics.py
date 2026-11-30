@@ -1,7 +1,7 @@
 """Straight-line campaign results, win/loss, pacing, and period breakdown.
 
 Pure function: no database, no clock, and no web framework. Pass plain
-dicts in and read plain dicts out. Campaign pages and MCP tools call this.
+dicts in and read plain dicts out. Campaign pages and the API call this.
 Deal outcome (``open`` / ``won`` / ``lost`` / ``disqualified``) is decided
 by the caller; this module does not read lost-reason flags.
 

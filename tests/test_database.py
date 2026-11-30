@@ -28,6 +28,7 @@ from app.database import (
     migrate_015,
     migrate_016,
     migrate_017,
+    migrate_018,
     row_to_dict,
 )
 
@@ -100,8 +101,8 @@ def test_init_db_sets_user_version(db):
 
 def test_schema_version_is_only_applied_via_numbered_migration():
     """Future columns must be a new migrate_00N + SCHEMA_VERSION bump."""
-    assert SCHEMA_VERSION == 17
-    assert set(MIGRATIONS) == {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17}
+    assert SCHEMA_VERSION == 18
+    assert set(MIGRATIONS) == {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18}
     assert MIGRATIONS[1] is migrate_001
     assert MIGRATIONS[2] is migrate_002
     assert MIGRATIONS[3] is migrate_003
@@ -119,6 +120,7 @@ def test_schema_version_is_only_applied_via_numbered_migration():
     assert MIGRATIONS[15] is migrate_015
     assert MIGRATIONS[16] is migrate_016
     assert MIGRATIONS[17] is migrate_017
+    assert MIGRATIONS[18] is migrate_018
 
 
 def test_init_db_refuses_newer_schema(tmp_path, monkeypatch):
@@ -168,7 +170,7 @@ def test_init_db_migrates_legacy_version_0(tmp_path, monkeypatch):
         assert "deals" in tables
         assert "users" in tables
         assert "deal_tags" in tables
-        assert "mcp_oauth_used_codes" in tables
+        assert "mcp_oauth_used_codes" not in tables
         assert "app_install" in tables
         assert not any(name.startswith("rate_limit_") for name in tables)
     pre = list((tmp_path / "backups").glob("pre-migrate-v0-to-*.db"))
@@ -231,8 +233,9 @@ def test_init_db_migrates_v2_drops_rate_limit_hits(tmp_path, monkeypatch):
     assert pre, "expected an online backup before migrating a live v2 DB"
 
 
-def test_init_db_migrates_v3_adds_used_oauth_codes(tmp_path, monkeypatch):
-    """A live v3 file gets mcp_oauth_used_codes at v4."""
+def test_init_db_migrates_v3_runs_through_to_current(tmp_path, monkeypatch):
+    """A live v3 file migrates to the current version; the OAuth tables v4
+    added are dropped again by v18."""
     path = tmp_path / "data" / "crm.db"
     path.parent.mkdir()
     monkeypatch.setattr("app.database.DB_PATH", str(path))
@@ -252,12 +255,7 @@ def test_init_db_migrates_v3_adds_used_oauth_codes(tmp_path, monkeypatch):
                 "SELECT name FROM sqlite_master WHERE type='table'"
             )
         }
-        assert "mcp_oauth_used_codes" in tables
-        cols = {
-            row["name"]
-            for row in conn.execute("PRAGMA table_info(mcp_oauth_used_codes)")
-        }
-        assert cols == {"jti", "expires_at"}
+        assert "mcp_oauth_used_codes" not in tables
     pre = list((tmp_path / "backups").glob("pre-migrate-v3-to-*.db"))
     assert pre, "expected an online backup before migrating a live v3 DB"
 
@@ -701,11 +699,43 @@ def test_init_db_migrates_v16_gives_existing_api_keys_write_scope(tmp_path, monk
         migrate_017(conn)  # re-running is a no-op
 
 
+def test_init_db_migrates_v17_drops_oauth_tables(tmp_path, monkeypatch):
+    """A live v17 file loses the MCP OAuth tables; other data is untouched."""
+    path = tmp_path / "data" / "crm.db"
+    path.parent.mkdir()
+    monkeypatch.setattr("app.database.DB_PATH", str(path))
+    monkeypatch.delenv("BACKUP_DIR", raising=False)
+    with get_db() as db:
+        for step in (migrate_001, migrate_002, migrate_003, migrate_004,
+                     migrate_005, migrate_006, migrate_007, migrate_008,
+                     migrate_009, migrate_010, migrate_011, migrate_012,
+                     migrate_013, migrate_014, migrate_015, migrate_016,
+                     migrate_017):
+            step(db)
+        db.execute(
+            "CREATE TABLE mcp_oauth_clients (client_id TEXT PRIMARY KEY, redirect_uris TEXT)"
+        )
+        db.execute("INSERT INTO mcp_oauth_clients VALUES ('c', '[]')")
+        db.execute("INSERT INTO mcp_oauth_used_codes VALUES ('j', 1)")
+        db.execute(
+            "INSERT INTO users (id, email, name, password_hash) VALUES (1, 'a@b.c', 'A', 'hash')"
+        )
+        db.execute("PRAGMA user_version = 17")
+        db.commit()
+    init_db()
+    with get_db() as conn:
+        assert get_user_version(conn) == SCHEMA_VERSION
+        names = {r[0] for r in conn.execute("SELECT name FROM sqlite_master")}
+        assert not {n for n in names if "oauth" in n}
+        assert conn.execute("SELECT email FROM users").fetchone()[0] == "a@b.c"
+        migrate_018(conn)  # re-running is a no-op
+
+
 # Schema version -> a test that upgrades a populated database into it.
 UPGRADE_TESTS = {
     1: test_init_db_migrates_legacy_version_0,
     3: test_init_db_migrates_v2_drops_rate_limit_hits,
-    4: test_init_db_migrates_v3_adds_used_oauth_codes,
+    4: test_init_db_migrates_v3_runs_through_to_current,
     5: test_init_db_migrates_v4_adds_install_id,
     7: test_init_db_migrates_v6_adds_empty_stage_automations,
     9: test_init_db_migrates_v8_adds_board_position,
@@ -715,6 +745,7 @@ UPGRADE_TESTS = {
     15: test_init_db_migrates_v14_adds_metric_snapshots,
     16: test_init_db_migrates_v15_backfills_tag_definitions,
     17: test_init_db_migrates_v16_gives_existing_api_keys_write_scope,
+    18: test_init_db_migrates_v17_drops_oauth_tables,
 }
 # Shipped before this guard with no upgrade test of their own. Never add to it.
 GRANDFATHERED = frozenset({2, 6, 8, 10, 11})

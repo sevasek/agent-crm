@@ -1,6 +1,6 @@
 # agent-crm
 
-**A small CRM your AI agent can run.** It exposes an MCP endpoint so an agent
+**A small CRM your AI agent can run.** It exposes a REST API and a `crm` CLI so an agent
 can search contacts, run the call queue, log calls and move deals, without being
 able to delete anything or send email. A plain web app shows you everything it did.
 
@@ -11,7 +11,7 @@ able to delete anything or send email. A plain web app shows you everything it d
 
 FastAPI, sqlite, Jinja2, Docker. One container, one database file, no external services.
 
-> **Status: 1.0.** Breaking changes to the MCP tool set or schema are now
+> **Status: 1.0.** Breaking changes to the API or schema are now
 > called out in [`CHANGELOG.md`](CHANGELOG.md) under a major version bump.
 > Back up `data/crm.db` before upgrading.
 
@@ -60,9 +60,6 @@ contacts, pull the call queue, record call outcomes, log activities and move
 deals. Tell it to search before it creates; partner updates fill empty fields
 instead of overwriting yours.
 
-MCP (`/mcp`, `/oauth/*`) is deprecated and will be removed (#220); see
-[`docs/MCP.md`](docs/MCP.md) only if you still depend on it.
-
 ## What's inside
 
 - Companies and people in one table; people link to their company.
@@ -94,8 +91,7 @@ docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --build
 Standing up a separate client (its own database, secrets, admin, and
 domain) is [`docs/CLIENT_DEPLOY.md`](docs/CLIENT_DEPLOY.md). The app binds
 to `127.0.0.1:${CRM_PORT:-8000}` (default 8000). Put a
-TLS-terminating reverse proxy in front and forward everything, including
-`/mcp` and `/oauth/*`. Working Caddy and nginx configs, header forwarding, and
+TLS-terminating reverse proxy in front and forward everything. Working Caddy and nginx configs, header forwarding, and
 `TRUSTED_PROXIES` notes are in [`docs/DEPLOY.md`](docs/DEPLOY.md). A host that
 already runs Traefik adds [`docker-compose.traefik.yml`](docker-compose.traefik.yml)
 on top of the prod file. In `.env`:
@@ -109,9 +105,8 @@ on top of the prod file. In `.env`:
 
 Security defaults: login uses expiring session cookies with CSRF protection;
 login and API endpoints are rate limited (failed auth is counted per IP;
-authenticated MCP/API traffic has a larger per-key bucket); the lead-ingest,
-stages and MCP keys are separate, and each endpoint refuses all requests until
-its key is set. Set `BOOTSTRAP_ADMIN_EMAIL` and `BOOTSTRAP_ADMIN_PASSWORD_FILE`
+authenticated API traffic has a larger per-key bucket); each endpoint refuses
+all requests until a key is created. Set `BOOTSTRAP_ADMIN_EMAIL` and `BOOTSTRAP_ADMIN_PASSWORD_FILE`
 (preferred; wins over `BOOTSTRAP_ADMIN_PASSWORD`) once to create the first
 admin without shell access — the file is not visible in `docker inspect`.
 That first password is one-time: it must be changed at first login (until
@@ -274,7 +269,6 @@ curl -H "X-API-Key: $KEY" "http://localhost:8000/api/v1/partners?q=jane"
 [`SCOPE.md`](docs/SCOPE.md) what's in and out ·
 [`ARCHITECTURE.md`](ARCHITECTURE.md) how the parts fit together ·
 [`DATA_MODEL.md`](docs/DATA_MODEL.md) entities, schema and ingest rules ·
-[`MCP.md`](docs/MCP.md) the agent interface ·
 [`CLIENT_DEPLOY.md`](docs/CLIENT_DEPLOY.md) new client instance on a VPS ·
 [`DEPLOY.md`](docs/DEPLOY.md) reverse proxy and TLS ·
 [`OFFBOARDING.md`](docs/OFFBOARDING.md) removing a cancelled customer's instance ·

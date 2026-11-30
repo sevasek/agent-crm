@@ -397,7 +397,7 @@ def test_openapi_lists_config_routes(client):
     assert deal_tags  # imported for the service-level assertions above
 
 
-def test_catalog_has_the_mcp_list_catalog_fields(client, adm, monkeypatch):
+def test_catalog_has_the_list_catalog_fields(client, adm, monkeypatch):
     monkeypatch.setenv("DELEGATED_TASK_OWNERS", "alice,bob")
     body = client.get("/api/v1/catalog", headers=adm).json()
     for key in ("call_outcomes", "activity_types", "delegated_task_statuses", "tag_fields", "icp_fields"):

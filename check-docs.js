@@ -17,7 +17,7 @@ const assert = (cond, msg) => {
 const read = (p) => fs.readFileSync(path.join(SITE, p), "utf8");
 
 // Lowercased permalinks, not the SCREAMING_CASE source filenames.
-for (const slug of ["cli", "mcp", "scope", "data_model", "deploy", "release", "client_deploy", "offboarding", "privacy", "using", "welcome"]) {
+for (const slug of ["cli", "scope", "data_model", "deploy", "release", "client_deploy", "offboarding", "privacy", "using", "welcome"]) {
   assert(fs.existsSync(path.join(SITE, slug, "index.html")), `${slug}/index.html exists`);
 }
 assert(fs.existsSync(path.join(SITE, "index.html")), "site root index.html exists (from docs/index.md)");
@@ -26,7 +26,7 @@ assert(fs.existsSync(path.join(SITE, "index.html")), "site root index.html exist
 const home = read("index.html");
 assert((home.match(/class="topnav"/g) || []).length === 1, "exactly one nav block on the home page");
 assert(!/href="\/">Manual<\/a>\s*<a href="\/">/.test(home), "no duplicate/empty root nav entry");
-for (const label of ["Welcome", "Scope", "Data model", "The crm CLI", "MCP: the agent interface (deprecated)", "Deploy", "Cutting a release", "New client instance", "Offboarding", "Privacy policy", "Using the CRM"]) {
+for (const label of ["Welcome", "Scope", "Data model", "The crm CLI", "Deploy", "Cutting a release", "New client instance", "Offboarding", "Privacy policy", "Using the CRM"]) {
   assert(home.includes(`>${label}<`), `nav includes "${label}"`);
 }
 
@@ -39,10 +39,6 @@ for (const anchor of ["apps", "partners", "leads", "deals", "pipeline", "campaig
 // Same CSS the app itself serves, not a copy with its own drift.
 assert(fs.existsSync(path.join(SITE, "assets", "pico.min.css")), "pico.min.css copied through");
 assert(fs.existsSync(path.join(SITE, "assets", "style.css")), "app style.css copied through");
-
-const mcp = read(path.join("mcp", "index.html"));
-assert(mcp.includes("<title>MCP: the agent interface"), "MCP page has its mapped title");
-assert(mcp.includes("<table>"), "MCP page's tool table rendered as a real <table> (styled by style.css)");
 
 if (process.exitCode) {
   console.error("\ndocs build check failed");

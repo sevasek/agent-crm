@@ -75,6 +75,6 @@ There is no button for a contact to download their own record. Search Partners a
 - [Privacy policy](PRIVACY.md) — what is stored, and how someone asks about their record.
 - [Scope](SCOPE.md) — the same boundaries, in a shorter list.
 - [Data model](DATA_MODEL.md) — every database field.
-- [MCP: the agent interface](MCP.md) — connecting an agent, and the full tool list.
+- [The crm CLI](CLI.md) — connecting an agent or script.
 - [Deploy](DEPLOY.md) and [New client instance](CLIENT_DEPLOY.md) — putting it on a server.
 - [Offboarding](OFFBOARDING.md) — shutting an instance down.

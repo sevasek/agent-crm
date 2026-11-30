@@ -18,7 +18,7 @@ IntegrityConflict = sqlite3.IntegrityError
 # migrate_00N and bump this constant. Never add columns to an already
 # shipped version in place. Every new migration needs an upgrade test in
 # UPGRADE_TESTS (tests/test_database.py), or CI fails.
-SCHEMA_VERSION = 17
+SCHEMA_VERSION = 18
 
 
 class SchemaVersionError(RuntimeError):
@@ -345,17 +345,6 @@ _SCHEMA_V1 = """
         CREATE INDEX IF NOT EXISTS idx_activities_deal ON activities(deal_id);
         CREATE INDEX IF NOT EXISTS idx_pipeline_stages_position ON pipeline_stages(position);
         CREATE INDEX IF NOT EXISTS idx_api_keys_user ON api_keys(user_id);
-
-        -- MCP connector OAuth clients (RFC 7591). Codes and tokens
-        -- are signed, not stored; client_id + redirect_uris must survive a
-        -- restart or a registered client would 401 on refresh.
-        CREATE TABLE IF NOT EXISTS mcp_oauth_clients (
-            client_id TEXT PRIMARY KEY,
-            client_name TEXT,
-            redirect_uris TEXT NOT NULL,
-            token_endpoint_auth_method TEXT NOT NULL DEFAULT 'none',
-            created_at TEXT DEFAULT CURRENT_TIMESTAMP
-        );
 
         -- Deal-scoped work handed from a sales agent to another agent or a human.
         -- Not a project manager: title + brief + owner + status, tied to a deal.
@@ -1121,6 +1110,13 @@ def migrate_017(db) -> None:
     )
 
 
+def migrate_018(db) -> None:
+    """Drop the MCP OAuth tables; /mcp and the OAuth server are removed (#220)."""
+    db.execute("DROP INDEX IF EXISTS idx_mcp_oauth_used_codes_expires")
+    db.execute("DROP TABLE IF EXISTS mcp_oauth_used_codes")
+    db.execute("DROP TABLE IF EXISTS mcp_oauth_clients")
+
+
 MIGRATIONS = {
     1: migrate_001,
     2: migrate_002,
@@ -1139,6 +1135,7 @@ MIGRATIONS = {
     15: migrate_015,
     16: migrate_016,
     17: migrate_017,
+    18: migrate_018,
 }
 
 

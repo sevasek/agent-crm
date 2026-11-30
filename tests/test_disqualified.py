@@ -22,7 +22,6 @@ from app.services.lost_reasons import (
     update_lost_reason,
 )
 from app.services.partners import create_partner
-from tests.test_mcp_tools import _enable, call
 
 
 def _csrf(client):
@@ -304,60 +303,3 @@ def test_admin_edits_disqualification_and_changes_reason(logged_in_client, db):
     assert fresh["lost_reason_id"] == get_lost_reason_by_name("Disqualified")["id"]
     page = logged_in_client.get(f"/crm/deals/{deal_id}/edit")
     assert "This opportunity is disqualified" in page.text
-
-
-def test_mcp_outcome_and_lost_reason_flag(client, db, monkeypatch):
-    _enable(monkeypatch)
-    created, err = call(client, "create_lost_reason", {
-        "name": "Too small", "is_disqualification": True,
-    })
-    assert err is False
-    assert created["lost_reason"]["is_disqualification"] in (1, True)
-    updated, err = call(client, "update_lost_reason", {
-        "lost_reason_id": created["lost_reason"]["id"],
-        "is_disqualification": False,
-    })
-    assert err is False
-    assert updated["lost_reason"]["is_disqualification"] in (0, False)
-    catalog, _ = call(client, "list_catalog")
-    flagged = [r for r in catalog["lost_reasons"] if r["name"] == "Disqualified"]
-    assert flagged and flagged[0]["is_disqualification"] is True
-
-    partner_id = create_partner("MCP Cafe", email="mcp@x.example")
-    service_id = create_service("Consulting", "consulting-mcp-dq")
-    deal_id = create_deal(partner_id, service_id)
-    opened, _ = call(client, "get_deal", {"deal_id": deal_id})
-    assert opened["deal"]["outcome"] == "open"
-    assert opened["deal"]["is_disqualified"] is False
-
-    set_deal_stage(deal_id, "won")
-    won, _ = call(client, "get_deal", {"deal_id": deal_id})
-    assert won["deal"]["outcome"] == "won"
-    assert won["deal"]["is_disqualified"] is False
-
-    lost, _ = call(client, "mark_lost", {"deal_id": deal_id, "lost_reason": "No budget"})
-    assert lost["deal"]["outcome"] == "lost"
-    assert lost["deal"]["is_disqualified"] is False
-    closed_at = lost["deal"]["closed_at"]
-    same, _ = call(client, "mark_lost", {"deal_id": deal_id, "lost_reason": "No budget"})
-    assert same["error"] == "already_lost"
-
-    changed, err = call(client, "mark_lost", {
-        "deal_id": deal_id, "lost_reason": "Disqualified",
-    })
-    assert err is False
-    assert changed["deal"]["outcome"] == "disqualified"
-    assert changed["deal"]["is_disqualified"] is True
-    assert changed["deal"]["closed_at"] == closed_at
-    assert changed["deal"]["lost_reason"] == "Disqualified"
-
-    listed, _ = call(client, "list_deals", {"include_lost": True})
-    row = next(d for d in listed["deals"] if d["id"] == deal_id)
-    assert row["outcome"] == "disqualified"
-    assert row["is_disqualified"] is True
-
-    lead, _ = call(client, "create_lead", {"company_name": "MCP Lead"})
-    call(client, "mark_lost", {"deal_id": lead["lead"]["id"], "lost_reason": "Disqualified"})
-    got, _ = call(client, "get_lead", {"lead_id": lead["lead"]["id"]})
-    assert got["lead"]["outcome"] == "disqualified"
-    assert got["lead"]["is_disqualified"] is True

@@ -1,11 +1,12 @@
 """Tag definitions (`tags`): auto-create on every write path, the
 Definitions -> Tags page (rename, merge, delete), the form datalist, and
-the MCP tools."""
+the API."""
 from tests.conftest import seed_key
 import re
 
 from app.database import get_db
-from app.services.auth import generate_csrf_token
+from app.services import api_keys
+from app.services.auth import create_user, generate_csrf_token
 from app.services.campaigns import create_campaign, update_campaign
 from app.services.catalog import create_service
 from app.services.deal_tags import (
@@ -14,7 +15,6 @@ from app.services.deal_tags import (
 from app.services.deals import create_deal
 from app.services.leads import ingest_lead
 from app.services.partners import create_partner
-from tests.test_mcp_tools import _enable, call
 
 
 def _defs():
@@ -76,14 +76,15 @@ def test_lead_ingest_defines_tags(client, db, monkeypatch):
     assert {"from-ingest", "from-api"} <= set(_defs())
 
 
-def test_mcp_writes_define_tags(client, db, monkeypatch):
-    _enable(monkeypatch)
+def test_rest_deal_writes_define_tags(client, db):
+    user_id = create_user("tags@example.com", "Tags", "password123")
+    client.headers["X-API-Key"] = api_keys.create_api_key(user_id, "write", "write")[1]
     first, second = _deal(), _deal(email="bob@acme.example")
-    payload, _ = call(client, "update_deal", {"deal_id": first, "add_tags": ["mcp-update"]})
-    assert payload["ok"] is True
-    payload, _ = call(client, "bulk_update_deals", {"deal_ids": [first, second], "add_tags": ["mcp-bulk"]})
-    assert payload["ok"] is True
-    assert {"mcp-update", "mcp-bulk"} <= set(_defs())
+    resp = client.patch(f"/api/v1/deals/{first}", json={"add_tags": ["rest-update"]})
+    assert resp.status_code == 200
+    resp = client.post("/api/v1/deals/bulk-update", json={"deal_ids": [first, second], "add_tags": ["rest-bulk"]})
+    assert resp.status_code == 200
+    assert {"rest-update", "rest-bulk"} <= set(_defs())
 
 
 def test_campaign_slug_rename_renames_the_definition(db):
@@ -225,24 +226,3 @@ def test_deal_and_lead_forms_have_tag_datalist(logged_in_client, db):
         html = logged_in_client.get(url).text
         assert re.search(r'<input type="text" id="tags" name="tags" list="tag-suggestions" data-tag-suggest', html), url
         assert '<option value="missing:bond" data-tag="missing:bond">Bond not paid yet</option>' in html, url
-
-
-# ---------- MCP ----------
-
-def test_mcp_list_tags_and_define_tag(client, db, monkeypatch):
-    _enable(monkeypatch)
-    _deal(tags=["clinic"])
-    payload, _ = call(client, "define_tag", {"tag": "missing:bond", "description": "Bond not paid yet", "color": "yellow"})
-    assert payload["ok"] is True
-    assert payload["tag"] == {"tag": "missing:bond", "description": "Bond not paid yet", "color": "yellow", "count": 0}
-    payload, _ = call(client, "define_tag", {"tag": "missing:bond", "color": None})
-    assert payload["tag"]["color"] is None and payload["tag"]["description"] == "Bond not paid yet"
-    bad, _ = call(client, "define_tag", {"tag": "missing:bond", "color": "mauve"})
-    assert bad["ok"] is False and bad["error"] == "invalid_color"
-    bad, _ = call(client, "define_tag", {"tag": "Bad Tag"})
-    assert bad["ok"] is False and bad["error"] == "invalid_tag"
-    listed, _ = call(client, "list_tags")
-    assert listed["tags"] == [
-        {"tag": "clinic", "description": "", "color": None, "count": 1},
-        {"tag": "missing:bond", "description": "Bond not paid yet", "color": None, "count": 0},
-    ]

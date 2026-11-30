@@ -5,8 +5,7 @@ from itsdangerous import BadSignature, URLSafeTimedSerializer
 
 from app.database import SCHEMA_VERSION, get_install_id, get_user_version, init_db
 from app.routers.auth import cookie_signer
-from app.services.auth import SECRET_KEY, check_env_api_key
-from app.services.mcp_oauth import issue_tokens, load_refresh_token, refresh_access
+from app.services.auth import SECRET_KEY
 from tests.legacy_fixture import build_legacy_db
 
 
@@ -15,7 +14,7 @@ def _counts(path):
     conn.row_factory = sqlite3.Row
     tables = (
         "users", "partners", "services", "offers", "deals",
-        "activities", "delegated_tasks", "mcp_oauth_clients", "pipeline_stages",
+        "activities", "delegated_tasks", "pipeline_stages",
     )
     counts = {
         name: conn.execute(f"SELECT COUNT(*) AS n FROM {name}").fetchone()["n"]
@@ -33,18 +32,15 @@ def _upgrade(tmp_path, monkeypatch):
     monkeypatch.setattr("app.database.DB_PATH", str(path))
     monkeypatch.delenv("BACKUP_DIR", raising=False)
     monkeypatch.setenv("SECRET_KEY", "test-secret-key")
-    monkeypatch.setenv("CRM_MCP_API_KEY", "kept-mcp-key")
-    # Signed before migrate, the way a connector holds a refresh token.
-    issued = issue_tokens("example-connector")
     old_session = URLSafeTimedSerializer(SECRET_KEY, salt="session").dumps(
         {"user_id": 1, "sv": 0}
     )
     init_db()
-    return path, before, issued, old_session
+    return path, before, old_session
 
 
 def test_legacy_upgrade_preserves_rows_and_creates_campaign_tags(tmp_path, monkeypatch):
-    path, before, issued, old_session = _upgrade(tmp_path, monkeypatch)
+    path, before, _old_session = _upgrade(tmp_path, monkeypatch)
     after = _counts(path)
     assert after == before
 
@@ -118,7 +114,7 @@ def test_legacy_upgrade_preserves_rows_and_creates_campaign_tags(tmp_path, monke
     }
     assert "rate_limit_hits" not in names
     assert "app_install" in names
-    assert "mcp_oauth_used_codes" in names
+    assert not {n for n in names if "oauth" in n}
     assert "deal_tags" in names
     assert "stage_automations" in names
     assert "stage_automation_actions" in names
@@ -143,17 +139,8 @@ def test_legacy_upgrade_preserves_rows_and_creates_campaign_tags(tmp_path, monke
         assert get_user_version(conn) == SCHEMA_VERSION
 
 
-def test_oauth_refresh_survives_same_secret_and_browser_session_does_not(tmp_path, monkeypatch):
-    _path, _before, issued, old_session = _upgrade(tmp_path, monkeypatch)
-
-    loaded = load_refresh_token(issued["refresh_token"])
-    assert loaded is not None
-    assert loaded["cid"] == "example-connector"
-    assert loaded["typ"] == "mcp_refresh"
-    refreshed, error = refresh_access("example-connector", issued["refresh_token"])
-    assert error is None
-    assert refreshed["access_token"]
-    assert load_refresh_token(refreshed["refresh_token"])["cid"] == "example-connector"
+def test_pre_upgrade_browser_session_does_not_verify(tmp_path, monkeypatch):
+    _path, _before, old_session = _upgrade(tmp_path, monkeypatch)
 
     # install_id is created on this upgrade and mixed into the session signer.
     # A cookie from before app_install existed does not verify.
@@ -166,6 +153,3 @@ def test_oauth_refresh_survives_same_secret_and_browser_session_does_not(tmp_pat
     fresh = cookie_signer.dumps({"user_id": 1, "sv": 0})
     assert cookie_signer.loads(fresh, max_age=60 * 60 * 24 * 30)["user_id"] == 1
 
-    # The MCP API key is an env var, not a row. Keeping it is enough.
-    assert check_env_api_key("kept-mcp-key", "CRM_MCP_API_KEY") is True
-    assert check_env_api_key("some-other-key", "CRM_MCP_API_KEY") is False

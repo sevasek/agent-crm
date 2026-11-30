@@ -1,4 +1,4 @@
-"""Lead and stages IP allowlists. Unset means no restriction. /mcp is not gated."""
+"""Lead and stages IP allowlists. Unset means no restriction."""
 from tests.conftest import seed_key
 from app.services.catalog import create_service
 from app.services.client_ip import reset_trusted_proxies_cache
@@ -69,16 +69,6 @@ def test_stages_allowlist_is_independent_of_leads(client, monkeypatch):
     blocked = client.get("/api/v1/stages", headers={"X-API-Key": "stages-key"})
     assert blocked.status_code == 403
     assert blocked.json() == {"error": "ip_not_allowlisted"}
-
-    # Leads list does not apply to /mcp.
-    monkeypatch.setenv("CRM_MCP_API_KEY", "mcp-key")
-    mcp = client.post(
-        "/mcp",
-        json={"jsonrpc": "2.0", "id": 1, "method": "ping"},
-        headers={"X-API-Key": "mcp-key", "Accept": "application/json", "Content-Type": "application/json"},
-    )
-    assert mcp.status_code == 200
-    assert mcp.json()["result"] == {}
 
 
 def test_stages_write_is_allowlisted(client, monkeypatch):

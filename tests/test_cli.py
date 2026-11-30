@@ -2,6 +2,7 @@
 import importlib.util
 import io
 import json
+import re
 from pathlib import Path
 
 import pytest
@@ -39,11 +40,12 @@ def run(client, keys, tmp_path, monkeypatch, capsys):
     def fake_http(method, url, headers, data=None):
         sent.append((method, url, headers))
         resp = client.request(method, url[len(BASE):], headers=headers, content=data)
-        return resp.status_code, resp.content
+        return resp.status_code, resp.content, {k.lower(): v for k, v in resp.headers.items()}
 
     monkeypatch.setattr(crm, "http", fake_http)
     monkeypatch.setenv("HOME", str(tmp_path))
     monkeypatch.setenv("CRM_URL", BASE)
+    monkeypatch.chdir(tmp_path)
 
     def go(*argv, key="write"):
         monkeypatch.setenv("CRM_KEY", keys.get(key, key))
@@ -61,6 +63,7 @@ def test_every_openapi_operation_gets_one_command(client):
     expected = sum(1 for p, item in spec["paths"].items() if p.startswith("/api/v1/")
                    for m in item if m in ("get", "post", "put", "patch", "delete"))
     assert len(ops) == expected > 50
+    assert not any("openapi" in o["resource"] for o in ops)
     names = [(o["resource"], o["action"]) for o in ops]
     assert len(set(names)) == len(names), "two operations share a command name"
     assert crm.build_parser(ops)
@@ -97,20 +100,20 @@ def test_path_query_and_body_mapping(run):
 
 
 def test_json_body_from_arg_file_and_stdin(run, tmp_path, monkeypatch):
-    assert run("partners", "create", "--body", '{"name": "A"}')[0] == 0
+    assert run("partners", "create", "--data", '{"name": "A"}')[0] == 0
     f = tmp_path / "b.json"
     f.write_text('{"name": "B"}')
-    assert run("partners", "create", "--body", f"@{f}")[0] == 0
+    assert run("partners", "create", "--data", f"@{f}")[0] == 0
     monkeypatch.setattr("sys.stdin", io.StringIO('{"name": "C"}'))
-    assert run("partners", "create", "--body", "-")[0] == 0
-    code, out, _ = run("partners", "create", "--body", '{"name": "D"}', "--name", "E")  # flag wins
+    assert run("partners", "create", "--data", "-")[0] == 0
+    code, out, _ = run("partners", "create", "--data", '{"name": "D"}', "--name", "E")  # flag wins
     assert code == 0 and "name: E" in out
     names = {p["name"] for p in json.loads(run("partners", "list", "--json")[1])["partners"]}
     assert {"A", "B", "C", "E"} <= names
 
 
 def test_bad_body_json_is_usage_error(run):
-    code, _, err = run("partners", "create", "--body", "{nope")
+    code, _, err = run("partners", "create", "--data", "{nope")
     assert code == 2 and "JSON" in err
 
 
@@ -141,7 +144,7 @@ def test_leads_ingest_posts_legacy_route(run, tmp_path):
 def test_api_error_exits_one_with_code(run):
     code, out, err = run("partners", "get", "99999")
     assert (code, out) == (1, "") and "not_found" in err and "404" in err
-    code, _, err = run("partners", "create", "--body", '{"name": 5}')
+    code, _, err = run("partners", "create", "--data", '{"name": 5}')
     assert code == 1 and "validation_error" in err
 
 
@@ -181,16 +184,55 @@ def test_non_local_http_url_refused(monkeypatch, capsys):
         assert crm.load_config()[0] == url
 
 
-def test_config_file_and_env_precedence(tmp_path, monkeypatch):
+def write_config(home, mode=0o600, **cfg):
+    d = home / ".config" / "crm"
+    d.mkdir(parents=True, exist_ok=True)
+    f = d / "config.json"
+    f.write_text(json.dumps(cfg))
+    f.chmod(mode)
+
+
+def test_config_comes_from_one_source_only(tmp_path, monkeypatch, capsys):
     monkeypatch.setenv("HOME", str(tmp_path))
     monkeypatch.delenv("CRM_URL", raising=False)
     monkeypatch.delenv("CRM_KEY", raising=False)
-    cfg = tmp_path / ".config" / "crm"
-    cfg.mkdir(parents=True)
-    (cfg / "config.json").write_text('{"url": "https://a.example.com/", "key": "filekey"}')
+    write_config(tmp_path, url="https://a.example.com/", key="filekey")
     assert crm.load_config() == ("https://a.example.com", "filekey")
+    monkeypatch.setenv("CRM_URL", "https://env.example.com")
+    with pytest.raises(crm.UsageError, match="both CRM_URL and CRM_KEY"):
+        crm.load_config()  # the file's key is never sent to an env URL
+    assert crm.main(["deals", "list"]) == 2
     monkeypatch.setenv("CRM_KEY", "envkey")
-    assert crm.load_config()[1] == "envkey"
+    assert crm.load_config() == ("https://env.example.com", "envkey")
+    monkeypatch.delenv("CRM_URL")
+    with pytest.raises(crm.UsageError):
+        crm.load_config()  # env key with the file's URL is a mix too
+
+
+def test_loose_config_file_warns(tmp_path, monkeypatch, capsys):
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.delenv("CRM_URL", raising=False)
+    monkeypatch.delenv("CRM_KEY", raising=False)
+    write_config(tmp_path, mode=0o644, url="https://a.example.com", key="k")
+    crm.load_config()
+    assert "chmod 600" in capsys.readouterr().err
+    write_config(tmp_path, mode=0o600, url="https://a.example.com", key="k")
+    crm.load_config()
+    assert capsys.readouterr().err == ""
+
+
+@pytest.mark.parametrize("url", ["https://x.example.com?a=1", "https://x.example.com/#frag", "https:///nohost"])
+def test_url_with_query_or_fragment_refused(url, monkeypatch):
+    monkeypatch.setenv("CRM_URL", url)
+    monkeypatch.setenv("CRM_KEY", "k")
+    with pytest.raises(crm.UsageError):
+        crm.load_config()
+
+
+def test_ipv6_loopback_allowed(monkeypatch):
+    monkeypatch.setenv("CRM_URL", "http://[::1]:8000")
+    monkeypatch.setenv("CRM_KEY", "k")
+    assert crm.load_config()[0] == "http://[::1]:8000"
 
 
 def test_missing_config_exits_two(tmp_path, monkeypatch, capsys):
@@ -210,7 +252,7 @@ def test_key_is_never_taken_from_argv(run, keys):
 
 
 def test_spec_cached_until_refresh(run):
-    fetches = lambda: sum(1 for _, u, _ in run.sent if u.endswith("/openapi.json"))
+    fetches = lambda: sum(1 for _, u, _ in run.sent if u.endswith("/api/v1/openapi.json"))
     run("partners", "list")
     run("partners", "list")
     assert fetches() == 1
@@ -227,3 +269,235 @@ def test_inject_leads_http_uses_crm_key(monkeypatch, capsys):
     assert mod.http_key() == "old" and "deprecated" in capsys.readouterr().err
     monkeypatch.setenv("CRM_KEY", "new")
     assert mod.http_key() == "new" and capsys.readouterr().err == ""
+
+
+# --- review fixes: redirects, arrays, stale schema, output safety -----------
+
+import shlex
+import threading
+from http.server import BaseHTTPRequestHandler, HTTPServer
+
+
+class _Recorder(BaseHTTPRequestHandler):
+    def do_GET(self):
+        self.server.seen.append((self.command, self.path, dict(self.headers)))
+        self.send_response(200)
+        self.end_headers()
+
+    do_POST = do_GET
+
+    def log_message(self, *args):
+        pass
+
+
+class _Redirector(_Recorder):
+    """Serves the schema, answers every other request with a redirect to the other server."""
+
+    def do_GET(self):
+        self.server.seen.append((self.command, self.path, dict(self.headers)))
+        if self.path == "/api/v1/openapi.json" and self.server.schema_ok:
+            body = self.server.spec
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+            return
+        self.send_response(self.server.status)
+        self.send_header("Location", self.server.target + self.path)
+        self.send_header("Content-Length", "0")
+        self.end_headers()
+
+    do_POST = do_GET
+
+
+@pytest.fixture()
+def redirecting(client, keys, tmp_path, monkeypatch):
+    """(redirector, target servers). The real crm.http runs; nothing is stubbed."""
+    spec = client.get("/api/v1/openapi.json", headers={"X-API-Key": keys["read"]}).content
+    target = HTTPServer(("127.0.0.1", 0), _Recorder)
+    target.seen = []
+    redirector = HTTPServer(("127.0.0.1", 0), _Redirector)
+    redirector.seen, redirector.spec, redirector.schema_ok = [], spec, True
+    redirector.target = f"http://127.0.0.1:{target.server_port}"
+    for s in (target, redirector):
+        threading.Thread(target=s.serve_forever, daemon=True).start()
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("CRM_URL", f"http://127.0.0.1:{redirector.server_port}")
+    monkeypatch.setenv("CRM_KEY", keys["write"])
+    yield redirector, target
+    for s in (target, redirector):
+        s.shutdown()
+        s.server_close()
+
+
+@pytest.mark.parametrize("status", [302, 307])
+@pytest.mark.parametrize("argv", [["deals", "list"], ["partners", "create", "--name", "x"]])
+def test_redirect_is_an_error_and_the_key_goes_nowhere_else(redirecting, status, argv, capsys, keys):
+    redirector, target = redirecting
+    redirector.status = status
+    assert crm.main(argv) == 1
+    err = capsys.readouterr().err
+    assert "redirect" in err and str(status) in err and f":{target.server_port}" in err
+    assert target.seen == []
+    assert keys["write"] not in err
+
+
+def test_redirected_schema_fetch_fails_too(redirecting, capsys):
+    redirector, target = redirecting
+    redirector.status, redirector.schema_ok = 302, False
+    assert crm.main(["deals", "list"]) == 1
+    assert target.seen == []
+
+
+def test_inject_leads_http_refuses_redirects_and_remote_http(redirecting, capsys, monkeypatch):
+    redirector, target = redirecting
+    redirector.status = 307
+    mod = load_script("inject_leads")
+    monkeypatch.setenv("CRM_KEY", "secret")
+    fixture = REPO / "tests" / "fixtures" / "leads" / "example.json"
+    assert mod.run(["--http", f"http://127.0.0.1:{redirector.server_port}", str(fixture)]) == 1
+    assert "redirect" in capsys.readouterr().err and target.seen == []
+    assert mod.run(["--http", "http://crm.example.com", str(fixture)]) == 1
+    assert "refusing" in capsys.readouterr().err
+
+
+def test_non_2xx_is_never_success(run, monkeypatch):
+    run("partners", "list")  # prime the schema cache
+    monkeypatch.setattr(crm, "http", lambda *a, **k: (304, b"", {}))
+    assert crm.main(["partners", "list"]) == 1
+
+
+def test_array_query_flag_repeats(run):
+    assert run("partners", "list", "--tag", "hot", "--tag", "cold")[0] == 0
+    assert run.sent[-1][1].endswith("?tag=hot&tag=cold")
+    assert run("deals", "list", "--tag", "hot")[0] == 0 and run.sent[-1][1].endswith("?tag=hot")
+
+
+def test_array_body_flag_repeats_or_takes_json(run):
+    from app.services.partner_tags import tags_for_partner
+    pid = create_partner("Tagged")
+    assert run("partners", "update-tags", str(pid), "--add-tags", "hot", "--add-tags", "east")[0] == 0
+    assert run("partners", "update-tags", str(pid), "--add-tags", '["cold"]')[0] == 0
+    assert {"hot", "east", "cold"} <= set(tags_for_partner(pid))
+
+
+def test_body_field_named_body_keeps_its_flag(run):
+    did = create_deal(create_partner("P"), "D")
+    code, _, err = run("activities", "create", "--deal-id", str(did), "--type", "note", "--body", "Asked for a quote")
+    assert code == 0, err
+
+
+def test_unknown_command_refreshes_the_schema_once(run, tmp_path):
+    fetches = lambda: sum(1 for _, u, _ in run.sent if u.endswith("/api/v1/openapi.json"))
+    run("partners", "list")
+    cache = next((tmp_path / ".cache" / "crm").glob("openapi-*.json"))
+    spec = json.loads(cache.read_text())
+    spec["paths"] = {p: v for p, v in spec["paths"].items() if not p.startswith("/api/v1/calls")}
+    cache.write_text(json.dumps(spec))
+    assert run("calls", "queue")[0] == 0
+    assert fetches() == 2
+    assert run("calls", "nonsense")[0] == 2
+    assert fetches() == 3  # one refresh, then argparse reports the bad command
+
+
+def test_404_hints_at_refresh(run):
+    code, _, err = run("partners", "get", "99999")
+    assert code == 1 and "--refresh" in err
+
+
+def test_429_prints_retry_after(capsys):
+    crm.report_error(429, {"error": "rate_limited"}, "", {"retry-after": "7"})
+    assert "retry after 7 s" in capsys.readouterr().err
+
+
+def test_control_characters_never_reach_the_terminal(run):
+    create_partner("Evil\r\x1b[31mRED\x1b[0m\tTab\x9b")
+    code, out, _ = run("partners", "list")
+    assert code == 0 and "RED" in out
+    assert not re.search(r"[\x00-\x08\x0b-\x1f\x7f-\x9f]", out) and "\t" not in out
+    pid = json.loads(run("partners", "list", "--json")[1])["partners"][0]["id"]
+    out = run("partners", "get", str(pid))[1]
+    assert "\x1b" not in out and "\t" not in out and "\r" not in out
+    assert crm.clean("a\x00b\x7fc\x85d\ne") == "a b c d e"
+
+
+def test_validation_details_are_printed(run):
+    code, _, err = run("partners", "create", "--data", '{"name": 5}')
+    assert code == 1 and "details:" in err and "name" in err
+
+
+def test_nullable_int_flag_is_checked_and_resolve_picks_the_real_type(run):
+    assert run("deals", "list", "--partner-id", "abc")[0] == 2
+    assert crm.resolve({"anyOf": [{"type": "null"}, {"type": "integer"}]}, {}) == {"type": "integer"}
+
+
+def test_path_params_are_fully_quoted(run):
+    run("tags", "delete", "a/b c")
+    assert run.sent[-1][1].endswith("/api/v1/tags/a%2Fb%20c")
+
+
+def test_booleans_are_sent_lowercase(run):
+    assert run("deals", "list", "--due-only", "true")[0] == 0
+    assert run.sent[-1][1].endswith("?due_only=true")
+    run("deals", "list", "--include-lost", "false")
+    assert run.sent[-1][1].endswith("?include_lost=false")
+
+
+def test_a_command_with_a_body_sends_an_empty_object_by_default(client):
+    parser = crm.build_parser(crm.operations(client.get("/openapi.json").json()))
+    args = parser.parse_args(["leads", "convert", "5"])
+    assert crm.build_request(args, BASE)[2] == {}
+    args = parser.parse_args(["deals", "get", "5"])
+    assert crm.build_request(args, BASE)[2] is None
+
+
+def test_help_and_usage_names(run, capsys, monkeypatch, tmp_path):
+    code, out, _ = run("help", "deals")
+    assert code == 0 and "set-stage" in out and "list" in out
+    code, out, _ = run("deals", "list", "--help")
+    assert "--stage STAGE" in out and "Q__" not in out and "B__" not in out
+    code, out, _ = run("partners", "update-tags", "--help")
+    assert "--add-tags ADD_TAGS" in out and "repeat" in out
+    # no config at all: static usage, exit 0
+    monkeypatch.setenv("HOME", str(tmp_path / "empty"))
+    monkeypatch.delenv("CRM_URL", raising=False)
+    monkeypatch.delenv("CRM_KEY", raising=False)
+    assert crm.main(["help"]) == 0
+    out = capsys.readouterr().out
+    assert "CRM_URL" in out and "chmod 600" in out
+    assert crm.main([]) == 0
+
+
+def test_documented_workflows_run(run, tmp_path, monkeypatch):
+    """Every `crm ...` line in docs/CLI.md's workflows block runs against the app and succeeds."""
+    from app.services.catalog import create_service
+    from app.services.leads import ingest_lead
+    create_service("Web design", "web-design")
+    for i in range(8):
+        create_partner(f"Partner {i}")
+    for _ in range(4):
+        create_deal(1, "x")
+    assert ingest_lead({"email": "lead@example.com", "name": "Lead", "source": "t", "service_slug": "web-design"})["status"] == "created"
+    for _ in range(7):
+        create_deal(1, "x")
+    (tmp_path / "leads.json").write_text(json.dumps({"leads": [{"email": "n@example.com", "name": "N", "source": "t"}]}))
+    (tmp_path / "changes.json").write_text(json.dumps({"deal_ids": [1], "next_action": "Call"}))
+    doc = (REPO / "docs" / "CLI.md").read_text()
+    block = doc.split("## Common workflows")[1].split("```bash")[1].split("```")[0]
+    ran = 0
+    for line in block.splitlines():
+        if not line.strip() or line.startswith("#"):
+            continue
+        stdin = None
+        if line.startswith("echo "):
+            echo, line = line.split(" | ", 1)
+            stdin = shlex.split(echo)[1]
+        argv = shlex.split(line, comments=True)
+        assert argv[0] == "crm", line
+        if stdin is not None:
+            monkeypatch.setattr("sys.stdin", io.StringIO(stdin))
+        code, out, err = run(*argv[1:])
+        assert code == 0, f"{line}\n{err}"
+        ran += 1
+    assert ran >= 12

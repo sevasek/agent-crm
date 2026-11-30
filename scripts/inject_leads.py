@@ -13,6 +13,7 @@ import json
 import os
 import sys
 import urllib.error
+import urllib.parse
 import urllib.request
 
 sys.path.insert(0, ".")
@@ -131,6 +132,28 @@ def inject_in_process(leads):
     return results
 
 
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    """Never follow a redirect: it would carry X-API-Key to another host."""
+
+    def redirect_request(self, *args, **kwargs):
+        return None
+
+
+_OPENER = urllib.request.build_opener(_NoRedirect)
+
+
+def _urlopen(request, timeout=60):
+    return _OPENER.open(request, timeout=timeout)
+
+
+def _url_allowed(base_url):
+    """https, or http only for localhost / 127.0.0.1 / ::1 (same rule as scripts/crm.py)."""
+    parts = urllib.parse.urlsplit(base_url)
+    return parts.scheme == "https" or (
+        parts.scheme == "http" and parts.hostname in ("localhost", "127.0.0.1", "::1")
+    )
+
+
 def _leads_url(base_url):
     return base_url.rstrip("/") + "/api/v1/leads"
 
@@ -142,6 +165,9 @@ def inject_http(base_url, leads, api_key):
             "CRM_KEY is unset; HTTP inject refused. Create a write-scope key in "
             "Account Settings and export it as CRM_KEY."
         )
+
+    if not _url_allowed(base_url):
+        return None, None, f"refusing {base_url}: use https (http is allowed only for localhost, 127.0.0.1 or ::1)"
 
     url = _leads_url(base_url)
     body = json.dumps(payload_from_leads(leads)).encode("utf-8")
@@ -155,11 +181,13 @@ def inject_http(base_url, leads, api_key):
         },
     )
     try:
-        with urllib.request.urlopen(request, timeout=60) as response:
+        with _urlopen(request, timeout=60) as response:
             status = response.status
             raw = response.read().decode("utf-8")
     except urllib.error.HTTPError as exc:
         raw = exc.read().decode("utf-8", errors="replace") if exc.fp else ""
+        if 300 <= exc.code < 400:
+            return exc.code, None, f"HTTP {exc.code}: refusing to follow a redirect to {exc.headers.get('Location')}"
         return exc.code, None, raw or f"HTTP {exc.code}"
     except urllib.error.URLError as exc:
         return None, None, f"HTTP request failed: {exc.reason}"

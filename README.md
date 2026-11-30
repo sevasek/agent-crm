@@ -235,7 +235,7 @@ export BACKUP_DIR=instances/acme/backups
 
 `POST /api/v1/leads` with `X-API-Key: <key>` (header only), or from the CLI.
 Create the key in **Account Settings → API keys** with the `write` scope.
-The shared `CRM_API_KEY` env secret still works but is deprecated.
+The old shared `CRM_API_KEY` env secret no longer works.
 `inject_leads.py --http URL` reads its key from `CRM_KEY`.
 Each item may set `"type": "lead"` (default) or `"type": "opportunity"`.
 Default ingest creates a **lead** and does not create a partner. Jobs that

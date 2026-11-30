@@ -263,12 +263,11 @@ def test_spec_cached_until_refresh(run):
 def test_inject_leads_http_uses_crm_key(monkeypatch, capsys):
     mod = load_script("inject_leads")
     monkeypatch.delenv("CRM_KEY", raising=False)
-    monkeypatch.delenv("CRM_API_KEY", raising=False)
     assert mod.http_key() == ""
     monkeypatch.setenv("CRM_API_KEY", "old")
-    assert mod.http_key() == "old" and "deprecated" in capsys.readouterr().err
+    assert mod.http_key() == ""
     monkeypatch.setenv("CRM_KEY", "new")
-    assert mod.http_key() == "new" and capsys.readouterr().err == ""
+    assert mod.http_key() == "new"
 
 
 # --- review fixes: redirects, arrays, stale schema, output safety -----------

@@ -279,7 +279,7 @@ The pipeline itself, in board-column order. `deals.stage` stores the `key`.
 
 Seeded once on first start, then just data. Edit it in `/admin/stages`, or with
 `GET / POST / PATCH / DELETE /api/v1/stages` and `POST /api/v1/stages/reorder`
-(the GETs take a `read`-scope key or higher, the rest an `admin`-scope key, or the deprecated `CRM_STAGES_API_KEY`.
+(the GETs take a `read`-scope key or higher, the rest an `admin`-scope key.
 A `write` key that can post leads cannot reshape the pipeline, because that
 has a larger blast radius).
 
@@ -653,7 +653,7 @@ deal, moving between two `is_won` stages, or entering `is_lost` does not fire.
 ## Lead ingest
 
 **`POST /api/v1/leads`** takes up to 100 items per call (`X-API-Key:` a
-`write`-scope key, or the deprecated `CRM_API_KEY`; header only, rate-limited,
+`write`-scope key; header only, rate-limited,
 body capped).
 The CLI `scripts/inject_leads.py` runs the same logic in-process.
 

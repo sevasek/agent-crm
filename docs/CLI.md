@@ -148,5 +148,5 @@ echo '{"name": "Acme"}' | crm partners create --data -
 against the database** by default, to load many records on the server itself.
 That is a different job from calling the API, so they stay separate.
 `inject_leads.py --http URL` posts to the API and reads its key from
-`CRM_KEY` (a `write`-scope key; `CRM_API_KEY` still works but is deprecated).
+`CRM_KEY` (a `write`-scope key).
 Like the CLI, it never follows a redirect and refuses `http` URLs that are not local.

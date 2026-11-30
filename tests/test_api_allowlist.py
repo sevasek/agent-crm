@@ -1,4 +1,5 @@
 """Lead and stages IP allowlists. Unset means no restriction."""
+from tests.conftest import seed_key
 from app.services.catalog import create_service
 from app.services.client_ip import reset_trusted_proxies_cache
 
@@ -8,7 +9,7 @@ def _reset():
 
 
 def test_unset_allowlist_does_not_block_leads(client, monkeypatch):
-    monkeypatch.setenv("CRM_API_KEY", "test-crm-api-key")
+    seed_key("test-crm-api-key", "write")
     monkeypatch.delenv("LEADS_IP_ALLOWLIST", raising=False)
     resp = client.post(
         "/api/v1/leads",
@@ -19,7 +20,7 @@ def test_unset_allowlist_does_not_block_leads(client, monkeypatch):
 
 
 def test_leads_allowlist_rejects_other_ips_before_the_key(client, monkeypatch):
-    monkeypatch.setenv("CRM_API_KEY", "test-crm-api-key")
+    seed_key("test-crm-api-key", "write")
     monkeypatch.setenv("LEADS_IP_ALLOWLIST", "203.0.113.10")
     resp = client.post(
         "/api/v1/leads",
@@ -31,7 +32,7 @@ def test_leads_allowlist_rejects_other_ips_before_the_key(client, monkeypatch):
 
 
 def test_leads_allowlist_accepts_a_forwarded_client(client, db, monkeypatch):
-    monkeypatch.setenv("CRM_API_KEY", "test-crm-api-key")
+    seed_key("test-crm-api-key", "write")
     monkeypatch.setenv("TRUSTED_PROXIES", "testclient")
     monkeypatch.setenv("LEADS_IP_ALLOWLIST", "203.0.113.0/24")
     _reset()
@@ -46,7 +47,7 @@ def test_leads_allowlist_accepts_a_forwarded_client(client, db, monkeypatch):
 
 
 def test_garbage_allowlist_fails_closed(client, monkeypatch):
-    monkeypatch.setenv("CRM_API_KEY", "test-crm-api-key")
+    seed_key("test-crm-api-key", "write")
     monkeypatch.setenv("LEADS_IP_ALLOWLIST", "not-an-ip")
     resp = client.post(
         "/api/v1/leads",
@@ -57,8 +58,8 @@ def test_garbage_allowlist_fails_closed(client, monkeypatch):
 
 
 def test_stages_allowlist_is_independent_of_leads(client, monkeypatch):
-    monkeypatch.setenv("CRM_STAGES_API_KEY", "stages-key")
-    monkeypatch.setenv("CRM_API_KEY", "leads-key")
+    seed_key("stages-key", "admin")
+    seed_key("leads-key", "write")
     monkeypatch.setenv("LEADS_IP_ALLOWLIST", "203.0.113.10")
     monkeypatch.delenv("STAGES_IP_ALLOWLIST", raising=False)
     stages = client.get("/api/v1/stages", headers={"X-API-Key": "stages-key"})
@@ -71,7 +72,7 @@ def test_stages_allowlist_is_independent_of_leads(client, monkeypatch):
 
 
 def test_stages_write_is_allowlisted(client, monkeypatch):
-    monkeypatch.setenv("CRM_STAGES_API_KEY", "stages-key")
+    seed_key("stages-key", "admin")
     monkeypatch.setenv("STAGES_IP_ALLOWLIST", "203.0.113.10")
     resp = client.post(
         "/api/v1/stages",

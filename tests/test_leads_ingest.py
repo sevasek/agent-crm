@@ -1,3 +1,4 @@
+from tests.conftest import seed_key
 from app.services.activities import list_activities_for_partner
 from app.services.catalog import create_service
 from app.services.deals import list_deals
@@ -179,7 +180,7 @@ def test_numeric_phone_does_not_raise(db):
 
 
 def test_numeric_phone_does_not_sink_batch(client, db, monkeypatch):
-    monkeypatch.setenv("CRM_API_KEY", "test-crm-api-key")
+    seed_key("test-crm-api-key", "write")
     _consulting(db)
     resp = client.post("/api/v1/leads", json={
         "leads": [

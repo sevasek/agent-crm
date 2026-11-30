@@ -1,3 +1,4 @@
+from tests.conftest import seed_key
 import pytest
 from fastapi.testclient import TestClient
 
@@ -272,7 +273,7 @@ def test_non_api_unhandled_exception_still_has_security_headers(db, monkeypatch)
 
 
 def test_api_unhandled_exception_returns_json_server_error(client, monkeypatch):
-    monkeypatch.setenv("CRM_API_KEY", "test-crm-api-key")
+    seed_key("test-crm-api-key", "write")
 
     def boom(*args, **kwargs):
         raise RuntimeError("secret traceback should not leak")
@@ -294,7 +295,7 @@ def test_api_unhandled_exception_returns_json_server_error(client, monkeypatch):
 
 def test_leads_route_still_works_when_docs_disabled(client, monkeypatch):
     monkeypatch.setenv("SECURE_COOKIES", "true")
-    monkeypatch.setenv("CRM_API_KEY", "test-crm-api-key")
+    seed_key("test-crm-api-key", "write")
     from fastapi.testclient import TestClient
     from app.main import create_app
     with TestClient(create_app()) as c:

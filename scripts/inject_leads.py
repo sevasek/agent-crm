@@ -214,12 +214,8 @@ def inject_http(base_url, leads, api_key):
 
 
 def http_key():
-    """CRM_KEY (a per-user write-scope key); CRM_API_KEY is the deprecated fallback."""
-    key = os.getenv("CRM_KEY", "")
-    if not key and os.getenv("CRM_API_KEY"):
-        print("warning: CRM_API_KEY is deprecated; use CRM_KEY", file=sys.stderr)
-        key = os.getenv("CRM_API_KEY", "")
-    return key
+    """CRM_KEY: a per-user write-scope key."""
+    return os.getenv("CRM_KEY", "")
 
 
 def run(argv=None):

@@ -11,6 +11,20 @@ as `vX.Y.Z` and `latest`, as documented in the README.
 
 ## [Unreleased]
 
+### Removed
+
+- MCP and the OAuth server (part of #220, closes #177): `POST /mcp`, `/oauth/*`,
+  `/.well-known/*`, the `CRM_MCP_API_KEY` setting, and `docs/MCP.md`. Use the
+  REST API or the `crm` CLI. Migration 18 drops the `mcp_oauth_clients` and
+  `mcp_oauth_used_codes` tables. Reverse proxies no longer need to forward
+  those paths.
+- `CRM_API_KEY` and `CRM_STAGES_API_KEY` no longer authenticate. `/api/v1`,
+  including `POST /api/v1/leads` and the stages routes, accepts only scoped
+  per-user keys. **Before upgrading**, switch every caller (n8n, scripts,
+  `inject_leads.py --http`) to a key from Account Settings: `write` for
+  ingest, `admin` for stages. Callers still sending the old secret get 401.
+  `inject_leads.py` no longer falls back to `CRM_API_KEY`; use `CRM_KEY`.
+
 ### Added
 
 - `GET /api/v1/openapi.json`: the `/api/v1` schema behind a `read` key, because
@@ -30,7 +44,7 @@ as `vX.Y.Z` and `latest`, as documented in the README.
   create and update them (empty fields only, unless `fill_empty_only` is
   false), edit partner tags; list, read, create and update deals, set stage
   and owner, bulk update, mark lost, restore. Per-user keys only: `read` for
-  GET, `write` for changes; the deprecated env keys are not accepted. Shared
+  GET, `write` for changes; the env keys are not accepted. Shared
   helpers live in `app/routers/api_common.py`, and the conventions in
   `ARCHITECTURE.md` (part of #218). OpenAPI declares the `X-API-Key` scheme,
   response models and a shared error body for them.
@@ -88,9 +102,10 @@ as `vX.Y.Z` and `latest`, as documented in the README.
 
 ### Changed
 
-- `scripts/inject_leads.py --http` reads its key from `CRM_KEY`; `CRM_API_KEY`
-  still works with a deprecation warning, and the unset-key error now says to
-  create a write-scope key (#226). It also refuses redirects and `http` URLs
+- `POST /api/v1/leads` now has a documented request and response model in
+  OpenAPI. Behaviour is unchanged (#236).
+- `scripts/inject_leads.py --http` reads its key from `CRM_KEY`, and the
+  unset-key error says to create a write-scope key (#226). It also refuses redirects and `http` URLs
   that are not local (#250).
 - Docs: agent guidance leads with the CLI and REST API; MCP is marked
   deprecated in the README and docs index (removal in #220).
@@ -100,21 +115,6 @@ as `vX.Y.Z` and `latest`, as documented in the README.
   `BASE_URL` is set to anything but localhost, 127.0.0.1 or ::1, unless
   `DISABLE_DOCS` says otherwise. Setting an API key env var no longer hides
   them on its own.
-
-### Deprecated
-
-- `CRM_API_KEY` and `CRM_STAGES_API_KEY`. Use a scoped key from Account
-  Settings instead. Both still work and log a warning; they are removed
-  together with MCP (#220). New instances from `scripts/new-instance.sh` no
-  longer get them.
-
-### Removed
-
-- MCP and the OAuth server (part of #220, closes #177): `POST /mcp`, `/oauth/*`,
-  `/.well-known/*`, the `CRM_MCP_API_KEY` setting, and `docs/MCP.md`. Use the
-  REST API or the `crm` CLI. Migration 18 drops the `mcp_oauth_clients` and
-  `mcp_oauth_used_codes` tables. Reverse proxies no longer need to forward
-  those paths.
 
 ### Fixed
 

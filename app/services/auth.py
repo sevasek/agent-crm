@@ -413,33 +413,8 @@ def get_rate_limit_key(ip: str, email: str = "") -> str:
     return f"{ip}:{email}" if email else ip
 
 
-def env_key_rate_limit_identity(env_var: str) -> str:
-    """Stable bucket id for a shared env API key (does not include the secret)."""
-    return f"env:{env_var}"
-
-
 def user_key_rate_limit_identity(key_id: int) -> str:
     return f"userkey:{key_id}"
-
-
-def _digest_api_key(value: str) -> bytes:
-    return hashlib.sha256((value or "").encode("utf-8")).digest()
-
-
-def check_env_api_key(provided: str, env_var: str) -> bool:
-    """Constant-time compare of a presented secret against an env var.
-
-    Fails closed if the env var is unset/empty. Hash both sides so
-    compare_digest always sees equal-length 32-byte digests (wrong-length
-    or non-ASCII headers must be 401, not 500).
-    """
-    expected = os.getenv(env_var, "")
-    if not expected:
-        return False
-    return secrets_module.compare_digest(
-        _digest_api_key(provided),
-        _digest_api_key(expected),
-    )
 
 
 # ==================== Validation / sanitization ====================

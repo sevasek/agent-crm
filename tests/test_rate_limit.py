@@ -1,12 +1,13 @@
+from tests.conftest import seed_key
 import time
 from collections import deque
 
+from app.services.api_keys import find_api_key
 from app.services.auth import (
     RATE_LIMIT_MAX_AUTH_BY_ACTION,
     RATE_LIMIT_MAX_BY_ACTION,
     check_rate_limit,
     clear_rate_limits,
-    env_key_rate_limit_identity,
     user_key_rate_limit_identity,
 )
 
@@ -102,8 +103,8 @@ def test_idle_rate_limit_buckets_are_dropped(client):
 
 
 def test_leads_api_429_includes_retry_after(client, monkeypatch):
-    monkeypatch.setenv("CRM_API_KEY", "test-crm-api-key")
-    identity = env_key_rate_limit_identity("CRM_API_KEY")
+    seed_key("test-crm-api-key", "write")
+    identity = user_key_rate_limit_identity(find_api_key("test-crm-api-key")["id"])
     auth_cap = RATE_LIMIT_MAX_AUTH_BY_ACTION["leads_api"]
     for _ in range(auth_cap):
         assert check_rate_limit(identity, action="leads_api", authenticated=True) is True
@@ -157,7 +158,7 @@ def test_unknown_action_uses_default_cap(client):
 
 
 def test_failed_leads_auth_does_not_lock_out_valid_key(client, monkeypatch):
-    monkeypatch.setenv("CRM_API_KEY", "real-leads-key")
+    seed_key("real-leads-key", "write")
     from app.services.catalog import create_service
 
     create_service("Consulting", "consulting")

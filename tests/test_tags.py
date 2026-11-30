@@ -1,6 +1,7 @@
 """Tag definitions (`tags`): auto-create on every write path, the
 Definitions -> Tags page (rename, merge, delete), the form datalist, and
 the API."""
+from tests.conftest import seed_key
 import re
 
 from app.database import get_db
@@ -66,7 +67,7 @@ def test_lead_ingest_defines_tags(client, db, monkeypatch):
     create_service("Consulting", "consulting")
     ingest_lead({"type": "opportunity", "name": "Jane", "email": "jane@acme.example",
                  "service_slug": "consulting", "tags": ["from-ingest"]})
-    monkeypatch.setenv("CRM_API_KEY", "test-crm-api-key")
+    seed_key("test-crm-api-key", "write")
     resp = client.post("/api/v1/leads", json={"leads": [{
         "type": "opportunity", "name": "Bob", "email": "bob@acme.example",
         "service_slug": "consulting", "tags": ["from-api"],

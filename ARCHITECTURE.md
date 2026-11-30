@@ -83,8 +83,8 @@ the model to copy.
   before the body is read: GET needs `read`; POST/PUT/PATCH/DELETE need `write`
   on records (partners, deals, leads, activities, campaigns, tasks) or `admin`
   on configuration (services, offers, lost reasons, ICP criteria, stage
-  automations, tag definitions, stages). The deprecated env keys are not
-  accepted on new routes. An unknown key is `401
+  automations, tag definitions, stages). The old `CRM_API_KEY` and
+  `CRM_STAGES_API_KEY` env keys are gone. An unknown key is `401
   invalid_api_key`; a valid key with too low a scope is `403
   insufficient_scope`.
 - **Rate limit, body cap (1 MiB) and JSON content-type check** are in
@@ -136,7 +136,7 @@ the model to copy.
   when a table gets large.
 
 - **Leads** are deal rows with `type = 'lead'`. Create is the legacy
-  `POST /api/v1/leads` ingest (`app/routers/api.py`, env key, unchanged); the
+  `POST /api/v1/leads` ingest (`app/routers/api.py`, scoped `write` key, with request and response models in OpenAPI); the
   routes in `api_leads.py` are `GET /leads`, `GET /leads/duplicates`,
   `GET|PATCH /leads/{id}`, `POST /leads/{id}/convert` and `POST /leads/{id}/merge`
   (a lead's lost / restore are `POST /deals/{id}/lost` and `/restore`). A

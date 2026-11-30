@@ -77,3 +77,19 @@ def logged_in_client(client):
     token = cookie_signer.dumps({"user_id": user_id, "sv": 0})
     client.cookies.set("session", token)
     return client
+
+
+def seed_key(plaintext: str, scope: str = "write"):
+    """Insert a per-user API key with a known plaintext, so tests can send a fixed header."""
+    from app.database import get_db
+    from app.services import api_keys, auth
+    with get_db() as conn:
+        row = conn.execute("SELECT id FROM users ORDER BY id LIMIT 1").fetchone()
+    user_id = row["id"] if row else auth.create_user("seed@example.com", "Seed", "password123")
+    key, _ = api_keys.create_api_key(user_id, "seed", scope)
+    with get_db() as conn:
+        conn.execute(
+            "UPDATE api_keys SET key_hash = ? WHERE id = ?",
+            (api_keys._hash_key(plaintext), key["id"]),
+        )
+        conn.commit()

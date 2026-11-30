@@ -1,3 +1,4 @@
+from tests.conftest import seed_key
 import errno
 import socket
 import threading
@@ -16,7 +17,7 @@ def _headers(key="test-crm-api-key"):
 
 
 def test_wrong_length_api_key_is_401_not_500(client, monkeypatch):
-    monkeypatch.setenv("CRM_API_KEY", "test-crm-api-key")
+    seed_key("test-crm-api-key", "write")
     payload = {"leads": [{"name": "X", "service_slug": "consulting"}]}
 
     short = client.post("/api/v1/leads", json=payload, headers=_headers("x"))
@@ -33,7 +34,7 @@ def test_wrong_length_api_key_is_401_not_500(client, monkeypatch):
 
 
 def test_missing_api_key_header_rejected(client, monkeypatch):
-    monkeypatch.setenv("CRM_API_KEY", "test-crm-api-key")
+    seed_key("test-crm-api-key", "write")
     resp = client.post(
         "/api/v1/leads",
         json={"leads": [{"name": "X", "service_slug": "consulting"}]},
@@ -54,7 +55,7 @@ def test_missing_api_key_env_fails_closed(client, monkeypatch):
 
 
 def test_query_string_api_key_does_not_authenticate(client, monkeypatch):
-    monkeypatch.setenv("CRM_API_KEY", "test-crm-api-key")
+    seed_key("test-crm-api-key", "write")
     payload = {"leads": [{"name": "X", "service_slug": "consulting"}]}
 
     for params in (
@@ -69,7 +70,7 @@ def test_query_string_api_key_does_not_authenticate(client, monkeypatch):
 
 
 def test_query_string_api_key_ignored_when_header_present(client, monkeypatch):
-    monkeypatch.setenv("CRM_API_KEY", "test-crm-api-key")
+    seed_key("test-crm-api-key", "write")
     resp = client.post(
         "/api/v1/leads",
         json={"leads": [{"name": "X", "service_slug": "consulting"}]},
@@ -81,7 +82,7 @@ def test_query_string_api_key_ignored_when_header_present(client, monkeypatch):
 
 
 def test_invalid_json_is_422(client, monkeypatch):
-    monkeypatch.setenv("CRM_API_KEY", "test-crm-api-key")
+    seed_key("test-crm-api-key", "write")
     resp = client.post(
         "/api/v1/leads",
         content=b"{not json",
@@ -92,7 +93,7 @@ def test_invalid_json_is_422(client, monkeypatch):
 
 
 def test_non_json_content_type_rejected(client, monkeypatch):
-    monkeypatch.setenv("CRM_API_KEY", "test-crm-api-key")
+    seed_key("test-crm-api-key", "write")
     resp = client.post(
         "/api/v1/leads",
         content=b'{"leads":[{"name":"X","service_slug":"consulting"}]}',
@@ -102,7 +103,7 @@ def test_non_json_content_type_rejected(client, monkeypatch):
 
 
 def test_too_many_leads_rejected_before_ingest(client, monkeypatch):
-    monkeypatch.setenv("CRM_API_KEY", "test-crm-api-key")
+    seed_key("test-crm-api-key", "write")
     leads = [
         {"name": f"Lead {i}", "email": f"lead{i}@example.com", "service_slug": "consulting"}
         for i in range(MAX_LEADS + 1)
@@ -114,7 +115,7 @@ def test_too_many_leads_rejected_before_ingest(client, monkeypatch):
 
 
 def test_max_batch_size_allowed(client, monkeypatch):
-    monkeypatch.setenv("CRM_API_KEY", "test-crm-api-key")
+    seed_key("test-crm-api-key", "write")
     leads = [{"name": "X", "service_slug": "does-not-exist"}] * MAX_LEADS
     resp = client.post("/api/v1/leads", json={"leads": leads}, headers=_headers())
     assert resp.status_code == 200
@@ -122,14 +123,14 @@ def test_max_batch_size_allowed(client, monkeypatch):
 
 
 def test_empty_leads_list_still_rejected(client, monkeypatch):
-    monkeypatch.setenv("CRM_API_KEY", "test-crm-api-key")
+    seed_key("test-crm-api-key", "write")
     resp = client.post("/api/v1/leads", json={"leads": []}, headers=_headers())
     assert resp.status_code == 422
     assert resp.json() == {"error": "empty_leads_list"}
 
 
 def test_oversized_body_is_413(client, monkeypatch):
-    monkeypatch.setenv("CRM_API_KEY", "test-crm-api-key")
+    seed_key("test-crm-api-key", "write")
     resp = client.post(
         "/api/v1/leads",
         content=b"x" * (MAX_BODY_BYTES + 1),
@@ -140,14 +141,14 @@ def test_oversized_body_is_413(client, monkeypatch):
 
 
 def test_non_ascii_api_key_compare_does_not_raise(db, monkeypatch):
-    monkeypatch.setenv("CRM_API_KEY", "test-crm-api-key")
+    seed_key("test-crm-api-key", "write")
     from app.routers.api import _check_api_key
 
     assert _check_api_key("café") is False
 
 
 def test_non_dict_lead_item_is_invalid_not_500(client, monkeypatch):
-    monkeypatch.setenv("CRM_API_KEY", "test-crm-api-key")
+    seed_key("test-crm-api-key", "write")
     create_service("Consulting", "consulting")
     resp = client.post(
         "/api/v1/leads",
@@ -178,7 +179,7 @@ def test_non_dict_lead_item_is_invalid_not_500(client, monkeypatch):
 
 
 def test_non_dict_json_body_is_invalid_body_shape(client, monkeypatch):
-    monkeypatch.setenv("CRM_API_KEY", "test-crm-api-key")
+    seed_key("test-crm-api-key", "write")
     headers = {**_headers(), "Content-Type": "application/json"}
     for content in (b"[1,2,3]", b'"a string"', b"42", b"null", b"true"):
         resp = client.post("/api/v1/leads", content=content, headers=headers)
@@ -267,7 +268,7 @@ def _assert_reuse_does_not_hang(sock):
 
 @pytest.fixture
 def live_leads_port(db, monkeypatch):
-    monkeypatch.setenv("CRM_API_KEY", "test-crm-api-key")
+    seed_key("test-crm-api-key", "write")
     from app.services import auth as auth_service
     auth_service.clear_rate_limits()
     from app.main import app

@@ -13,13 +13,11 @@ from app.routers.api_common import (
     is_json_content_type,
     json_error,
     read_body_capped,
+    scoped_identity,
+    ERROR_RESPONSES,
+    Out,
 )
-from app.services.api_keys import find_api_key, mark_api_key_used, scope_allows
-from app.services.auth import (
-    check_env_api_key,
-    env_key_rate_limit_identity,
-    user_key_rate_limit_identity,
-)
+from pydantic import BaseModel, Field
 from app.services.client_ip import get_client_ip, ip_allowlist_permits
 from app.services.leads import DEPRECATION_TYPE_OMITTED, ingest_lead
 from app.services import pipeline_stages
@@ -31,47 +29,10 @@ router = APIRouter(prefix="/api/v1", tags=["api"])
 MAX_LEADS = 100
 
 
-def _key_identity(required_scope: str, legacy_env: str):
-    """Return identity_fn(x_api_key) -> (rate-limit identity, scope_ok).
-
-    A per-user key from Account Settings must carry `required_scope` (or a
-    higher one). A known key with too low a scope is (its identity, False):
-    the caller answers 403 and never falls through to the env secret.
-    `last_used_at` is only touched when the key is accepted. `legacy_env` is
-    the shared env secret this route accepted before scoped keys; it still
-    works but is deprecated (#217) and is removed with MCP (#220).
-    """
-    def identity(x_api_key: str):
-        row = find_api_key(x_api_key)
-        if row:
-            ident = user_key_rate_limit_identity(row["id"])
-            if not scope_allows(row.get("scope") or "", required_scope):
-                return ident, False
-            mark_api_key_used(row["id"])
-            return ident, True
-        if check_env_api_key(x_api_key, legacy_env):
-            _warn_legacy_key(legacy_env)
-            return env_key_rate_limit_identity(legacy_env), True
-        return None, False
-    return identity
-
-
-_warned_legacy_keys: set[str] = set()
-
-
-def _warn_legacy_key(env_name: str) -> None:
-    # Once per process, so a busy bot does not flood the log.
-    if env_name not in _warned_legacy_keys:
-        _warned_legacy_keys.add(env_name)
-        logger.warning(
-            "%s is deprecated: create a scoped key in Account Settings instead", env_name,
-        )
-
-
-_leads_api_identity = _key_identity("write", "CRM_API_KEY")
-_stages_api_identity = _key_identity("admin", "CRM_STAGES_API_KEY")
+_leads_api_identity = scoped_identity("write")
+_stages_api_identity = scoped_identity("admin")
 # The stage GETs only look things up, so a `read` key is enough.
-_stages_read_identity = _key_identity("read", "CRM_STAGES_API_KEY")
+_stages_read_identity = scoped_identity("read")
 
 
 def _check_api_key(x_api_key: str) -> bool:
@@ -91,7 +52,33 @@ def _allowlist_blocked(request: Request, env_name: str):
     return json_error("ip_not_allowlisted", 403, close=True)
 
 
-@router.post("/leads")
+class LeadsIn(BaseModel):
+    """Request body: 1 to 100 lead objects. Each item is checked by `ingest_lead`; a bad item gets
+    `status: invalid` in `results` instead of failing the batch. Fields: `email`, `company`,
+    `contact_name`, `phone`, `website`, `linkedin`, `type` (`lead` default, or `opportunity`),
+    `service_slug`, `tags`, plus any other lead field in docs/DATA_MODEL.md."""
+    leads: list[dict] = Field(min_length=1, max_length=MAX_LEADS)
+
+
+class LeadResult(Out):
+    email: str
+    status: str = Field(description="created, existing_partner_new_deal, duplicate_open_deal, duplicate_open_lead, duplicate_open_opportunity, invalid or invalid_service")
+    type_defaulted: bool | None = Field(None, description="Present when `type` was omitted")
+
+
+class LeadsOut(BaseModel):
+    results: list[LeadResult]
+
+
+@router.post(
+    "/leads",
+    response_model=LeadsOut,
+    responses={403: ERROR_RESPONSES[403], 401: ERROR_RESPONSES[401], 413: ERROR_RESPONSES[413],
+               415: ERROR_RESPONSES[415], 422: ERROR_RESPONSES[422], 429: ERROR_RESPONSES[429]},
+    # The handler parses the body itself (its own error codes), so declare the schema here.
+    openapi_extra={"requestBody": {"required": True, "content": {"application/json": {
+        "schema": LeadsIn.model_json_schema()}}}},
+)
 async def create_leads(request: Request, x_api_key: str = Header(default="")):
     blocked = _allowlist_blocked(request, LEADS_IP_ALLOWLIST_ENV)
     if blocked:
@@ -151,8 +138,7 @@ async def create_leads(request: Request, x_api_key: str = Header(default="")):
 # The deal pipeline (new -> contacted -> qualified -> ... -> won/lost) is
 # configurable, not hardcoded — see app.services.pipeline_stages. These
 # endpoints let a script or agent read/reshape the workflow as the business
-# learns what it takes to close and upsell. Gated by an `admin`-scope key
-# (or the deprecated CRM_STAGES_API_KEY): pipeline config (roles, reorder,
+# learns what it takes to close and upsell. Gated by an `admin`-scope key: pipeline config (roles, reorder,
 # delete) is a much bigger blast radius than "post a lead", so a `write`
 # key that can ingest leads cannot reshape the pipeline.
 

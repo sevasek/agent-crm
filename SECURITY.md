@@ -32,7 +32,7 @@ to the database, a leaked API key, a compromised account):
 
 1. **Contain it first.** Revoke a leaked per-user API key in Account
    Settings, or rotate the affected secret (`SECRET_KEY`,
-   `CRM_API_KEY`, `CRM_STAGES_API_KEY`, or `CRM_MCP_API_KEY` — see
+   or `CRM_MCP_API_KEY` — see
    [`docs/DEPLOY.md`](docs/DEPLOY.md) for how to rotate and redeploy) and
    change any affected account passwords.
 2. **Work out what was exposed.** Which tables/records, how many people, what

@@ -181,20 +181,25 @@ def test_unknown_scope_on_settings_form_shows_error(logged_in_client):
     assert api_keys.list_api_keys(1) == []
 
 
-def test_deprecated_env_keys_still_work_on_their_own_route_only(client, db, monkeypatch, caplog):
+def test_removed_env_keys_do_not_authenticate(client, db, monkeypatch):
     monkeypatch.setenv("CRM_API_KEY", "legacy-leads")
     monkeypatch.setenv("CRM_STAGES_API_KEY", "legacy-stages")
-    monkeypatch.setattr("app.routers.api._warned_legacy_keys", set())
-    create_service("Consulting", "consulting")
-    leads = {"X-API-Key": "legacy-leads"}
-    stages = {"X-API-Key": "legacy-stages"}
-    with caplog.at_level("WARNING", logger="app.routers.api"):
-        assert client.post("/api/v1/leads", json=LEAD, headers=leads).status_code == 200
-        assert client.get("/api/v1/stages", headers=stages).status_code == 200
-    assert "CRM_API_KEY is deprecated" in caplog.text
-    assert "CRM_STAGES_API_KEY is deprecated" in caplog.text
-    assert client.get("/api/v1/stages", headers=leads).status_code == 401
-    assert client.post("/api/v1/leads", json=LEAD, headers=stages).status_code == 401
+    for value in ("legacy-leads", "legacy-stages"):
+        headers = {"X-API-Key": value}
+        assert client.post("/api/v1/leads", json=LEAD, headers=headers).status_code == 401
+        assert client.get("/api/v1/stages", headers=headers).status_code == 401
+
+
+def test_lead_ingest_has_request_and_response_models_in_openapi(client):
+    spec = client.get("/openapi.json").json()
+    op = spec["paths"]["/api/v1/leads"]["post"]
+    body = op["requestBody"]["content"]["application/json"]["schema"]
+    assert body["properties"]["leads"]["maxItems"] == 100
+    assert body["properties"]["leads"]["minItems"] == 1
+    assert op["responses"]["200"]["content"]["application/json"]["schema"] == {
+        "$ref": "#/components/schemas/LeadsOut"
+    }
+    assert "LeadResult" in spec["components"]["schemas"]
 
 
 def test_settings_page_creates_key_with_chosen_scope(logged_in_client):

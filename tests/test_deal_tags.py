@@ -1,5 +1,6 @@
 """Deal tags: set, replace, merge, bulk, filter, list_tags, ingest, backfill."""
 
+from tests.conftest import seed_key
 from app.database import SCHEMA_VERSION, get_db, get_user_version, init_db
 from app.services.auth import generate_csrf_token
 from app.services.catalog import create_service, get_or_create_service
@@ -203,7 +204,7 @@ def test_ingest_merges_tags_and_omit_leaves_them(db):
 
 
 def test_ingest_api_accepts_tags(client, db, monkeypatch):
-    monkeypatch.setenv("CRM_API_KEY", "test-crm-api-key")
+    seed_key("test-crm-api-key", "write")
     create_service("Consulting", "consulting")
     resp = client.post("/api/v1/leads", json={"leads": [{
         "type": "opportunity",

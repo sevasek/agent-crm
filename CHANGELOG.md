@@ -11,6 +11,20 @@ as `vX.Y.Z` and `latest`, as documented in the README.
 
 ## [Unreleased]
 
+### Removed
+
+- `CRM_API_KEY` and `CRM_STAGES_API_KEY` no longer authenticate. `/api/v1`,
+  including `POST /api/v1/leads` and the stages routes, accepts only scoped
+  per-user keys. **Before upgrading**, switch every caller (n8n, scripts,
+  `inject_leads.py --http`) to a key from Account Settings: `write` for
+  ingest, `admin` for stages. Callers still sending the old secret get 401.
+  `inject_leads.py` no longer falls back to `CRM_API_KEY`; use `CRM_KEY`.
+
+### Changed
+
+- `POST /api/v1/leads` now has a documented request and response model in
+  OpenAPI. Behaviour is unchanged (#236).
+
 ### Added
 
 - `GET /api/v1/openapi.json`: the `/api/v1` schema behind a `read` key, because

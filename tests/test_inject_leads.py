@@ -245,7 +245,7 @@ def test_invalid_json_exits_one(tmp_path, capsys):
 
 
 def test_http_401_exits_one(monkeypatch, capsys):
-    monkeypatch.setenv("CRM_API_KEY", "wrong-key")
+    monkeypatch.setenv("CRM_KEY", "wrong-key")
 
     def fake_urlopen(request, timeout=60):
         raise HTTPError(request.full_url, 401, "Unauthorized", hdrs=None, fp=io.BytesIO(b'{"error":"invalid_api_key"}'))
@@ -258,7 +258,6 @@ def test_http_401_exits_one(monkeypatch, capsys):
 
 
 def test_http_unset_api_key_exits_one(monkeypatch, capsys):
-    monkeypatch.delenv("CRM_API_KEY", raising=False)
     monkeypatch.delenv("CRM_KEY", raising=False)
     code = CLI.run(["--http", "http://127.0.0.1:8000", str(FIXTURE)])
     captured = capsys.readouterr()
@@ -267,7 +266,7 @@ def test_http_unset_api_key_exits_one(monkeypatch, capsys):
 
 
 def test_http_200_created_exits_zero(monkeypatch, capsys):
-    monkeypatch.setenv("CRM_API_KEY", "test-crm-api-key")
+    monkeypatch.setenv("CRM_KEY", "test-crm-api-key")
 
     class FakeResponse:
         status = 200
@@ -303,7 +302,7 @@ def test_http_200_created_exits_zero(monkeypatch, capsys):
 
 
 def test_http_all_invalid_exits_one(monkeypatch, capsys):
-    monkeypatch.setenv("CRM_API_KEY", "test-crm-api-key")
+    monkeypatch.setenv("CRM_KEY", "test-crm-api-key")
 
     class FakeResponse:
         status = 200
@@ -324,7 +323,7 @@ def test_http_all_invalid_exits_one(monkeypatch, capsys):
 
 
 def test_http_network_error_exits_one(monkeypatch, capsys):
-    monkeypatch.setenv("CRM_API_KEY", "test-crm-api-key")
+    monkeypatch.setenv("CRM_KEY", "test-crm-api-key")
     monkeypatch.setattr(
         CLI, "_urlopen",
         lambda request, timeout=60: (_ for _ in ()).throw(URLError("connection refused")),
@@ -336,7 +335,7 @@ def test_http_network_error_exits_one(monkeypatch, capsys):
 
 def test_dry_run_skips_http(monkeypatch, capsys):
     called = []
-    monkeypatch.setenv("CRM_API_KEY", "test-crm-api-key")
+    monkeypatch.setenv("CRM_KEY", "test-crm-api-key")
     monkeypatch.setattr(
         CLI, "_urlopen",
         lambda request, timeout=60: called.append(1),

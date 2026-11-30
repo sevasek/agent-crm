@@ -1,3 +1,5 @@
+from tests.conftest import seed_key
+
 DEFAULT_PIPELINE_KEYS = ["new", "contacted", "qualified", "nurture", "proposal", "won", "lost"]
 
 
@@ -6,7 +8,7 @@ def _headers(key="test-crm-stages-api-key"):
 
 
 def _set_key(monkeypatch, key="test-crm-stages-api-key"):
-    monkeypatch.setenv("CRM_STAGES_API_KEY", key)
+    seed_key(key, "admin")
 
 
 def test_list_stages_requires_api_key(client, db):
@@ -15,11 +17,10 @@ def test_list_stages_requires_api_key(client, db):
 
 
 def test_leads_api_key_alone_does_not_authorize_stages(client, db, monkeypatch):
-    # CRM_API_KEY is the ingest-only secret — stages is a separate,
-    # deliberately not-inherited key.
-    monkeypatch.setenv("CRM_API_KEY", "test-leads-key")
+    # A write key can read stages (read scope) but not change them.
+    seed_key("test-leads-key", "write")
     resp = client.get("/api/v1/stages", headers=_headers("test-leads-key"))
-    assert resp.status_code == 401
+    assert resp.status_code == 200
 
 
 def test_list_stages_returns_default_pipeline(client, db, monkeypatch):
@@ -244,14 +245,14 @@ def test_query_string_stages_key_does_not_authenticate(client, db, monkeypatch):
 
 
 def test_leads_key_does_not_authenticate_stages_post(client, db, monkeypatch):
-    monkeypatch.setenv("CRM_API_KEY", "test-leads-key")
-    monkeypatch.setenv("CRM_STAGES_API_KEY", "test-stages-key")
+    seed_key("test-leads-key", "write")
+    seed_key("test-stages-key", "admin")
     resp = client.post(
         "/api/v1/stages",
         json={"key": "demo", "label": "Demo"},
         headers=_headers("test-leads-key"),
     )
-    assert resp.status_code == 401
+    assert resp.status_code == 403
 
 
 def test_unset_stages_key_fails_closed(client, db, monkeypatch):

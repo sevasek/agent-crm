@@ -1,3 +1,4 @@
+from tests.conftest import seed_key
 from app.services.catalog import create_service
 from app.services.partners import get_partner_by_email
 from app.services.deals import list_deals
@@ -12,7 +13,7 @@ def _opp(lead):
 
 
 def test_new_lead_creates_partner_and_deal(client, monkeypatch):
-    monkeypatch.setenv("CRM_API_KEY", "test-crm-api-key")
+    seed_key("test-crm-api-key", "write")
     create_service("Consulting", "consulting")
 
     resp = client.post("/api/v1/leads", json={
@@ -33,7 +34,7 @@ def test_new_lead_creates_partner_and_deal(client, monkeypatch):
 
 
 def test_company_name_creates_parent_company(client, monkeypatch):
-    monkeypatch.setenv("CRM_API_KEY", "test-crm-api-key")
+    seed_key("test-crm-api-key", "write")
     create_service("Consulting", "consulting")
 
     client.post("/api/v1/leads", json={
@@ -48,7 +49,7 @@ def test_company_name_creates_parent_company(client, monkeypatch):
 
 
 def test_resubmitting_same_lead_is_skipped_as_duplicate(client, monkeypatch):
-    monkeypatch.setenv("CRM_API_KEY", "test-crm-api-key")
+    seed_key("test-crm-api-key", "write")
     create_service("Consulting", "consulting")
     lead = _opp({"name": "Jane Doe", "email": "jane@acme.example", "service_slug": "consulting"})
 
@@ -63,7 +64,7 @@ def test_resubmitting_same_lead_is_skipped_as_duplicate(client, monkeypatch):
 
 
 def test_same_email_different_service_creates_second_deal(client, monkeypatch):
-    monkeypatch.setenv("CRM_API_KEY", "test-crm-api-key")
+    seed_key("test-crm-api-key", "write")
     create_service("Consulting", "consulting")
     create_service("Website Rebuild", "website-rebuild")
 
@@ -80,7 +81,7 @@ def test_same_email_different_service_creates_second_deal(client, monkeypatch):
 
 
 def test_missing_name_is_invalid(client, monkeypatch):
-    monkeypatch.setenv("CRM_API_KEY", "test-crm-api-key")
+    seed_key("test-crm-api-key", "write")
     create_service("Consulting", "consulting")
 
     resp = client.post("/api/v1/leads", json={
@@ -91,7 +92,7 @@ def test_missing_name_is_invalid(client, monkeypatch):
 
 
 def test_unknown_service_slug_is_invalid_service(client, monkeypatch):
-    monkeypatch.setenv("CRM_API_KEY", "test-crm-api-key")
+    seed_key("test-crm-api-key", "write")
 
     resp = client.post("/api/v1/leads", json={
         "leads": [_opp({"name": "Jane Doe", "service_slug": "does-not-exist"})]
@@ -101,7 +102,7 @@ def test_unknown_service_slug_is_invalid_service(client, monkeypatch):
 
 
 def test_wrong_api_key_rejected(client, monkeypatch):
-    monkeypatch.setenv("CRM_API_KEY", "test-crm-api-key")
+    seed_key("test-crm-api-key", "write")
     resp = client.post("/api/v1/leads", json={"leads": [{"name": "X", "service_slug": "consulting"}]},
                         headers=_headers("wrong-key"))
     assert resp.status_code == 401
@@ -115,6 +116,6 @@ def test_missing_api_key_env_fails_closed(client, monkeypatch):
 
 
 def test_empty_leads_list_rejected(client, monkeypatch):
-    monkeypatch.setenv("CRM_API_KEY", "test-crm-api-key")
+    seed_key("test-crm-api-key", "write")
     resp = client.post("/api/v1/leads", json={"leads": []}, headers=_headers())
     assert resp.status_code == 422

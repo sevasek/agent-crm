@@ -80,6 +80,11 @@ as `vX.Y.Z` and `latest`, as documented in the README.
 - Each deal tag pill (pipeline cards, deals list, partner page, leads list,
   call view) has an × button that removes that tag from the deal in place,
   without reloading the page (`POST /crm/deals/{id}/tags/remove`).
+- The new `/api/v1` resource routes (not the legacy `/api/v1/leads` and
+  `/api/v1/stages`) validate request bodies strictly: `5.0` or `"5"` in an
+  integer field, `1` in a boolean field and `true` in an integer field are
+  422. Integers beyond SQLite's 64-bit range are a 422, not a 500, and an
+  empty `?status=` or `?period=` filter means no filter (part of #218).
 
 ### Changed
 
@@ -98,6 +103,14 @@ as `vX.Y.Z` and `latest`, as documented in the README.
   Settings instead. Both still work and log a warning; they are removed
   together with MCP (#220). New instances from `scripts/new-instance.sh` no
   longer get them.
+
+### Fixed
+
+- Tag descriptions are cleaned and capped at 300 characters in the UI, MCP and
+  REST. Descriptions already stored over 300 characters are not shortened.
+- Long names cut at a length limit no longer keep a trailing space, so a
+  repeated long offer name dedups. Offers, lost reasons and stage automations
+  already stored with a trailing space still match their name.
 
 ## [1.1.0] - 2026-11-23
 

@@ -12,7 +12,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BeforeValidator
 
 from app.routers.api_common import (
-    ApiModel, DEFAULT_LIMIT, LimitQ, OffsetQ, Out, api_router, json_error, slice_page,
+    ApiModel, DbInt, DEFAULT_LIMIT, LimitQ, OffsetQ, Out, api_router, json_error, slice_page,
 )
 from app.serialize import deal_brief, delegated_task_brief, partner_brief
 from app.services.deals import get_deal
@@ -26,7 +26,8 @@ router = api_router(tags=["delegated-tasks"])
 
 
 def _lower(value):
-    return value.strip().lower() if isinstance(value, str) else value
+    """Empty means no filter."""
+    return (value.strip().lower() or None) if isinstance(value, str) else value
 
 StatusQ = Annotated[
     Literal["proposed", "delegated", "done", "cancelled"] | None, BeforeValidator(_lower),
@@ -74,7 +75,7 @@ class TaskDone(Out):
 
 
 class TaskCreate(ApiModel):
-    deal_id: int
+    deal_id: DbInt
     title: str
     brief: str | None = None
     owner: str | None = None
@@ -110,7 +111,7 @@ def _bad_date(value):
 def list_delegated_tasks(
     owner: str | None = None,
     status: StatusQ = None,
-    deal_id: int | None = None,
+    deal_id: DbInt | None = None,
     due_only: bool = False,
     limit: LimitQ = DEFAULT_LIMIT,
     offset: OffsetQ = 0,
@@ -124,7 +125,7 @@ def list_delegated_tasks(
 
 
 @router.get("/delegated-tasks/{task_id}", response_model=TaskDetail)
-def read_delegated_task(task_id: int):
+def read_delegated_task(task_id: DbInt):
     """One task with its webhook delivery log (`notified`, `notified_at`, `last_attempt_at`, `last_error`), its partner and its deal."""
     task = get_task(task_id)
     if not task:
@@ -170,7 +171,7 @@ def create_delegated_task(body: TaskCreate):
 
 
 @router.patch("/delegated-tasks/{task_id}", response_model=TaskOne)
-def update_delegated_task(task_id: int, body: TaskUpdate):
+def update_delegated_task(task_id: DbInt, body: TaskUpdate):
     """Update a task. Moving `status` to `delegated` with the default owner fires the task webhook once; see `webhook`."""
     if not get_task(task_id):
         return json_error("not_found", 404)
@@ -187,7 +188,7 @@ def update_delegated_task(task_id: int, body: TaskUpdate):
 
 
 @router.post("/delegated-tasks/{task_id}/complete", response_model=TaskDone)
-def complete_delegated_task(task_id: int, body: TaskComplete | None = None):
+def complete_delegated_task(task_id: DbInt, body: TaskComplete | None = None):
     """Mark a task done, store `result_notes` and log a note on the deal's timeline. Idempotent: completing a done task logs nothing more."""
     if not get_task(task_id):
         return json_error("not_found", 404)

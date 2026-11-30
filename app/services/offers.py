@@ -116,13 +116,13 @@ def find_offer(name: str, service_id=None):
         if service_id:
             row = db.execute(
                 """SELECT * FROM offers
-                   WHERE lower(name) = lower(?) AND service_id = ?
+                   WHERE lower(rtrim(name)) = lower(?) AND service_id = ?
                    LIMIT 1""",
                 (name, service_id),
             ).fetchone()
         else:
             row = db.execute(
-                "SELECT * FROM offers WHERE lower(name) = lower(?) LIMIT 1",
+                "SELECT * FROM offers WHERE lower(rtrim(name)) = lower(?) LIMIT 1",
                 (name,),
             ).fetchone()
         return row_to_dict(row)

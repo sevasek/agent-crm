@@ -6,7 +6,7 @@ from fastapi import Query
 from fastapi.responses import JSONResponse
 
 from app.routers.api_common import (
-    ApiModel, DEFAULT_LIMIT, DeleteOut, LimitQ, OffsetQ, Out, api_router, delete_response,
+    ApiModel, DbInt, DEFAULT_LIMIT, DeleteOut, LimitQ, OffsetQ, Out, api_router, delete_response,
     json_error, slice_page,
 )
 from app.serialize import activity_brief, deal_brief, partner_brief
@@ -52,7 +52,7 @@ class TagsOut(Out):
 class PartnerCreate(ApiModel):
     name: str
     is_company: bool = False
-    parent_id: int | None = None
+    parent_id: DbInt | None = None
     email: str | None = None
     phone: str | None = None
     website: str | None = None
@@ -60,7 +60,7 @@ class PartnerCreate(ApiModel):
     address: str | None = None
     preferred_channel: str | None = None
     industry: str | None = None
-    team_size: int | None = None
+    team_size: DbInt | None = None
     social_url: str | None = None
     linkedin_url: str | None = None
     x_url: str | None = None
@@ -76,7 +76,7 @@ class PartnerUpdate(ApiModel):
     non-empty field, like any other value. `name`, `is_company` and `fill_empty_only` cannot be null."""
     name: str = None  # not nullable: an explicit null is a 422
     is_company: bool = None
-    parent_id: int | None = None
+    parent_id: DbInt | None = None
     email: str | None = None
     phone: str | None = None
     website: str | None = None
@@ -84,7 +84,7 @@ class PartnerUpdate(ApiModel):
     address: str | None = None
     preferred_channel: str | None = None
     industry: str | None = None
-    team_size: int | None = None
+    team_size: DbInt | None = None
     social_url: str | None = None
     linkedin_url: str | None = None
     x_url: str | None = None
@@ -153,7 +153,7 @@ def search_partners(
 
 
 @router.get("/partners/{partner_id}", response_model=PartnerOne)
-def read_partner(partner_id: int, activity_limit: Annotated[int, Query(ge=0, le=100)] = 10):
+def read_partner(partner_id: DbInt, activity_limit: Annotated[int, Query(ge=0, le=100)] = 10):
     """The partner with its company, people, deals, leads and recent activity."""
     partner = get_partner(partner_id)
     if not partner:
@@ -206,7 +206,7 @@ def create_partner_endpoint(body: PartnerCreate):
 
 
 @router.patch("/partners/{partner_id}", response_model=PartnerOne)
-def update_partner_endpoint(partner_id: int, body: PartnerUpdate):
+def update_partner_endpoint(partner_id: DbInt, body: PartnerUpdate):
     """Update a partner. With `fill_empty_only` (default) only empty fields change and `is_company` is left alone; an unchanged result is still 200 with the record."""
     partner = get_partner(partner_id)
     if not partner:
@@ -239,14 +239,14 @@ def update_partner_endpoint(partner_id: int, body: PartnerUpdate):
 
 
 @router.get("/partners/{partner_id}/tags", response_model=TagsOut)
-def read_partner_tags(partner_id: int):
+def read_partner_tags(partner_id: DbInt):
     if not get_partner(partner_id):
         return _not_found()
     return {"tags": tags_for_partner(partner_id)}
 
 
 @router.patch("/partners/{partner_id}/tags", response_model=TagsOut)
-def update_partner_tags(partner_id: int, body: PartnerTagsUpdate):
+def update_partner_tags(partner_id: DbInt, body: PartnerTagsUpdate):
     if not get_partner(partner_id):
         return _not_found()
     ops = {}
@@ -267,7 +267,7 @@ def update_partner_tags(partner_id: int, body: PartnerTagsUpdate):
 
 
 @router.delete("/partners/{partner_id}", response_model=DeleteOut)
-def delete_partner_endpoint(partner_id: int, cascade: bool = False):
+def delete_partner_endpoint(partner_id: DbInt, cascade: bool = False):
     """Permanently delete a partner. 409 if it still has people or linked records; `cascade=true` removes the partner's own records. Returns 200 with what was deleted and the ids of other records that had merge links (see docs/DATA_MODEL.md)."""
     result, error = delete_partner(partner_id, cascade=cascade)
     if error == "not_found":

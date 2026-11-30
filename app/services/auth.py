@@ -493,7 +493,7 @@ def sanitize_text(value: str, max_len: int = 2000, allow_newlines: bool = False)
     cleaned = "".join(ch for ch in value if ch >= " " or ch in "\n\t")
     if not allow_newlines:
         cleaned = cleaned.replace("\n", " ").replace("\r", " ")
-    return cleaned.strip()[:max_len]
+    return cleaned.strip()[:max_len].rstrip()
 
 
 def should_use_secure_cookies() -> bool:

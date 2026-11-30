@@ -7,7 +7,7 @@ from fastapi import Query
 from pydantic import Field
 
 from app.routers.api_common import (
-    ApiModel, DEFAULT_LIMIT, LimitQ, OffsetQ, Out, api_router, json_error, slice_page,
+    ApiModel, DB_MAX, DbInt, DEFAULT_LIMIT, LimitQ, OffsetQ, Out, api_router, json_error, slice_page,
 )
 from app.serialize import activity_brief, deal_brief
 from app.services import pipeline_stages
@@ -49,8 +49,8 @@ class ActivityCreate(ApiModel):
     """Pass deal_id, partner_id, or both (the deal must belong to the partner)."""
     body: str
     type: ActivityType = "note"
-    deal_id: int | None = Field(default=None, ge=1)
-    partner_id: int | None = Field(default=None, ge=1)
+    deal_id: int | None = Field(default=None, ge=1, le=DB_MAX)
+    partner_id: int | None = Field(default=None, ge=1, le=DB_MAX)
     source_url: str | None = None  # http(s), max 2000 characters; anything else is dropped
 
 
@@ -76,7 +76,7 @@ class FollowupsOut(Out):
 
 @router.get("/activities", response_model=ActivityList)
 def list_activities_endpoint(
-    deal_id: Annotated[int | None, Query(ge=1)] = None, partner_id: Annotated[int | None, Query(ge=1)] = None,
+    deal_id: Annotated[int | None, Query(ge=1, le=DB_MAX)] = None, partner_id: Annotated[int | None, Query(ge=1, le=DB_MAX)] = None,
     limit: LimitQ = DEFAULT_LIMIT, offset: OffsetQ = 0,
 ):
     """Timeline for a deal or a partner, newest first. `deal_id` wins if both are sent."""
@@ -129,7 +129,7 @@ def call_queue_endpoint(
     include_new: bool = False,
     owner_key: str | None = None,
     campaign: str | None = None,
-    campaign_id: int | None = None,
+    campaign_id: DbInt | None = None,
 ):
     """Today's calls: opportunities with a dialable phone, ranked by call-priority score. The default pool is the
     qualified stages; `stage` replaces it and `include_new` adds the default stage. `campaign` (slug) or
@@ -166,7 +166,7 @@ def call_queue_endpoint(
 
 
 @calls_router.post("/deals/{deal_id}/call-outcome", response_model=CallOutcomeOut)
-def call_outcome_endpoint(deal_id: int, body: CallOutcomeBody):
+def call_outcome_endpoint(deal_id: DbInt, body: CallOutcomeBody):
     """Log a live-call result and move the deal per the configured outcomes. `no_answer` leaves the stage alone."""
     deal = get_deal(deal_id)
     if not deal:

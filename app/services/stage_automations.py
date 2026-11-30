@@ -338,7 +338,7 @@ def get_automation_by_name(name: str):
         return None
     with get_db() as db:
         row = db.execute(
-            "SELECT id FROM stage_automations WHERE name = ?",
+            "SELECT id FROM stage_automations WHERE rtrim(name) = ?",
             (text,),
         ).fetchone()
     if not row:

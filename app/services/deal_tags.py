@@ -12,11 +12,13 @@ import re
 from datetime import datetime, timezone
 
 from app.database import get_db
+from app.services.auth import sanitize_text
 
 # One or more alphanumerics, then optional :segment or -segment repeats.
 # Rejects leading/trailing separators and empty segments (`campaign:`, `a--b`).
 _TAG_RE = re.compile(r"^[a-z0-9]+(?:[:\-][a-z0-9]+)*$")
 TAG_MAX_LEN = 80
+TAG_DESCRIPTION_MAX_LEN = 300
 MAX_TAGS = 50
 CAMPAIGN_PREFIX = "campaign:"
 TAG_HELP = (
@@ -292,7 +294,7 @@ def define_tag(tag, *, description=None, color=None, set_color=False):
         define_tags(db, [slug])
         if description is not None:
             db.execute("UPDATE tags SET description = ?, updated_at = ? WHERE tag = ?",
-                       (description.strip(), _now(), slug))
+                       (sanitize_text(description, max_len=TAG_DESCRIPTION_MAX_LEN), _now(), slug))
         if set_color:
             db.execute("UPDATE tags SET color = ?, updated_at = ? WHERE tag = ?",
                        (color, _now(), slug))

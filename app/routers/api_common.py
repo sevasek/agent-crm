@@ -21,7 +21,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.exception_handlers import request_validation_exception_handler
 from fastapi.responses import JSONResponse, Response
 from fastapi.routing import APIRoute
-from pydantic import AfterValidator, BaseModel, ConfigDict
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app.serialize import paginate
@@ -38,8 +38,13 @@ DEFAULT_LIMIT = 50
 MAX_LIMIT = 200
 RATE_LIMIT_ACTION = "rest_api"
 
+# SQLite integers are signed 64-bit; a bigger value would be an OverflowError (500) at the bind.
+# Every integer a caller can send is bounded: DbInt, or `ge=...` plus `le=DB_MAX`.
+DB_MAX = 2**63 - 1
+DbInt = Annotated[int, Field(ge=-(2**63), le=DB_MAX)]
+
 LimitQ = Annotated[int, Query(ge=1, le=MAX_LIMIT)]
-OffsetQ = Annotated[int, Query(ge=0)]
+OffsetQ = Annotated[int, Query(ge=0, le=DB_MAX)]
 
 
 def _iso_date(value: str) -> str:

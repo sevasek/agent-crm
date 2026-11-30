@@ -11,7 +11,7 @@ from typing import Annotated, Literal
 from pydantic import BeforeValidator
 
 from app.routers.api_common import (
-    ApiModel, DEFAULT_LIMIT, LimitQ, OffsetQ, Out, api_router, json_error, slice_page,
+    ApiModel, DbInt, DEFAULT_LIMIT, LimitQ, OffsetQ, Out, api_router, json_error, slice_page,
 )
 from app.services.campaign_metrics_adapter import metrics_for_campaign, summary_from_metrics
 from app.services.campaigns import (
@@ -26,7 +26,8 @@ _STATUS_CODE = {"not_found": 404, "duplicate_slug": 409}
 
 
 def _lower(value):
-    return value.strip().lower() if isinstance(value, str) else value
+    """Empty means no filter."""
+    return (value.strip().lower() or None) if isinstance(value, str) else value
 
 # Filters are case-insensitive like MCP, and listed in OpenAPI. Kept in step with the service by a test.
 StatusQ = Annotated[
@@ -74,14 +75,14 @@ class CampaignCreate(ApiModel):
     status: str | None = None
     start_date: str | None = None
     deadline: str | None = None
-    service_id: int | None = None
+    service_id: DbInt | None = None
     service_slug: str | None = None
-    offer_id: int | None = None
-    target_leads: int | None = None
-    target_contacts: int | None = None
-    target_conversations: int | None = None
-    target_advanced: int | None = None
-    target_won: int | None = None
+    offer_id: DbInt | None = None
+    target_leads: DbInt | None = None
+    target_contacts: DbInt | None = None
+    target_conversations: DbInt | None = None
+    target_advanced: DbInt | None = None
+    target_won: DbInt | None = None
     target_won_value: float | None = None
 
 
@@ -98,14 +99,14 @@ class CampaignUpdate(ApiModel):
     channel: str | None = None
     start_date: str | None = None
     deadline: str | None = None
-    service_id: int | None = None
+    service_id: DbInt | None = None
     service_slug: str | None = None
-    offer_id: int | None = None
-    target_leads: int | None = None
-    target_contacts: int | None = None
-    target_conversations: int | None = None
-    target_advanced: int | None = None
-    target_won: int | None = None
+    offer_id: DbInt | None = None
+    target_leads: DbInt | None = None
+    target_contacts: DbInt | None = None
+    target_conversations: DbInt | None = None
+    target_advanced: DbInt | None = None
+    target_won: DbInt | None = None
     target_won_value: float | None = None
 
 
@@ -168,7 +169,7 @@ def list_campaigns_endpoint(
 
 
 @router.get("/campaigns/{campaign_id}", response_model=CampaignDetail)
-def read_campaign(campaign_id: int, period: PeriodQ = None):
+def read_campaign(campaign_id: DbInt, period: PeriodQ = None):
     """One campaign with its results, targets, pacing and deals (the campaign page's numbers). `period` (week, month or year) adds the breakdown; without it `periods` is null."""
     campaign = get_campaign(campaign_id)
     if not campaign:
@@ -207,7 +208,7 @@ def create_campaign_endpoint(body: CampaignCreate):
 
 
 @router.patch("/campaigns/{campaign_id}", response_model=CampaignOne)
-def update_campaign_endpoint(campaign_id: int, body: CampaignUpdate):
+def update_campaign_endpoint(campaign_id: DbInt, body: CampaignUpdate):
     """Update a campaign. Send `slug` to rename it (rewrites the tag on every linked deal)."""
     if not get_campaign(campaign_id):
         return _fail("not_found")
@@ -223,7 +224,7 @@ def update_campaign_endpoint(campaign_id: int, body: CampaignUpdate):
 
 
 @router.post("/campaigns/{campaign_id}/archive", response_model=CampaignArchived)
-def archive_campaign_endpoint(campaign_id: int, body: ArchiveBody | None = None):
+def archive_campaign_endpoint(campaign_id: DbInt, body: ArchiveBody | None = None):
     """Archive a campaign (hidden from the list by default). `close_untouched=true` also marks its open records that only have system entries lost with the reason "Campaign cancelled"; records anyone worked on stay open."""
     updated, closed, error = archive_campaign(
         campaign_id, close_untouched=bool(body and body.close_untouched),
@@ -234,7 +235,7 @@ def archive_campaign_endpoint(campaign_id: int, body: ArchiveBody | None = None)
 
 
 @router.post("/campaigns/{campaign_id}/unarchive", response_model=CampaignOne)
-def unarchive_campaign_endpoint(campaign_id: int):
+def unarchive_campaign_endpoint(campaign_id: DbInt):
     """Set an archived campaign back to `paused`. Records closed by the archive stay lost."""
     updated, error = unarchive_campaign(campaign_id)
     if error:

@@ -7,7 +7,7 @@ from fastapi.responses import JSONResponse
 from pydantic import Field
 
 from app.routers.api_common import (
-    ApiModel, DEFAULT_LIMIT, DeleteOut, IsoDate, LimitQ, OffsetQ, Out, api_router, delete_response,
+    ApiModel, DbInt, DEFAULT_LIMIT, DeleteOut, IsoDate, LimitQ, OffsetQ, Out, api_router, delete_response,
     json_error, slice_page,
 )
 from app.serialize import (
@@ -81,10 +81,10 @@ class DealFields(ApiModel):
     goals: str | None = Field(default=None, max_length=2000)
     next_action: str | None = Field(default=None, max_length=500)
     next_action_date: IsoDate | None = None
-    offer_id: int | None = None
+    offer_id: DbInt | None = None
     owner_key: str | None = Field(default=None, max_length=120)
     external_ref: str | None = Field(default=None, max_length=200)
-    parent_deal_id: int | None = None  # null clears it
+    parent_deal_id: DbInt | None = None  # null clears it
     probability: int | None = Field(default=None, ge=0, le=100)
     priority: int | None = Field(default=None, ge=0, le=3)
     expected_close: IsoDate | None = None
@@ -92,8 +92,8 @@ class DealFields(ApiModel):
 
 class DealCreate(DealFields):
     """Pass service_id or service_slug (one of them)."""
-    partner_id: int
-    service_id: int | None = None
+    partner_id: DbInt
+    service_id: DbInt | None = None
     service_slug: str | None = None
     stage: str | None = None
     tags: list[str] | None = None
@@ -102,7 +102,7 @@ class DealCreate(DealFields):
 class DealUpdate(DealFields):
     """Only the fields you send change. `tags` replaces the set; `add_tags` / `remove_tags` merge.
     service_id / service_slug move the deal to another active service. Stage has its own endpoint."""
-    service_id: int | None = None
+    service_id: DbInt | None = None
     service_slug: str | None = None
     tags: list[str] | None = None
     add_tags: list[str] | None = None
@@ -119,14 +119,14 @@ class OwnerBody(ApiModel):
 
 class LostBody(ApiModel):
     """A lost reason by id or by name."""
-    lost_reason_id: int | None = None
+    lost_reason_id: DbInt | None = None
     lost_reason: str | None = None
     note: str = ""
 
 
 class BulkUpdate(ApiModel):
     """Select with deal_ids, or service_slug (optionally with stage / owner_key). Opportunities only, up to 50."""
-    deal_ids: list[int] | None = None
+    deal_ids: list[DbInt] | None = None
     stage: str | None = None
     owner_key: str | None = None
     service_slug: str | None = None
@@ -136,9 +136,9 @@ class BulkUpdate(ApiModel):
     add_tags: list[str] | None = None
     remove_tags: list[str] | None = None
     lost_reason: str | None = None
-    set_service_id: int | None = None
+    set_service_id: DbInt | None = None
     set_service_slug: str | None = None
-    offer_id: int | None = None
+    offer_id: DbInt | None = None
 
 
 def _error(code, status=422, **extra):
@@ -202,10 +202,10 @@ def _deal_updates(body):
 @router.get("/deals", response_model=DealList)
 def list_deals_endpoint(
     stage: str | None = None,
-    partner_id: int | None = None,
+    partner_id: DbInt | None = None,
     owner_key: str | None = None,
     service_slug: str | None = None,
-    parent_deal_id: int | None = None,
+    parent_deal_id: DbInt | None = None,
     due_only: bool = False,
     include_lost: bool = False,
     record_type: Annotated[str, Query(alias="type", pattern="^(opportunity|lead|all)$")] = "opportunity",
@@ -242,7 +242,7 @@ def list_deals_endpoint(
 
 
 @router.get("/deals/{deal_id}", response_model=DealOne)
-def read_deal(deal_id: int, activity_limit: Annotated[int, Query(ge=0, le=100)] = 10):
+def read_deal(deal_id: DbInt, activity_limit: Annotated[int, Query(ge=0, le=100)] = 10):
     """The deal with its partner, service, offer, ICP fit, child deals, tasks and recent activity."""
     deal = get_deal(deal_id)
     if not deal:
@@ -314,7 +314,7 @@ def create_deal_endpoint(body: DealCreate):
 
 
 @router.patch("/deals/{deal_id}", response_model=DealOne)
-def update_deal_endpoint(deal_id: int, body: DealUpdate):
+def update_deal_endpoint(deal_id: DbInt, body: DealUpdate):
     deal = get_deal(deal_id)
     if not deal:
         return _error("not_found", 404)
@@ -365,7 +365,7 @@ def update_deal_endpoint(deal_id: int, body: DealUpdate):
 
 
 @router.put("/deals/{deal_id}/stage", response_model=DealStaged)
-def set_stage_endpoint(deal_id: int, body: StageBody):
+def set_stage_endpoint(deal_id: DbInt, body: StageBody):
     """Move an opportunity to a pipeline stage."""
     deal = get_deal(deal_id)
     if not deal:
@@ -386,7 +386,7 @@ def set_stage_endpoint(deal_id: int, body: StageBody):
 
 
 @router.put("/deals/{deal_id}/owner", response_model=DealOne)
-def set_owner_endpoint(deal_id: int, body: OwnerBody):
+def set_owner_endpoint(deal_id: DbInt, body: OwnerBody):
     deal = get_deal(deal_id)
     if not deal:
         return _error("not_found", 404)
@@ -467,7 +467,7 @@ def bulk_update_endpoint(body: BulkUpdate):
 
 
 @router.post("/deals/{deal_id}/lost", response_model=DealLost)
-def mark_lost_endpoint(deal_id: int, body: LostBody):
+def mark_lost_endpoint(deal_id: DbInt, body: LostBody):
     """Archive a lead or opportunity with a lost reason. Runs nurture on the first archive."""
     deal, code = mark_lost(
         deal_id, lost_reason_id=body.lost_reason_id, lost_reason=body.lost_reason or None, note=body.note,
@@ -481,7 +481,7 @@ def mark_lost_endpoint(deal_id: int, body: LostBody):
 
 
 @router.post("/deals/{deal_id}/restore", response_model=DealOne)
-def restore_deal_endpoint(deal_id: int):
+def restore_deal_endpoint(deal_id: DbInt):
     deal, code = restore_deal(deal_id)
     if code:
         return _error(code, _LOST_STATUS.get(code, 409))
@@ -489,7 +489,7 @@ def restore_deal_endpoint(deal_id: int):
 
 
 @router.delete("/deals/{deal_id}", response_model=DeleteOut)
-def delete_deal_endpoint(deal_id: int, cascade: bool = False):
+def delete_deal_endpoint(deal_id: DbInt, cascade: bool = False):
     """Permanently delete a deal record. 409 if it has child deals or linked records; `cascade=true` removes the deal's own records. Returns 200 with what was deleted and the ids of other records that had merge links (see docs/DATA_MODEL.md)."""
     result, code = delete_deal(deal_id, cascade=cascade)
     if code == "not_found":

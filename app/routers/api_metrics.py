@@ -6,7 +6,7 @@ Recording only appends; history is never updated or deleted.
 from pydantic import Field
 
 from app.routers.api_common import (
-    ApiModel, DEFAULT_LIMIT, LimitQ, OffsetQ, Out, api_router, json_error, slice_page,
+    ApiModel, DB_MAX, DbInt, DEFAULT_LIMIT, LimitQ, OffsetQ, Out, api_router, json_error, slice_page,
 )
 from app.services.partner_metrics import (
     ERROR_MESSAGES, latest_snapshots, list_snapshots, record_snapshots,
@@ -38,7 +38,7 @@ class SnapshotsCreated(Out):
 
 
 class SnapshotIn(ApiModel):
-    partner_id: int = Field(ge=1)
+    partner_id: int = Field(ge=1, le=DB_MAX)
     metric_key: str
     source: str
     numeric_value: float | None = None
@@ -59,7 +59,7 @@ def _fail(code, **extra):
 
 @router.get("/partners/{partner_id}/metrics", response_model=SnapshotList)
 def list_partner_metrics(
-    partner_id: int,
+    partner_id: DbInt,
     metric_key: str | None = None,
     captured_after: str | None = None,
     captured_before: str | None = None,

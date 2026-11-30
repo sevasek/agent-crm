@@ -38,6 +38,22 @@ def test_docs_disabled_when_secure_cookies_false_but_https_base_url(db, monkeypa
         _assert_docs_are_404(c)
 
 
+def test_docs_disabled_when_http_base_url_is_not_loopback(db, monkeypatch):
+    monkeypatch.delenv("SECURE_COOKIES", raising=False)
+    monkeypatch.setenv("BASE_URL", "http://crm.example.com")
+    from app.main import create_app
+    with TestClient(create_app()) as c:
+        _assert_docs_are_404(c)
+
+
+def test_docs_available_when_base_url_is_loopback(db, monkeypatch):
+    monkeypatch.delenv("SECURE_COOKIES", raising=False)
+    monkeypatch.setenv("BASE_URL", "http://localhost:8000")
+    from app.main import create_app
+    with TestClient(create_app()) as c:
+        assert c.get("/docs").status_code == 200
+
+
 def test_docs_disabled_when_disable_docs_true(db, monkeypatch):
     monkeypatch.setenv("DISABLE_DOCS", "true")
     monkeypatch.delenv("SECURE_COOKIES", raising=False)

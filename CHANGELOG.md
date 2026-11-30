@@ -96,9 +96,10 @@ as `vX.Y.Z` and `latest`, as documented in the README.
   deprecated in the README and docs index (removal in #220).
 - MCP `list_tags` includes tags that are defined but on no deal yet
   (`count` 0). It used to list only tags in use.
-- `/docs`, `/redoc` and `/openapi.json` are hidden when `BASE_URL` is https or
-  `SECURE_COOKIES` is on, unless `DISABLE_DOCS` says otherwise. Setting an API
-  key env var no longer hides them on its own.
+- `/docs`, `/redoc` and `/openapi.json` are hidden when `SECURE_COOKIES` is on or
+  `BASE_URL` is set to anything but localhost, 127.0.0.1 or ::1, unless
+  `DISABLE_DOCS` says otherwise. Setting an API key env var no longer hides
+  them on its own.
 
 ### Deprecated
 

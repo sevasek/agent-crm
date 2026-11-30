@@ -344,6 +344,8 @@ def test_get_deal_and_delegated_task_tolerate_null_partner(client, db):
     lead_id = insert_lead(db, company_name="Riverstone Dental")
     got = client.get(f"/api/v1/deals/{lead_id}", headers=headers)
     assert got.status_code == 200
+    assert got.json()["deal"]["partner_id"] is None
+    assert got.json()["deal"]["service_id"] is None
     assert got.json()["deal"]["id"] == lead_id
 
     created = client.post("/api/v1/delegated-tasks", json={

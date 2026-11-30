@@ -4,7 +4,7 @@ This page is for putting the CRM on a server. Day-to-day use is
 [Using the CRM](USING.md).
 
 To stand up a new client instance end to end (env, compose, admin, TLS,
-Grok connector), follow [`CLIENT_DEPLOY.md`](CLIENT_DEPLOY.md). This file
+bot access), follow [`CLIENT_DEPLOY.md`](CLIENT_DEPLOY.md). This file
 is the proxy and cookie detail that runbook points at.
 
 The production compose file binds the app to `127.0.0.1:${CRM_PORT:-8000}` on
@@ -22,8 +22,8 @@ that key already belongs to a sibling instance. Session cookies are also
 bound to a per-database `install_id`, so a copied key alone is not enough
 to replay a session onto another sqlite file.
 
-`/docs`, `/redoc`, and `/openapi.json` are hidden when `SECURE_COOKIES=true`,
-`BASE_URL` is https, or any `CRM_*_KEY` is set. Force the hide with
+`/docs`, `/redoc`, and `/openapi.json` are hidden when `SECURE_COOKIES=true`
+or `BASE_URL` is set to anything but localhost, 127.0.0.1 or ::1. Force the hide with
 `DISABLE_DOCS=true`; `DISABLE_DOCS=false` is an explicit show (including
 on https).
 

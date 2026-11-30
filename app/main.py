@@ -66,12 +66,19 @@ def _docs_disabled() -> bool:
     """Hide Swagger/ReDoc/OpenAPI unless this is clearly local-only.
 
     DISABLE_DOCS=true always hides; DISABLE_DOCS=false always shows.
-    Unset: hide when production-intent (Secure cookies / https BASE_URL).
+    Unset: show only when Secure cookies are off and BASE_URL is unset or
+    points at a loopback host (localhost, 127.0.0.1, ::1); hide otherwise,
+    so a TLS-fronted instance with an http BASE_URL still hides them.
     """
     explicit = _explicit_disable_docs()
     if explicit is not None:
         return explicit
-    return _production_intent()
+    if should_use_secure_cookies():
+        return True
+    base_url = os.getenv("BASE_URL", "").strip()
+    if not base_url:
+        return False
+    return (urlsplit(base_url).hostname or "") not in {"localhost", "127.0.0.1", "::1"}
 
 
 def _check_secret_key():
@@ -233,8 +240,7 @@ def create_app() -> FastAPI:
         # Not no-referrer: that makes browsers send "Origin: null" on form POSTs,
         # which _cross_site_cookie_request rejects.
         response.headers["Referrer-Policy"] = "same-origin"
-        # setdefault: a route may set its own policy.
-        response.headers.setdefault("Content-Security-Policy", CONTENT_SECURITY_POLICY)
+        response.headers["Content-Security-Policy"] = CONTENT_SECURITY_POLICY
         if _production_intent():
             response.headers["Strict-Transport-Security"] = HSTS_HEADER
         return response

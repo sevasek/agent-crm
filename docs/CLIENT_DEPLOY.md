@@ -145,6 +145,6 @@ Generate `SECRET_KEY` with
 not visible in `docker inspect`), then remove the password file and
 recreate the container. That password is one-time: change it at first login
 within `ONE_TIME_PASSWORD_TTL_HOURS` (default 24), or reset it with
-`scripts/create_admin.py --reset <email>`. The rest of this page (TLS, health, Grok, updates)
+`scripts/create_admin.py --reset <email>`. The rest of this page (TLS, bot access, updates)
 is the same. A later second client should use `scripts/new-instance.sh`,
 not a second copy of this `.env`.

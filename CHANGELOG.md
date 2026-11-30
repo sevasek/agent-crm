@@ -21,6 +21,12 @@ as `vX.Y.Z` and `latest`, as documented in the README.
   helpers live in `app/routers/api_common.py`, and the conventions in
   `ARCHITECTURE.md` (part of #218). OpenAPI declares the `X-API-Key` scheme,
   response models and a shared error body for them.
+- REST API for campaigns, delegated tasks and partner metrics (part of #218):
+  `/api/v1/campaigns` (list, read with metrics and deals, create, update, rename
+  by `slug`, `archive`, `unarchive`), `/api/v1/delegated-tasks` (list, read, create,
+  update, `complete`; the task webhook fires as it does for MCP) and
+  `/api/v1/partners/{id}/metrics` plus `POST /api/v1/partner-metrics` (append
+  1 to 50 snapshots, all or nothing). All need `write` to change, `read` to read.
 - Delete a partner or deal: `DELETE /api/v1/partners/{id}` and
   `DELETE /api/v1/deals/{id}`. A delete that would orphan linked records is
   refused with 409; `?cascade=true` removes the record's own dependents and

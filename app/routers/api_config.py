@@ -281,11 +281,13 @@ def update_offer_endpoint(offer_id: int, body: OfferUpdate):
         return json_error("no_fields", 422)
     if (fields.get("price") or 0) < 0:
         return json_error("invalid_price", 422)
-    if fields.get("service_slug"):
-        fields["service_id"], problem = _offer_service(fields.get("service_id"), fields["service_slug"])
+    slug = (fields.pop("service_slug", None) or "").strip()  # blank means not sent
+    if slug:
+        fields["service_id"], problem = _offer_service(fields.get("service_id"), slug)
         if problem:
             return problem
-    fields.pop("service_slug", None)
+    if not fields:
+        return json_error("no_fields", 422)
     offer, error = offers_service.update_offer(offer_id, **fields)
     if error:
         return _offer_problem(error)
@@ -582,13 +584,13 @@ def _actions(body_actions):
     out = []
     for action in body_actions:
         sent = action.model_dump(exclude_unset=True)
-        extra = sorted(set(sent) - _ACTION_FIELDS[action.type])
+        extra = sorted(k for k, v in sent.items() if v is not None and k not in _ACTION_FIELDS[action.type])
         if extra:
             return None, json_error(
                 "field_not_applicable", 422,
                 message=f"{', '.join(extra)} does not apply to a {action.type} action",
             )
-        out.append(sent)
+        out.append({k: v for k, v in sent.items() if k in _ACTION_FIELDS[action.type]})
     return out, None
 
 

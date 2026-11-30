@@ -135,6 +135,11 @@ the model to copy.
   list then slices (marked `ponytail:`); move to LIMIT/OFFSET in the service
   when a table gets large.
 
+- **Naming choices:** campaigns, delegated tasks and partner metrics are records
+  (`write`), not configuration. A state change that is not an edit is a POST
+  sub-resource (`/campaigns/{id}/archive`, `/delegated-tasks/{id}/complete`). Recording
+  metrics is `POST /partner-metrics` with a list, since a batch may span partners.
+
 ## 6. When to stop
 
 Stop and ask before a change that would:

@@ -443,3 +443,27 @@ def test_action_fields_that_do_not_apply_are_422(client, adm):
     ok = client.post("/api/v1/stage-automations", json={**base, "actions": [_task_action()]}, headers=adm).json()["automation"]
     patched = client.patch(f"/api/v1/stage-automations/{ok['id']}", json={"actions": [_task_action(service_slugs=["audit"])]}, headers=adm)
     assert patched.status_code == 422 and patched.json()["error"] == "field_not_applicable"
+
+
+def test_blank_service_slug_does_not_clear_the_offer_service(client, adm):
+    sid = create_service("Audit", "audit")
+    oid = client.post("/api/v1/offers", json={"name": "O", "service_id": sid}, headers=adm).json()["offer"]["id"]
+    resp = client.patch(f"/api/v1/offers/{oid}", json={"service_slug": "   ", "price": 5}, headers=adm)
+    assert resp.status_code == 200 and resp.json()["offer"]["service_id"] == sid
+    only = client.patch(f"/api/v1/offers/{oid}", json={"service_slug": "  "}, headers=adm)
+    assert only.status_code == 422 and only.json()["error"] == "no_fields"
+    assert client.get("/api/v1/offers", headers=adm).json()["offers"][0]["service_id"] == sid
+
+
+def test_null_inapplicable_action_field_is_accepted(client, adm):
+    stage = list_stages()[0]["key"]
+    action = _task_action(service_ids=None, service_slugs=None)
+    resp = client.post("/api/v1/stage-automations", json={"name": "A", "stage_key": stage, "actions": [action]}, headers=adm)
+    assert resp.status_code == 201
+
+
+def test_response_bodies_declare_every_key(client, adm, monkeypatch):
+    monkeypatch.setenv("DELEGATED_TASK_OWNERS", "alice")
+    schemas = client.get("/openapi.json").json()["components"]["schemas"]
+    for url, name in (("/api/v1/catalog", "CatalogOut"), ("/api/v1/icp-criteria", "IcpCriterionList")):
+        assert set(client.get(url, headers=adm).json()) == set(schemas[name]["properties"]), url

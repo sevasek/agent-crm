@@ -13,7 +13,9 @@ from fastapi.templating import Jinja2Templates
 from app.database import get_db, get_db_path, init_db
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from app.routers.api_common import api_http_exception_handler, api_validation_handler
-from app.routers import admin, auth, api, api_config, api_deals, api_partners, mcp, oauth
+from app.routers import (
+    admin, auth, api, api_campaigns, api_config, api_deals, api_metrics, api_partners, api_tasks, mcp, oauth,
+)
 from app.routers.auth import get_current_user, session_cookie_name
 from app.services.auth import generate_csrf_token, maybe_bootstrap_admin, should_use_secure_cookies
 from app.services.client_ip import warn_if_non_ip_trusted_proxies
@@ -198,6 +200,9 @@ def create_app() -> FastAPI:
     application.include_router(api_partners.router)
     application.include_router(api_deals.router)
     application.include_router(api_config.router)
+    application.include_router(api_campaigns.router)
+    application.include_router(api_tasks.router)
+    application.include_router(api_metrics.router)
     application.add_exception_handler(RequestValidationError, api_validation_handler)
     application.add_exception_handler(StarletteHTTPException, api_http_exception_handler)
     application.include_router(mcp.router)

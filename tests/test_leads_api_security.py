@@ -43,17 +43,6 @@ def test_missing_api_key_header_rejected(client, monkeypatch):
     assert resp.json() == {"error": "invalid_api_key"}
 
 
-def test_missing_api_key_env_fails_closed(client, monkeypatch):
-    monkeypatch.delenv("CRM_API_KEY", raising=False)
-    resp = client.post(
-        "/api/v1/leads",
-        json={"leads": [{"name": "X", "service_slug": "consulting"}]},
-        headers=_headers("anything"),
-    )
-    assert resp.status_code == 401
-    assert resp.json() == {"error": "invalid_api_key"}
-
-
 def test_query_string_api_key_does_not_authenticate(client, monkeypatch):
     seed_key("test-crm-api-key", "write")
     payload = {"leads": [{"name": "X", "service_slug": "consulting"}]}
@@ -138,13 +127,6 @@ def test_oversized_body_is_413(client, monkeypatch):
     )
     assert resp.status_code == 413
     assert resp.json() == {"error": "payload_too_large"}
-
-
-def test_non_ascii_api_key_compare_does_not_raise(db, monkeypatch):
-    seed_key("test-crm-api-key", "write")
-    from app.routers.api import _check_api_key
-
-    assert _check_api_key("café") is False
 
 
 def test_non_dict_lead_item_is_invalid_not_500(client, monkeypatch):

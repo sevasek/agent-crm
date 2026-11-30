@@ -1,3 +1,4 @@
+import json
 import pytest
 
 from app.services import api_keys
@@ -200,6 +201,10 @@ def test_lead_ingest_has_request_and_response_models_in_openapi(client):
         "$ref": "#/components/schemas/LeadsOut"
     }
     assert "LeadResult" in spec["components"]["schemas"]
+    item = body["properties"]["leads"]["items"]
+    assert item["required"] == ["name"] and "linkedin_url" in item["properties"]
+    assert "$defs" not in json.dumps(body) and "$ref" not in json.dumps(body)
+    assert op["security"] and "X-API-Key" in json.dumps(spec["components"]["securitySchemes"])
 
 
 def test_settings_page_creates_key_with_chosen_scope(logged_in_client):

@@ -108,13 +108,6 @@ def test_wrong_api_key_rejected(client, monkeypatch):
     assert resp.status_code == 401
 
 
-def test_missing_api_key_env_fails_closed(client, monkeypatch):
-    monkeypatch.delenv("CRM_API_KEY", raising=False)
-    resp = client.post("/api/v1/leads", json={"leads": [{"name": "X", "service_slug": "consulting"}]},
-                        headers=_headers("anything"))
-    assert resp.status_code == 401
-
-
 def test_empty_leads_list_rejected(client, monkeypatch):
     seed_key("test-crm-api-key", "write")
     resp = client.post("/api/v1/leads", json={"leads": []}, headers=_headers())

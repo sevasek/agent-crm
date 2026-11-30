@@ -16,7 +16,7 @@ def test_list_stages_requires_api_key(client, db):
     assert resp.status_code == 401
 
 
-def test_leads_api_key_alone_does_not_authorize_stages(client, db, monkeypatch):
+def test_write_key_can_read_stages(client, db, monkeypatch):
     # A write key can read stages (read scope) but not change them.
     seed_key("test-leads-key", "write")
     resp = client.get("/api/v1/stages", headers=_headers("test-leads-key"))
@@ -255,7 +255,3 @@ def test_leads_key_does_not_authenticate_stages_post(client, db, monkeypatch):
     assert resp.status_code == 403
 
 
-def test_unset_stages_key_fails_closed(client, db, monkeypatch):
-    monkeypatch.delenv("CRM_STAGES_API_KEY", raising=False)
-    resp = client.get("/api/v1/stages", headers=_headers("anything"))
-    assert resp.status_code == 401

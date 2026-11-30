@@ -1,9 +1,11 @@
 import json
 import logging
 import math
+from typing import Annotated
 
-from fastapi import APIRouter, Request, Header
+from fastapi import APIRouter, Request, Header, Security
 from fastapi.responses import JSONResponse, Response
+from pydantic import BaseModel, ConfigDict, Field
 
 from app.routers.api_common import (
     MAX_BODY_BYTES,  # noqa: F401  (tests import it from here)
@@ -13,18 +15,18 @@ from app.routers.api_common import (
     is_json_content_type,
     json_error,
     read_body_capped,
-    scoped_identity,
     ERROR_RESPONSES,
     Out,
+    _api_key_header,
+    scoped_identity,
 )
-from pydantic import BaseModel, Field
 from app.services.client_ip import get_client_ip, ip_allowlist_permits
 from app.services.leads import DEPRECATION_TYPE_OMITTED, ingest_lead
 from app.services import pipeline_stages
 
 logger = logging.getLogger(__name__)
 
-router = APIRouter(prefix="/api/v1", tags=["api"])
+router = APIRouter(prefix="/api/v1", tags=["api"], dependencies=[Security(_api_key_header)])
 
 MAX_LEADS = 100
 
@@ -33,10 +35,6 @@ _leads_api_identity = scoped_identity("write")
 _stages_api_identity = scoped_identity("admin")
 # The stage GETs only look things up, so a `read` key is enough.
 _stages_read_identity = scoped_identity("read")
-
-
-def _check_api_key(x_api_key: str) -> bool:
-    return _leads_api_identity(x_api_key)[1]
 
 
 # Separate lists. Unset = no IP restriction (other clients, local dev).
@@ -52,22 +50,72 @@ def _allowlist_blocked(request: Request, env_name: str):
     return json_error("ip_not_allowlisted", 403, close=True)
 
 
+_SqliteInt = Annotated[int, Field(ge=-(2**63), le=2**63 - 1)]
+
+
+class LeadIn(BaseModel):
+    """One lead. Only these fields are kept (`ALLOWED_LEAD_KEYS`); others are dropped. Values are
+    coerced, not rejected: a bad item comes back as `status: invalid` instead of failing the batch."""
+    model_config = ConfigDict(extra="allow")
+    name: str
+    email: str | None = None
+    company_name: str | None = None
+    is_company: bool | None = None
+    type: str | None = Field(None, description="`lead` (default) or `opportunity`")
+    service_slug: str | None = None
+    phone: str | None = None
+    title: str | None = None
+    website: str | None = None
+    address: str | None = None
+    social_url: str | None = None
+    linkedin_url: str | None = None
+    x_url: str | None = None
+    instagram_url: str | None = None
+    facebook_url: str | None = None
+    youtube_url: str | None = None
+    preferred_channel: str | None = None
+    industry: str | None = None
+    team_size: _SqliteInt | None = None
+    source: str | None = None
+    value_estimate: float | None = None
+    pain_points: str | None = None
+    goals: str | None = None
+    next_action: str | None = None
+    next_action_date: str | None = None
+    owner_key: str | None = None
+    offer_id: _SqliteInt | None = None
+    external_ref: str | None = None
+    tags: list[str] | None = Field(None, description="Merged onto the open deal; omit to leave tags alone")
+    probability: _SqliteInt | None = None
+    priority: _SqliteInt | None = None
+    expected_close: str | None = None
+
+
 class LeadsIn(BaseModel):
-    """Request body: 1 to 100 lead objects. Each item is checked by `ingest_lead`; a bad item gets
-    `status: invalid` in `results` instead of failing the batch. Fields: `email`, `company`,
-    `contact_name`, `phone`, `website`, `linkedin`, `type` (`lead` default, or `opportunity`),
-    `service_slug`, `tags`, plus any other lead field in docs/DATA_MODEL.md."""
-    leads: list[dict] = Field(min_length=1, max_length=MAX_LEADS)
+    """Request body: 1 to 100 leads. Documentation only: the handler parses the body itself."""
+    leads: list[LeadIn] = Field(min_length=1, max_length=MAX_LEADS)
 
 
 class LeadResult(Out):
     email: str
     status: str = Field(description="created, existing_partner_new_deal, duplicate_open_deal, duplicate_open_lead, duplicate_open_opportunity, invalid or invalid_service")
+    type: str | None = Field(None, description="`lead` or `opportunity`; absent on invalid items")
+    deal_id: int | None = None
+    lead_id: int | None = Field(None, description="Same as `deal_id` when the record is a lead")
+    partner_id: int | None = None
+    also_matched: list[int] | None = Field(None, description="Other open deals that matched on strong keys")
     type_defaulted: bool | None = Field(None, description="Present when `type` was omitted")
 
 
 class LeadsOut(BaseModel):
     results: list[LeadResult]
+
+
+def _leads_in_schema() -> dict:
+    # Inline LeadIn: FastAPI does not hoist a hand-written schema's $defs into components.
+    schema = LeadsIn.model_json_schema()
+    schema["properties"]["leads"]["items"] = schema.pop("$defs")["LeadIn"]
+    return schema
 
 
 @router.post(
@@ -77,7 +125,7 @@ class LeadsOut(BaseModel):
                415: ERROR_RESPONSES[415], 422: ERROR_RESPONSES[422], 429: ERROR_RESPONSES[429]},
     # The handler parses the body itself (its own error codes), so declare the schema here.
     openapi_extra={"requestBody": {"required": True, "content": {"application/json": {
-        "schema": LeadsIn.model_json_schema()}}}},
+        "schema": _leads_in_schema()}}}},
 )
 async def create_leads(request: Request, x_api_key: str = Header(default="")):
     blocked = _allowlist_blocked(request, LEADS_IP_ALLOWLIST_ENV)

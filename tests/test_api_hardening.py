@@ -75,10 +75,51 @@ def test_oversized_integer_is_422_not_500(client, adm, method, path, body):
 
 
 def test_empty_status_and_period_filters_mean_no_filter(client, adm):
-    assert client.get("/api/v1/campaigns?status=", headers=adm).status_code == 200
-    assert client.get("/api/v1/delegated-tasks?status=", headers=adm).status_code == 200
-    created = client.post("/api/v1/campaigns", headers=adm, json={"name": "C"}).json()["campaign"]
-    assert client.get(f"/api/v1/campaigns/{created['id']}?period=", headers=adm).status_code == 200
+    from app.services.campaigns import update_campaign
+    from app.services.catalog import create_service
+    from app.services.deals import create_deal
+    from app.services.delegated_tasks import create_task
+    from app.services.partners import create_partner
+
+    ids = [client.post("/api/v1/campaigns", headers=adm, json={"name": n}).json()["campaign"]["id"]
+           for n in ("One", "Two")]
+    assert update_campaign(ids[1], status="paused")[1] is None
+    unfiltered = client.get("/api/v1/campaigns", headers=adm).json()
+    assert client.get("/api/v1/campaigns?status=", headers=adm).json() == unfiltered
+    assert len(unfiltered["campaigns"]) == 2
+    assert len(client.get("/api/v1/campaigns?status=paused", headers=adm).json()["campaigns"]) == 1
+    detail = client.get(f"/api/v1/campaigns/{ids[0]}", headers=adm).json()
+    assert client.get(f"/api/v1/campaigns/{ids[0]}?period=", headers=adm).json() == detail
+
+    deal_id = create_deal(create_partner("Ada"), create_service("Audit", "audit"))
+    for status in ("proposed", "delegated"):
+        assert create_task(deal_id, f"Task {status}", status=status)[1] is None
+    unfiltered = client.get("/api/v1/delegated-tasks", headers=adm).json()
+    assert len(unfiltered["tasks"]) == 2
+    assert client.get("/api/v1/delegated-tasks?status=", headers=adm).json() == unfiltered
+
+
+def test_64_bit_bounds_are_exact(client, adm):
+    top, low = 2**63 - 1, -(2**63)
+
+    def bad(resp):
+        return resp.status_code == 422 and resp.json()["error"] == "validation_error"
+
+    def ok(resp):  # past validation: a not-found or other domain answer, never a 422 validation_error or 5xx
+        return resp.status_code < 500 and resp.json().get("error") != "validation_error"
+
+    for edge in (top, low):  # path
+        assert client.get(f"/api/v1/partners/{edge}", headers=adm).status_code == 404
+    assert bad(client.get(f"/api/v1/partners/{top + 1}", headers=adm))
+    assert bad(client.get(f"/api/v1/partners/{low - 1}", headers=adm))
+    for edge in (top, low):  # query
+        assert ok(client.get(f"/api/v1/deals?partner_id={edge}", headers=adm))
+    assert bad(client.get(f"/api/v1/deals?partner_id={top + 1}", headers=adm))
+    assert bad(client.get(f"/api/v1/deals?partner_id={low - 1}", headers=adm))
+    for edge in (top, low):  # body
+        assert ok(client.post("/api/v1/offers", headers=adm, json={"name": "X", "service_id": edge}))
+    assert bad(client.post("/api/v1/offers", headers=adm, json={"name": "X", "service_id": top + 1}))
+    assert bad(client.post("/api/v1/offers", headers=adm, json={"name": "X", "service_id": low - 1}))
 
 
 def test_task_status_filter_enum_matches_the_service(client):
@@ -108,3 +149,59 @@ def test_long_offer_name_dedups_when_the_cut_lands_after_a_space(db):
     second, _ = offers.create_offer(name)
     assert first["id"] == second["id"]
     assert len(offers.list_offers()) == 1
+
+
+# ---- rows stored with a trailing space before #244 still match (no migration) ----
+
+LONG_LOST = "A" * 79 + " " + "B" * 10  # cut at 80 leaves "A"*79 + " " in the old code
+
+
+def _legacy_row(sql, *params):
+    from app.database import get_db
+
+    with get_db() as db:
+        db.execute(sql, params)
+        db.commit()
+
+
+def test_legacy_trailing_space_offer_is_found_and_not_duplicated(db):
+    name = "B" * 119 + " " + "C" * 10
+    _legacy_row("INSERT INTO offers (name) VALUES (?)", "B" * 119 + " ")
+    found = offers.find_offer(name)
+    assert found and found["name"] == "B" * 119 + " "
+    created, _ = offers.create_offer(name)
+    assert created["id"] == found["id"] and len(offers.list_offers()) == 1
+
+
+def test_legacy_trailing_space_lost_reason_is_found_deduped_and_usable(db):
+    from app.services.catalog import create_service
+    from app.services.deals import create_deal, get_deal, mark_lost
+    from app.services.lost_reasons import create_lost_reason, get_lost_reason_by_name, list_lost_reasons
+
+    _legacy_row("INSERT INTO lost_reasons (name, created_at, updated_at) VALUES (?, '', '')", "A" * 79 + " ")
+    found = get_lost_reason_by_name(LONG_LOST)
+    assert found and found["name"] == "A" * 79 + " "
+    before = len(list_lost_reasons())
+    assert create_lost_reason(LONG_LOST) == (None, "duplicate_name")
+    assert len(list_lost_reasons()) == before
+    from app.services.partners import create_partner
+
+    deal_id = create_deal(create_partner("Ada"), create_service("Audit", "audit"))
+    result = mark_lost(deal_id, lost_reason=LONG_LOST)
+    assert not (isinstance(result, tuple) and result[-1]), result
+    assert get_deal(deal_id)["lost_reason_id"] == found["id"]
+
+
+def test_legacy_trailing_space_automation_is_found_and_name_taken(db):
+    from app.services.pipeline_stages import create_stage
+    from app.services.stage_automations import create_automation, get_automation_by_name
+
+    create_stage("audit_paid", "Audit paid")
+    _legacy_row(
+        "INSERT INTO stage_automations (name, enabled, stage_key, created_at, updated_at) VALUES (?, 1, 'audit_paid', '', '')",
+        "A" * 79 + " ",
+    )
+    assert get_automation_by_name(LONG_LOST)
+    taken = create_automation(LONG_LOST, "audit_paid", actions=[
+        {"type": "delegated_task", "owner": "agent", "title": "T", "brief": "B"}])
+    assert taken == (None, "name_taken")

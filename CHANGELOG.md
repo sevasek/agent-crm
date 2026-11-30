@@ -13,6 +13,11 @@ as `vX.Y.Z` and `latest`, as documented in the README.
 
 ### Added
 
+- `GET /api/v1/openapi.json`: the `/api/v1` schema behind a `read` key, because
+  production hides `/openapi.json` (#251). The CLI reads it.
+- `crm` CLI (`scripts/crm.py`, stdlib only, #219): `crm <resource> <action>`
+  commands generated from `/openapi.json`, readable output or `--json`, config
+  from `CRM_URL` / `CRM_KEY` or `~/.config/crm/config.json`. See `docs/CLI.md`.
 - REST API for leads, activities and the call workflow under `/api/v1` (part of
   #218): list, read, update, convert and merge leads, and find duplicates
   (`/leads`, `/leads/duplicates`, `/leads/{id}`, `/leads/{id}/convert`,
@@ -83,6 +88,12 @@ as `vX.Y.Z` and `latest`, as documented in the README.
 
 ### Changed
 
+- `scripts/inject_leads.py --http` reads its key from `CRM_KEY`; `CRM_API_KEY`
+  still works with a deprecation warning, and the unset-key error now says to
+  create a write-scope key (#226). It also refuses redirects and `http` URLs
+  that are not local (#250).
+- Docs: agent guidance leads with the CLI and REST API; MCP is marked
+  deprecated in the README and docs index (removal in #220).
 - MCP `list_tags` includes tags that are defined but on no deal yet
   (`count` 0). It used to list only tags in use.
 

@@ -11,8 +11,10 @@ JSON to {URL}/api/v1/leads. --dry-run parses and prints, and writes nothing.
 import argparse
 import json
 import os
+import re
 import sys
 import urllib.error
+import urllib.parse
 import urllib.request
 
 sys.path.insert(0, ".")
@@ -131,6 +133,31 @@ def inject_in_process(leads):
     return results
 
 
+_CONTROL = re.compile("[\x00-\x1f\x7f-\x9f\u200b-\u200f\u202a-\u202e\u2066-\u2069]")
+
+
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    """Never follow a redirect: it would carry X-API-Key to another host."""
+
+    def redirect_request(self, *args, **kwargs):
+        return None
+
+
+_OPENER = urllib.request.build_opener(_NoRedirect)
+
+
+def _urlopen(request, timeout=60):
+    return _OPENER.open(request, timeout=timeout)
+
+
+def _url_allowed(base_url):
+    """https, or http only for localhost / 127.0.0.1 / ::1 (same rule as scripts/crm.py)."""
+    parts = urllib.parse.urlsplit(base_url)
+    return parts.scheme == "https" or (
+        parts.scheme == "http" and parts.hostname in ("localhost", "127.0.0.1", "::1")
+    )
+
+
 def _leads_url(base_url):
     return base_url.rstrip("/") + "/api/v1/leads"
 
@@ -138,7 +165,13 @@ def _leads_url(base_url):
 def inject_http(base_url, leads, api_key):
     """POST the payload. Returns (http_status, results_or_none, error_message)."""
     if not api_key:
-        return 401, None, "CRM_API_KEY is unset; HTTP inject refused (fails closed, same as 401)"
+        return 401, None, (
+            "CRM_KEY is unset; HTTP inject refused. Create a write-scope key in "
+            "Account Settings and export it as CRM_KEY."
+        )
+
+    if not _url_allowed(base_url):
+        return None, None, f"refusing {base_url}: use https (http is allowed only for localhost, 127.0.0.1 or ::1)"
 
     url = _leads_url(base_url)
     body = json.dumps(payload_from_leads(leads)).encode("utf-8")
@@ -152,11 +185,16 @@ def inject_http(base_url, leads, api_key):
         },
     )
     try:
-        with urllib.request.urlopen(request, timeout=60) as response:
+        with _urlopen(request, timeout=60) as response:
             status = response.status
             raw = response.read().decode("utf-8")
     except urllib.error.HTTPError as exc:
         raw = exc.read().decode("utf-8", errors="replace") if exc.fp else ""
+        if exc.code in (301, 302, 303, 307, 308):
+            where = _CONTROL.sub(" ", str(exc.headers.get("Location")))
+            return exc.code, None, f"HTTP {exc.code}: refusing to follow a redirect to {where}"
+        if 300 <= exc.code < 400:
+            return exc.code, None, f"HTTP {exc.code}: unexpected status"
         return exc.code, None, raw or f"HTTP {exc.code}"
     except urllib.error.URLError as exc:
         return None, None, f"HTTP request failed: {exc.reason}"
@@ -175,12 +213,21 @@ def inject_http(base_url, leads, api_key):
     return status, results, None
 
 
+def http_key():
+    """CRM_KEY (a per-user write-scope key); CRM_API_KEY is the deprecated fallback."""
+    key = os.getenv("CRM_KEY", "")
+    if not key and os.getenv("CRM_API_KEY"):
+        print("warning: CRM_API_KEY is deprecated; use CRM_KEY", file=sys.stderr)
+        key = os.getenv("CRM_API_KEY", "")
+    return key
+
+
 def run(argv=None):
     parser = argparse.ArgumentParser(
         prog="inject_leads.py",
         description=(
             "Inject leads from JSON. Default is in-process (calls ingest_lead after "
-            "init_db). --http POSTs to {URL}/api/v1/leads with X-API-Key from CRM_API_KEY."
+            "init_db). --http POSTs to {URL}/api/v1/leads with X-API-Key from CRM_KEY (a write-scope key from Account Settings)."
         ),
         epilog=USAGE,
         formatter_class=argparse.RawDescriptionHelpFormatter,
@@ -225,7 +272,7 @@ def run(argv=None):
 
     if args.http:
         status, results, http_error = inject_http(
-            args.http, leads, os.getenv("CRM_API_KEY", ""),
+            args.http, leads, http_key(),
         )
         if results is None:
             print(http_error or f"HTTP {status}", file=sys.stderr)

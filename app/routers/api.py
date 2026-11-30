@@ -39,7 +39,7 @@ def _key_identity(required_scope: str, legacy_env: str):
     the caller answers 403 and never falls through to the env secret.
     `last_used_at` is only touched when the key is accepted. `legacy_env` is
     the shared env secret this route accepted before scoped keys; it still
-    works but is deprecated (#217) and is removed with MCP (#220).
+    works but is deprecated (#217) and is removed in #220.
     """
     def identity(x_api_key: str):
         row = find_api_key(x_api_key)
@@ -79,8 +79,7 @@ def _check_api_key(x_api_key: str) -> bool:
 
 
 # Separate lists. Unset = no IP restriction (other clients, local dev).
-# A non-empty list that parses to nothing fails closed. /mcp is not listed:
-# hosted connectors have no stable address.
+# A non-empty list that parses to nothing fails closed.
 LEADS_IP_ALLOWLIST_ENV = "LEADS_IP_ALLOWLIST"
 STAGES_IP_ALLOWLIST_ENV = "STAGES_IP_ALLOWLIST"
 

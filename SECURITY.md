@@ -17,7 +17,7 @@ The project is pre-1.0. Fixes go to `main`.
 The CRM is designed for a single operator behind a TLS-terminating reverse
 proxy. Reports about the intended-absent features (roles and permissions, email)
 are not vulnerabilities. Reports about authentication, session handling,
-API-key checks, the MCP endpoint and its OAuth flow, rate limiting, and data
+API-key checks, rate limiting, and data
 exposure are very welcome.
 
 ## Privacy
@@ -32,7 +32,7 @@ to the database, a leaked API key, a compromised account):
 
 1. **Contain it first.** Revoke a leaked per-user API key in Account
    Settings, or rotate the affected secret (`SECRET_KEY`,
-   `CRM_API_KEY`, `CRM_STAGES_API_KEY`, or `CRM_MCP_API_KEY` — see
+   `CRM_API_KEY`, or `CRM_STAGES_API_KEY` — see
    [`docs/DEPLOY.md`](docs/DEPLOY.md) for how to rotate and redeploy) and
    change any affected account passwords.
 2. **Work out what was exposed.** Which tables/records, how many people, what

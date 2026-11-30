@@ -29,7 +29,7 @@ def _lower(value):
     """Empty means no filter."""
     return (value.strip().lower() or None) if isinstance(value, str) else value
 
-# Filters are case-insensitive like MCP, and listed in OpenAPI. Kept in step with the service by a test.
+# Filters are case-insensitive and listed in OpenAPI. Kept in step with the service by a test.
 StatusQ = Annotated[
     Literal["draft", "active", "paused", "completed", "archived"] | None, BeforeValidator(_lower),
 ]

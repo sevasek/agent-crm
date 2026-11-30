@@ -11,11 +11,8 @@ The production compose file binds the app to `127.0.0.1:${CRM_PORT:-8000}` on
 the host. Put a TLS-terminating reverse proxy in front of that loopback port.
 This file is a minimal Caddy (auto-TLS) example and an nginx equivalent.
 
-Forward **everything** to the app, including `/mcp`, `/oauth/*`, and
-`/.well-known/*`. Those routes use their own keys (or the OAuth flow), so
-**do not** add HTTP basic auth, an extra login, or an IP allowlist at the
-proxy. Hosted MCP connectors have no stable CIDR; allowlisting `/mcp` will
-break them.
+Forward **everything** to the app. `/api/v1` uses its own keys rather than a
+session, so **do not** add HTTP basic auth or an extra login at the proxy.
 
 Set `BASE_URL=https://your.domain` and `SECURE_COOKIES=true` in `.env`.
 `SECRET_KEY` must be a unique random value per instance — not the
@@ -183,9 +180,6 @@ Rotating `SECRET_KEY` this way immediately invalidates every existing session
 cookie and CSRF token for that instance — expected, and the reason to warn
 users first if you're doing it outside a compromise response.
 
-Do not wrap `/mcp` or `/oauth/*` in `basicauth` or `@denied` remote-IP
-matchers.
-
 ## nginx
 
 Terminate TLS with certbot (or your own certificates) and proxy the whole
@@ -218,8 +212,6 @@ server {
         # only — do not put the CRM on an apex that still has HTTP-only
         # subdomains.
         add_header Strict-Transport-Security "max-age=31536000; includeSubDomains" always;
-        # /mcp and /oauth/* use their own keys. Do not add auth or an
-        # allow/deny IP list here — hosted MCP connectors have no stable CIDR.
     }
 }
 ```
@@ -240,7 +232,6 @@ docker compose -f docker-compose.yml -f docker-compose.prod.yml \
   -f docker-compose.traefik.yml up -d --build
 ```
 
-Do not put an IP allowlist on the Traefik router for `/mcp` or `/oauth/*`.
 `LEADS_IP_ALLOWLIST` and `STAGES_IP_ALLOWLIST` are optional app-level lists
 for `POST /api/v1/leads` and `/api/v1/stages` only. Leave them unset unless
 you need them. Set `TRUSTED_PROXIES` to the Docker network Traefik uses so

@@ -319,34 +319,21 @@ def validate_csrf_token(token: str, session_token: str | None = None) -> bool:
 # ==================== Rate limiting (in-memory; one uvicorn worker) ====================
 RATE_LIMIT_WINDOW = 60
 # Unauthenticated / failed-auth caps, keyed on client IP (plus email for login).
-# Successful MCP/API requests use RATE_LIMIT_MAX_AUTH_BY_ACTION instead, keyed
+# Successful API requests use RATE_LIMIT_MAX_AUTH_BY_ACTION instead, keyed
 # on the key/token identity, so a flood of bad keys cannot lock out the agent.
 RATE_LIMIT_MAX_BY_ACTION = {
     "login": 5,
     "leads_api": 30,
     "stages_api": 30,
     "rest_api": 30,
-    # Bots are chatty (initialize + tools/list + several calls per turn).
-    # 120/min is the unauthenticated key-guess cap per IP.
-    "mcp_api": 120,
-    "oauth_register": 10,
-    "oauth_token": 20,
-    "oauth_authorize": 10,
     "default": 5,
 }
 # Authenticated ceilings. Larger than the guess cap so a shared proxy IP
-# does not throttle a busy agent. MCP/API/token keys are per key/token id;
-# successful OAuth register is per IP (see oauth_register note below).
+# does not throttle a busy agent. API keys are per key id.
 RATE_LIMIT_MAX_AUTH_BY_ACTION = {
     "leads_api": 120,
     "stages_api": 120,
     "rest_api": 600,
-    "mcp_api": 600,
-    # Successful register is keyed on IP: each 201 mints a unique client_id.
-    # Successful token is keyed on oauth:{client_id}.
-    # Guess caps stay in RATE_LIMIT_MAX_BY_ACTION (register 10, token 20).
-    "oauth_register": 40,
-    "oauth_token": 80,
 }
 
 _rate_limit_hits: dict[str, deque[float]] = defaultdict(deque)
@@ -394,7 +381,7 @@ def check_rate_limit_retry(key: str, action: str = "default", *, authenticated: 
     (and a full/read-only disk would fail reads that only needed a limit check).
 
     Callers should count failed auth toward the unauthenticated IP bucket, and
-    successful MCP/API requests toward the larger authenticated bucket
+    successful API requests toward the larger authenticated bucket
     (`authenticated=True`, key = key/token id).
     """
     bucket = _rate_limit_bucket(key, action, authenticated)
@@ -433,10 +420,6 @@ def env_key_rate_limit_identity(env_var: str) -> str:
 
 def user_key_rate_limit_identity(key_id: int) -> str:
     return f"userkey:{key_id}"
-
-
-def oauth_rate_limit_identity(client_id: str) -> str:
-    return f"oauth:{client_id or 'token'}"
 
 
 def _digest_api_key(value: str) -> bytes:

@@ -131,4 +131,4 @@ management here — this CRM is built for one person logged in.
 This page is deliberately short. For the fuller day-to-day guide, see
 [Using the CRM](USING.md). For the complete field-by-field reference, see
 [Data model](DATA_MODEL.md). For connecting an agent, see
-[MCP: the agent interface](MCP.md).
+[The crm CLI](CLI.md).

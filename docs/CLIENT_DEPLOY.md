@@ -5,15 +5,13 @@ run. Day-to-day use is [Using the CRM](USING.md).
 
 One CRM process, one sqlite file, one set of secrets, one public hostname.
 A second client on the same VPS is another copy of those four things. It does
-not share a database, admin user, session cookie, or OAuth issuer with any
+not share a database, admin user, or session cookie with any
 other instance, including one you already run for yourself.
 
 Do not copy an `.env` from another instance. `scripts/new-instance.sh`
 generates new secrets and refuses a `SECRET_KEY` that matches a sibling
 under `instances/`. Session cookies are also tied to a per-database
-`install_id`. The OAuth issuer is `BASE_URL`, so two hostnames are two
-issuers. The MCP key is whatever is in that instance's `.env`; a copied
-key would be accepted by both.
+`install_id`.
 
 `scripts/new-instance.sh` prints a systemd timer that runs `scripts/backup.sh`
 for this instance daily at 03:00 — install it (see below). That only
@@ -30,9 +28,7 @@ too.
 - This repo on the VPS, on the commit you intend to run.
 - A DNS name that points at the VPS, for example `crm.client.example`.
 - Caddy or nginx on the host, terminating TLS. Configs are in
-  [`DEPLOY.md`](DEPLOY.md). Forward the whole site, including `/mcp`,
-  `/oauth/*`, and `/.well-known/*`. Do not put basic auth or an IP
-  allowlist on those paths. Hosted connectors have no stable address range.
+  [`DEPLOY.md`](DEPLOY.md). Forward the whole site.
 
 Run the commands below from the repo root, as root, or export `APP_UID` and
 `APP_GID` to your own numeric ids first. The script chowns the data
@@ -43,8 +39,8 @@ image's default is `1000:1000`.
 ## Create the instance
 
 Pick a short lowercase name (`black-diamond`), the client's timezone, and
-the first admin's email. Set the public URL before you start so the OAuth
-issuer is right from the first boot.
+the first admin's email. Set the public URL before you start so `BASE_URL`
+is right from the first boot.
 
 ```bash
 export BASE_URL_HINT=https://crm.client.example
@@ -54,7 +50,7 @@ sudo -E scripts/new-instance.sh black-diamond Australia/Sydney jem@client.exampl
 `sudo -E` keeps `BASE_URL_HINT` and `APP_UID` if you set them. The script:
 
 - writes `instances/black-diamond/.env` (mode 0600) with a new
-  `SECRET_KEY` and `CRM_MCP_API_KEY`; make bot keys in Account Settings
+  `SECRET_KEY`; make bot keys in Account Settings
 - allocates the next free `CRM_PORT` (from 8000) and
   `COMPOSE_PROJECT_NAME=crm-black-diamond`
 - chowns `instances/black-diamond/data` and starts compose against that
@@ -96,27 +92,11 @@ customer's subdomain send its cookie to a sibling. The app sends HSTS
 covers names under the CRM hostname only. Do not serve the CRM on an apex
 domain that still has HTTP-only subdomains.
 
-## Connect the Grok bot
+## Connect a bot
 
-The connector talks to this instance only. Nothing in the app is pinned to
-one operator's domain.
-
-1. The MCP secret is `CRM_MCP_API_KEY` in `instances/black-diamond/.env`.
-   Leave it there. Do not reuse another instance's key.
-2. In Grok, add a custom connector whose URL is
-   `https://crm.client.example/mcp`.
-3. Grok opens `/oauth/authorize` on that host. The page shows the redirect
-   URL the code will be sent to. Check it is the client you meant.
-4. Approve it while logged in as this instance's admin, or paste this
-   instance's `CRM_MCP_API_KEY`.
-5. A successful handshake can call MCP. A key or token from another
-   instance is rejected.
-
-`/.well-known/oauth-authorization-server` on that hostname must show
-`"issuer": "https://crm.client.example"`. If it shows a different host,
-`BASE_URL` is wrong. Edit the instance `.env` and recreate the container
-(see Updates). Do not `docker restart` after an `.env` change: restart
-keeps the old environment.
+A bot uses the REST API (`/api/v1`) with a key made by this instance's admin
+in Account Settings → API keys. Keys belong to one instance; one from another
+instance is rejected. See the `crm` CLI in [`CLI.md`](CLI.md).
 
 ## Updates
 
@@ -157,7 +137,7 @@ a single `.env` plus:
 docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --build
 ```
 
-Generate `SECRET_KEY` and `CRM_MCP_API_KEY` with
+Generate `SECRET_KEY` with
 `python3 -c "import secrets; print(secrets.token_hex(32))"`. Set
 `BASE_URL`, `SECURE_COOKIES=true`, `TZ`, and `TRUSTED_PROXIES` as in
 [`.env.example`](../.env.example). Create the admin with

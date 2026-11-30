@@ -7,7 +7,7 @@ from app.services.auth import (
     check_rate_limit,
     clear_rate_limits,
     env_key_rate_limit_identity,
-    oauth_rate_limit_identity,
+    user_key_rate_limit_identity,
 )
 
 
@@ -46,19 +46,12 @@ def test_default_action_allows_5_then_rejects_6th(client):
     assert check_rate_limit(key) is False
 
 
-def test_mcp_api_allows_120_then_rejects_121st(client):
-    key = "10.0.0.21"
-    for i in range(120):
-        assert check_rate_limit(key, action="mcp_api") is True, f"call {i + 1} should pass"
-    assert check_rate_limit(key, action="mcp_api") is False
-
-
-def test_mcp_and_leads_api_buckets_are_independent(client):
+def test_rest_and_leads_api_buckets_are_independent(client):
     key = "10.0.0.22"
     for _ in range(30):
         assert check_rate_limit(key, action="leads_api") is True
     assert check_rate_limit(key, action="leads_api") is False
-    assert check_rate_limit(key, action="mcp_api") is True
+    assert check_rate_limit(key, action="rest_api") is True
 
 
 def test_stages_api_allows_30_then_rejects_31st(client):
@@ -163,32 +156,6 @@ def test_unknown_action_uses_default_cap(client):
     assert check_rate_limit(key, action="not-a-real-action") is False
 
 
-def test_failed_mcp_auth_does_not_lock_out_valid_key(client, monkeypatch):
-    monkeypatch.setenv("CRM_MCP_API_KEY", "real-mcp-key")
-    unauth_cap = RATE_LIMIT_MAX_BY_ACTION["mcp_api"]
-    ping = {"jsonrpc": "2.0", "id": 1, "method": "ping"}
-    for _ in range(unauth_cap):
-        resp = client.post(
-            "/mcp",
-            json=ping,
-            headers={"Authorization": "Bearer wrong", "Accept": "application/json"},
-        )
-        assert resp.status_code == 401, resp.text
-    blocked = client.post(
-        "/mcp",
-        json=ping,
-        headers={"Authorization": "Bearer wrong", "Accept": "application/json"},
-    )
-    assert blocked.status_code == 429
-    allowed = client.post(
-        "/mcp",
-        json=ping,
-        headers={"X-API-Key": "real-mcp-key", "Accept": "application/json"},
-    )
-    assert allowed.status_code == 200
-    assert allowed.json()["result"] == {}
-
-
 def test_failed_leads_auth_does_not_lock_out_valid_key(client, monkeypatch):
     monkeypatch.setenv("CRM_API_KEY", "real-leads-key")
     from app.services.catalog import create_service
@@ -208,16 +175,16 @@ def test_failed_leads_auth_does_not_lock_out_valid_key(client, monkeypatch):
     assert allowed.json()["results"][0]["status"] == "created"
 
 
-def test_authenticated_mcp_bucket_is_larger_than_unauth(client):
-    identity = env_key_rate_limit_identity("CRM_MCP_API_KEY")
-    unauth_cap = RATE_LIMIT_MAX_BY_ACTION["mcp_api"]
-    auth_cap = RATE_LIMIT_MAX_AUTH_BY_ACTION["mcp_api"]
+def test_authenticated_rest_bucket_is_larger_than_unauth(client):
+    identity = user_key_rate_limit_identity(1)
+    unauth_cap = RATE_LIMIT_MAX_BY_ACTION["rest_api"]
+    auth_cap = RATE_LIMIT_MAX_AUTH_BY_ACTION["rest_api"]
     assert auth_cap > unauth_cap
     for i in range(auth_cap):
-        assert check_rate_limit(identity, action="mcp_api", authenticated=True) is True, i
-    assert check_rate_limit(identity, action="mcp_api", authenticated=True) is False
+        assert check_rate_limit(identity, action="rest_api", authenticated=True) is True, i
+    assert check_rate_limit(identity, action="rest_api", authenticated=True) is False
     # Filling the auth bucket must not fill the IP guess bucket.
-    assert check_rate_limit("10.0.0.9", action="mcp_api") is True
+    assert check_rate_limit("10.0.0.9", action="rest_api") is True
 
 
 def test_login_succeeds_after_failed_attempts(client):
@@ -295,39 +262,3 @@ def test_rate_limiter_does_not_write_sqlite(client):
             )
         }
     assert tables == set()
-
-
-def test_oauth_register_allows_10_then_rejects_11th(client):
-    key = "10.0.0.31"
-    for i in range(10):
-        assert check_rate_limit(key, action="oauth_register") is True, i
-    assert check_rate_limit(key, action="oauth_register") is False
-
-
-def test_oauth_token_allows_20_then_rejects_21st(client):
-    key = "10.0.0.32"
-    for i in range(20):
-        assert check_rate_limit(key, action="oauth_token") is True, i
-    assert check_rate_limit(key, action="oauth_token") is False
-
-
-def test_authenticated_oauth_token_bucket_is_larger_than_unauth(client):
-    identity = oauth_rate_limit_identity("client-abc")
-    unauth_cap = RATE_LIMIT_MAX_BY_ACTION["oauth_token"]
-    auth_cap = RATE_LIMIT_MAX_AUTH_BY_ACTION["oauth_token"]
-    assert auth_cap > unauth_cap
-    for i in range(auth_cap):
-        assert check_rate_limit(identity, action="oauth_token", authenticated=True) is True, i
-    assert check_rate_limit(identity, action="oauth_token", authenticated=True) is False
-    assert check_rate_limit("10.0.0.33", action="oauth_token") is True
-
-
-def test_authenticated_oauth_register_bucket_is_per_ip(client):
-    key = "10.0.0.34"
-    unauth_cap = RATE_LIMIT_MAX_BY_ACTION["oauth_register"]
-    auth_cap = RATE_LIMIT_MAX_AUTH_BY_ACTION["oauth_register"]
-    assert auth_cap > unauth_cap
-    for i in range(auth_cap):
-        assert check_rate_limit(key, action="oauth_register", authenticated=True) is True, i
-    assert check_rate_limit(key, action="oauth_register", authenticated=True) is False
-    assert check_rate_limit(key, action="oauth_register") is True

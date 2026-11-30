@@ -145,6 +145,14 @@ def test_rate_limit_applies_to_new_routes(client, keys, monkeypatch):
     assert "Retry-After" in limited.headers
 
 
+def test_failed_auth_does_not_lock_out_a_valid_key(client, keys):
+    bad = {"X-API-Key": "crm_wrong"}
+    for _ in range(auth_service.RATE_LIMIT_MAX_BY_ACTION["rest_api"]):
+        assert client.get("/api/v1/partners", headers=bad).status_code == 401
+    assert client.get("/api/v1/partners", headers=bad).status_code == 429
+    assert client.get("/api/v1/partners", headers=keys["read"]).status_code == 200
+
+
 def test_insufficient_scope_403s_count_in_the_keys_own_bucket(client, keys):
     # stages_api allows 120 authenticated requests a minute per key.
     limit = auth_service.RATE_LIMIT_MAX_AUTH_BY_ACTION["stages_api"]

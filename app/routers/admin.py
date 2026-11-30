@@ -1470,7 +1470,7 @@ async def change_deal_stage(
     deal = get_deal(deal_id)
     old_stage = deal["stage"] if deal else None
     parsed_position = _safe_int(position) if str(position).strip() != "" else None
-    # Mirror the MCP guard: only active opportunities change stage over HTTP.
+    # Mirror the API guard: only active opportunities change stage over HTTP.
     # Leads must be converted first; lost records must be restored first.
     if (
         deal
@@ -2564,7 +2564,7 @@ async def delete_tag_submit(
 
 # ==================== Campaigns ====================
 # Membership is the deal tag campaign:<slug>, not a column on deals.
-# Pages and MCP both read metrics_for_campaign so the numbers match.
+# Pages and the API both read metrics_for_campaign so the numbers match.
 
 PACE_LABELS = {"ahead": "Ahead", "on_track": "On track", "behind": "Behind"}
 CHANNEL_CHOICES = (("phone", "Phone"), ("email", "Email"), ("text", "Text"))

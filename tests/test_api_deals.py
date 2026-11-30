@@ -228,6 +228,29 @@ def test_lost_deal_cannot_change_stage_or_owner_until_restored(client, rw, world
     assert client.post(f"/api/v1/deals/{deal_id}/restore", headers=rw).json()["error"] == "not_lost"
 
 
+def test_outcome_and_disqualified_flag_follow_the_lost_reason(client, rw, world):
+    deal_id = create_deal(world["partner_id"], world["service_id"])
+    url = f"/api/v1/deals/{deal_id}"
+    deal = client.get(url, headers=rw).json()["deal"]
+    assert (deal["outcome"], deal["is_disqualified"]) == ("open", False)
+
+    client.put(f"{url}/stage", json={"stage": "won"}, headers=rw)
+    deal = client.get(url, headers=rw).json()["deal"]
+    assert (deal["outcome"], deal["is_disqualified"]) == ("won", False)
+
+    lost = client.post(f"{url}/lost", json={"lost_reason": "No budget"}, headers=rw).json()["deal"]
+    assert (lost["outcome"], lost["is_disqualified"]) == ("lost", False)
+
+    # Re-marking with another reason keeps the original close time.
+    dq = client.post(f"{url}/lost", json={"lost_reason": "Disqualified"}, headers=rw).json()["deal"]
+    assert (dq["outcome"], dq["is_disqualified"]) == ("disqualified", True)
+    assert dq["closed_at"] == lost["closed_at"] and dq["lost_reason"] == "Disqualified"
+
+    row = next(d for d in client.get("/api/v1/deals?include_lost=true", headers=rw).json()["deals"]
+               if d["id"] == deal_id)
+    assert (row["outcome"], row["is_disqualified"]) == ("disqualified", True)
+
+
 def test_mark_lost_errors(client, rw, world):
     deal_id = create_deal(world["partner_id"], world["service_id"])
     unknown = client.post(f"/api/v1/deals/{deal_id}/lost", json={"lost_reason": "zzz-unknown"}, headers=rw)

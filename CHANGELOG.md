@@ -96,6 +96,9 @@ as `vX.Y.Z` and `latest`, as documented in the README.
   deprecated in the README and docs index (removal in #220).
 - MCP `list_tags` includes tags that are defined but on no deal yet
   (`count` 0). It used to list only tags in use.
+- `/docs`, `/redoc` and `/openapi.json` are hidden when `BASE_URL` is https or
+  `SECURE_COOKIES` is on, unless `DISABLE_DOCS` says otherwise. Setting an API
+  key env var no longer hides them on its own.
 
 ### Deprecated
 
@@ -103,6 +106,14 @@ as `vX.Y.Z` and `latest`, as documented in the README.
   Settings instead. Both still work and log a warning; they are removed
   together with MCP (#220). New instances from `scripts/new-instance.sh` no
   longer get them.
+
+### Removed
+
+- MCP and the OAuth server (part of #220, closes #177): `POST /mcp`, `/oauth/*`,
+  `/.well-known/*`, the `CRM_MCP_API_KEY` setting, and `docs/MCP.md`. Use the
+  REST API or the `crm` CLI. Migration 18 drops the `mcp_oauth_clients` and
+  `mcp_oauth_used_codes` tables. Reverse proxies no longer need to forward
+  those paths.
 
 ### Fixed
 

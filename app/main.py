@@ -15,7 +15,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from app.routers.api_common import api_http_exception_handler, api_validation_handler
 from app.routers import (
     admin, auth, api, api_activities, api_campaigns, api_config, api_deals, api_leads, api_metrics, api_schema,
-    api_partners, api_tasks, mcp, oauth,
+    api_partners, api_tasks,
 )
 from app.routers.auth import get_current_user, session_cookie_name
 from app.services.auth import generate_csrf_token, maybe_bootstrap_admin, should_use_secure_cookies
@@ -29,7 +29,6 @@ logging.basicConfig(level=logging.INFO, format='%(asctime)s - %(name)s - %(level
 logger = logging.getLogger(__name__)
 
 _INSECURE_SECRET_KEYS = {"dev-secret-change-in-prod"}
-_API_KEY_ENVS = ("CRM_API_KEY", "CRM_STAGES_API_KEY", "CRM_MCP_API_KEY")
 
 # BEGIN IMMEDIATE + rollback (the DB probe in /health) never dirties a page,
 # so it stays healthy on a full disk right up until a real write fails.
@@ -56,10 +55,6 @@ def _production_intent() -> bool:
     return should_use_secure_cookies() or os.getenv("BASE_URL", "").startswith("https://")
 
 
-def _api_keys_configured() -> bool:
-    return any(os.getenv(name, "").strip() for name in _API_KEY_ENVS)
-
-
 def _explicit_disable_docs() -> bool | None:
     raw = os.getenv("DISABLE_DOCS")
     if raw is None or not raw.strip():
@@ -71,14 +66,12 @@ def _docs_disabled() -> bool:
     """Hide Swagger/ReDoc/OpenAPI unless this is clearly local-only.
 
     DISABLE_DOCS=true always hides; DISABLE_DOCS=false always shows.
-    Unset: hide when production-intent (Secure cookies / https BASE_URL)
-    or any CRM_*_KEY is set — an http BASE_URL leftover must not keep
-    the schema public on a box that already has API keys.
+    Unset: hide when production-intent (Secure cookies / https BASE_URL).
     """
     explicit = _explicit_disable_docs()
     if explicit is not None:
         return explicit
-    return _production_intent() or _api_keys_configured()
+    return _production_intent()
 
 
 def _check_secret_key():
@@ -210,8 +203,6 @@ def create_app() -> FastAPI:
     application.include_router(api_schema.router)
     application.add_exception_handler(RequestValidationError, api_validation_handler)
     application.add_exception_handler(StarletteHTTPException, api_http_exception_handler)
-    application.include_router(mcp.router)
-    application.include_router(oauth.router)
 
     @application.middleware("http")
     async def security_headers(request: Request, call_next):
@@ -233,7 +224,7 @@ def create_app() -> FastAPI:
                 # Catch here so every 500 still gets the headers below. Re-raising
                 # would skip this middleware and leave Starlette's bare 500.
                 logger.exception("Unhandled error on %s", request.url.path)
-                if request.url.path.startswith("/api") or request.url.path == "/mcp":
+                if request.url.path.startswith("/api"):
                     response = JSONResponse({"error": "server_error"}, status_code=500)
                 else:
                     response = Response("Internal Server Error", status_code=500)
@@ -242,7 +233,7 @@ def create_app() -> FastAPI:
         # Not no-referrer: that makes browsers send "Origin: null" on form POSTs,
         # which _cross_site_cookie_request rejects.
         response.headers["Referrer-Policy"] = "same-origin"
-        # setdefault: a route may widen the policy (see csp_allowing_form_redirect).
+        # setdefault: a route may set its own policy.
         response.headers.setdefault("Content-Security-Policy", CONTENT_SECURITY_POLICY)
         if _production_intent():
             response.headers["Strict-Transport-Security"] = HSTS_HEADER

@@ -76,27 +76,6 @@ def test_expired_one_time_password_cannot_log_in(client, db):
     assert "expired" not in wrong.text
 
 
-def test_one_time_session_cannot_authorize_oauth(client, db, monkeypatch):
-    from tests.test_mcp_oauth import _enable, _pkce, _register
-
-    _enable(monkeypatch)
-    create_user("otp@example.com", "OTP", "one-time-pass", one_time=True)
-    _login(client)
-    _, challenge = _pkce()
-    registered, redirect = _register(client, monkeypatch)
-    form = {
-        "client_id": registered["client_id"], "redirect_uri": redirect,
-        "code_challenge": challenge, "code_challenge_method": "S256", "state": "s",
-    }
-    page = client.get("/oauth/authorize", params=form, follow_redirects=False)
-    assert page.headers["location"] == "/settings#password"
-    submitted = client.post("/oauth/authorize", data={
-        **form, "csrf_token": generate_csrf_token(client.cookies.get("session")),
-    }, follow_redirects=False)
-    assert submitted.status_code == 401
-    assert "code=" not in submitted.headers.get("location", "")
-
-
 def test_reset_password_issues_new_one_time_and_logs_out(db):
     user_id = create_user("otp@example.com", "OTP", "one-time-pass", one_time=True)
     _expire()

@@ -202,7 +202,7 @@ def test_lead_ingest_has_request_and_response_models_in_openapi(client):
     }
     assert "LeadResult" in spec["components"]["schemas"]
     item = body["properties"]["leads"]["items"]
-    assert item["required"] == ["name"] and "linkedin_url" in item["properties"]
+    assert "required" not in item and "linkedin_url" in item["properties"]
     assert "$defs" not in json.dumps(body) and "$ref" not in json.dumps(body)
     assert op["security"] and "X-API-Key" in json.dumps(spec["components"]["securitySchemes"])
 
@@ -219,3 +219,8 @@ def test_settings_page_creates_key_with_chosen_scope(logged_in_client):
         data={"label": "bad", "scope": "root", "csrf_token": csrf},
     )
     assert [(k["label"], k["scope"]) for k in api_keys.list_api_keys(1)] == [("stage bot", "admin")]
+
+
+def test_non_ascii_api_key_is_401_not_500(client, db):
+    resp = client.get("/api/v1/stages", headers={"X-API-Key": b"caf\xe9"})
+    assert resp.status_code == 401

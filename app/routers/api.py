@@ -57,11 +57,11 @@ class LeadIn(BaseModel):
     """One lead. Only these fields are kept (`ALLOWED_LEAD_KEYS`); others are dropped. Values are
     coerced, not rejected: a bad item comes back as `status: invalid` instead of failing the batch."""
     model_config = ConfigDict(extra="allow")
-    name: str
+    name: str | None = Field(None, description="One of `name` or `company_name` is required")
     email: str | None = None
-    company_name: str | None = None
+    company_name: str | None = Field(None, description="One of `name` or `company_name` is required")
     is_company: bool | None = None
-    type: str | None = Field(None, description="`lead` (default) or `opportunity`")
+    type: str | None = Field(None, description="`lead` (default) or `opportunity`; an opportunity needs a valid `service_slug`, else `invalid_service`")
     service_slug: str | None = None
     phone: str | None = None
     title: str | None = None

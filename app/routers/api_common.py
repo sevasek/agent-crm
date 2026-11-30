@@ -61,7 +61,7 @@ class Out(BaseModel):
 
 
 class DeleteOut(Out):
-    """200 body of every delete. `deleted` always has `id`; the lists are empty when there is nothing to report."""
+    """200 body of every delete. `deleted` has `id` except for a tag (no numeric id); the lists are empty when there is nothing to report."""
     deleted: dict[str, int]
     merge_sources_unlinked: list[int] = []
     merge_targets: list[int] = []

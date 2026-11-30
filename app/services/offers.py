@@ -109,7 +109,7 @@ def get_offer(offer_id):
 
 
 def find_offer(name: str, service_id=None):
-    name = (name or "").strip()
+    name = sanitize_text(name, max_len=120)  # the form create_offer stores
     if not name:
         return None
     with get_db() as db:

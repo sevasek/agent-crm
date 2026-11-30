@@ -11,6 +11,7 @@ JSON to {URL}/api/v1/leads. --dry-run parses and prints, and writes nothing.
 import argparse
 import json
 import os
+import re
 import sys
 import urllib.error
 import urllib.parse
@@ -132,6 +133,9 @@ def inject_in_process(leads):
     return results
 
 
+_CONTROL = re.compile("[\x00-\x1f\x7f-\x9f\u200b-\u200f\u202a-\u202e\u2066-\u2069]")
+
+
 class _NoRedirect(urllib.request.HTTPRedirectHandler):
     """Never follow a redirect: it would carry X-API-Key to another host."""
 
@@ -186,8 +190,11 @@ def inject_http(base_url, leads, api_key):
             raw = response.read().decode("utf-8")
     except urllib.error.HTTPError as exc:
         raw = exc.read().decode("utf-8", errors="replace") if exc.fp else ""
+        if exc.code in (301, 302, 303, 307, 308):
+            where = _CONTROL.sub(" ", str(exc.headers.get("Location")))
+            return exc.code, None, f"HTTP {exc.code}: refusing to follow a redirect to {where}"
         if 300 <= exc.code < 400:
-            return exc.code, None, f"HTTP {exc.code}: refusing to follow a redirect to {exc.headers.get('Location')}"
+            return exc.code, None, f"HTTP {exc.code}: unexpected status"
         return exc.code, None, raw or f"HTTP {exc.code}"
     except urllib.error.URLError as exc:
         return None, None, f"HTTP request failed: {exc.reason}"

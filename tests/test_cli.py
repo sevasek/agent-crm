@@ -350,7 +350,19 @@ def test_redirected_schema_fetch_fails_too(redirecting, capsys):
     assert target.seen == []
 
 
-def test_inject_leads_http_refuses_redirects_and_remote_http(redirecting, capsys, monkeypatch):
+@pytest.mark.parametrize("status", [301, 302, 307])
+def test_inject_leads_http_refuses_redirects(redirecting, capsys, monkeypatch, status):
+    redirector, target = redirecting
+    redirector.status = status
+    mod = load_script("inject_leads")
+    monkeypatch.setenv("CRM_KEY", "secret")
+    fixture = REPO / "tests" / "fixtures" / "leads" / "example.json"
+    assert mod.run(["--http", f"http://127.0.0.1:{redirector.server_port}", str(fixture)]) == 1
+    assert "redirect" in capsys.readouterr().err
+    assert target.seen == [], "the other host must receive nothing"
+
+
+def test_inject_leads_http_refuses_remote_http(redirecting, capsys, monkeypatch):
     redirector, target = redirecting
     redirector.status = 307
     mod = load_script("inject_leads")
@@ -380,6 +392,49 @@ def test_array_body_flag_repeats_or_takes_json(run):
     assert run("partners", "update-tags", str(pid), "--add-tags", "hot", "--add-tags", "east")[0] == 0
     assert run("partners", "update-tags", str(pid), "--add-tags", '["cold"]')[0] == 0
     assert {"hot", "east", "cold"} <= set(tags_for_partner(pid))
+
+
+def test_control_characters_are_cleaned_in_table_keys_and_error_lines(capsys):
+    out = crm.render({"k\x1b[31m": [{"na\x1bme": "v"}], "plain\x1b": "x"})
+    assert "\x1b" not in out and "na me" in out
+    crm.report_error(400, {"error": "bad\x1b[31mcode", "message": "m\x1b]0;t\x07"}, "", {})
+    err = capsys.readouterr().err
+    assert "\x1b" not in err and "\x07" not in err
+    crm.report_error(500, None, "text\x1b[2J", {})
+    assert "\x1b" not in capsys.readouterr().err
+
+
+def test_bidi_and_zero_width_characters_are_cleaned():
+    assert crm.clean("a‮b⁦c⁩d​e‏f") == "a b c d e f"
+
+
+def test_inject_leads_cleans_the_redirect_location():
+    mod = load_script("inject_leads")
+    assert mod._CONTROL.sub(" ", "http://x/\x1b[31m‮") == "http://x/ [31m "
+
+
+def test_unexpected_3xx_is_not_called_a_redirect(capsys):
+    crm.report_error(304, None, "", {"location": "http://other"})
+    err = capsys.readouterr().err
+    assert "unexpected" in err and "redirect" not in err
+    crm.report_error(302, None, "", {"location": "http://other"})
+    assert "redirect to http://other" in capsys.readouterr().err
+    crm.report_error(404, {"error": "not_found"}, "", {})
+    assert "added or removed recently" in capsys.readouterr().err
+
+
+def test_body_field_named_help_is_reachable_only_with_data():
+    props = {"help": {"type": "string"}, "json": {"type": "string"}, "name": {"type": "string"}}
+    spec = {"paths": {"/api/v1/things": {"post": {
+        "summary": "Make a thing",
+        "requestBody": {"content": {"application/json": {"schema": {"type": "object", "properties": props}}}},
+    }}}, "components": {}}
+    parser = crm.build_parser(crm.operations(spec))  # does not raise on the clash
+    args = parser.parse_args(["things", "create", "--name", "n", "--data", '{"help": "me"}'])
+    assert crm.build_request(args, BASE)[2] == {"help": "me", "name": "n"}
+    with pytest.raises(SystemExit) as exc:
+        parser.parse_args(["things", "create", "--help"])
+    assert exc.value.code == 0
 
 
 def test_body_field_named_body_keeps_its_flag(run):

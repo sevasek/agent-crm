@@ -31,6 +31,7 @@ CACHE_SECONDS = 3600
 API_PREFIX = "/api/v1"
 SCHEMA_PATH = API_PREFIX + "/openapi.json"
 INGEST = ("leads", "ingest")  # POST /api/v1/leads: the lead create path (ARCHITECTURE 5a)
+REDIRECTS = (301, 302, 303, 307, 308)
 LOCAL_HOSTS = ("localhost", "127.0.0.1", "::1")
 
 STATIC_HELP = """usage: crm <resource> <action> [ID...] [--flags]
@@ -249,7 +250,7 @@ def build_parser(ops):
         ap.add_argument("--json", dest="raw", action="store_true",
                         help="print the raw JSON response, with full values (the readable view cuts long text)")
         ap.add_argument("--refresh", action="store_true", help=argparse.SUPPRESS)
-        used = {"--json", "--refresh", "--data"}
+        used = {"--json", "--refresh", "--data", "--help"}
         for p in op["params"]:
             if p["in"] == "path":
                 ap.add_argument(f"path__{p['name']}", metavar=p["name"], help=p.get("description", ""))
@@ -317,7 +318,8 @@ def build_request(args, url):
     return op["method"], url + path + ("?" + urllib.parse.urlencode(query, doseq=True) if query else ""), body
 
 
-CONTROL = re.compile(r"[\x00-\x1f\x7f-\x9f]")
+# C0/C1 controls, zero-width marks and bidi overrides (which can reorder text on screen)
+CONTROL = re.compile("[\x00-\x1f\x7f-\x9f\u200b-\u200f\u202a-\u202e\u2066-\u2069]")
 
 
 def clean(text):
@@ -354,8 +356,10 @@ def report_error(status, payload, text, headers):
     is_obj = isinstance(payload, dict)
     code = payload.get("error", f"http_{status}") if is_obj else f"http_{status}"
     msg = payload.get("message") if is_obj else text[:200]
-    if 300 <= status < 400:
+    if status in REDIRECTS:
         code, msg = "redirect", f"refusing to follow a redirect to {headers.get('location', '(no Location)')}"
+    elif 300 <= status < 400:
+        code, msg = "unexpected_status", f"unexpected HTTP status {status}"
     if status == 429 and headers.get("retry-after"):
         msg = f"retry after {headers['retry-after']} s" + (f" ({msg})" if msg else "")
     print(clean(f"error: {code} (HTTP {status}){': ' + str(msg) if msg else ''}"), file=sys.stderr)
@@ -366,7 +370,7 @@ def report_error(status, payload, text, headers):
     elif status == 403:
         print("hint: the key's scope is too low (read < write < admin); use a key with a higher scope.", file=sys.stderr)
     elif status in (404, 405):
-        print("hint: if the endpoint itself is missing (not just the record), run with --refresh: the cached schema may be stale.",
+        print("hint: if this command was added or removed recently, run with --refresh.",
               file=sys.stderr)
 
 

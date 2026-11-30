@@ -7,7 +7,8 @@ services, templates), `scripts/` (CLI jobs), `tests/`.
 
 ```
 Browser (operator) ─┐
-Scripts / bots ─────┼─→ FastAPI app ─→ services ─→ sqlite (one file)
+Scripts / bots ─────┤
+crm CLI (REST) ─────┼─→ FastAPI app ─→ services ─→ sqlite (one file)
 MCP clients ────────┘   (routers)      (app/services)   (app/database.py)
                                      ↘ outbound webhooks (optional)
 scripts/*.py (cron, import) ─────────→ services ─→ sqlite
@@ -25,6 +26,7 @@ One process, one sqlite database. No queue, no second service.
 | `app/routers/api_common.py`, `api_<group>.py` | `/api/v1` shared auth/body/pagination helpers, and one router per resource group (partners, deals, ...) |
 | `app/serialize.py` | Compact JSON shapes for partners, deals and activities, shared by REST and MCP |
 | `services/api_keys.py` | Per-user API keys and their scope (`read` < `write` < `admin`) |
+| `scripts/crm.py` | `crm` CLI: stdlib-only client that builds its commands from `/openapi.json` and calls `/api/v1` (no endpoint list of its own; `docs/CLI.md`) |
 | `app/routers/mcp.py`, `app/mcp/` | `/mcp` agent endpoint (being removed, #220) |
 | `app/routers/oauth.py`, `services/mcp_oauth.py` | OAuth 2.1 server for hosted MCP connectors (being removed, #220) |
 | `app/services/*` | All business rules: partners, deals, leads, stages, campaigns, scoring |
@@ -34,6 +36,7 @@ One process, one sqlite database. No queue, no second service.
 
 ```
 routers / mcp / scripts → services → database
+crm CLI → /api/v1 (HTTP only; imports nothing from app/)
 ```
 
 - ✕ Routers, MCP tools and scripts must not run SQL themselves for business
@@ -51,6 +54,8 @@ Existing exceptions are tracked in #223: `services/deal_tags.py` imports from
   service → sqlite → redirect/re-render.
 - **Bot/script call:** `X-API-Key` → `api.py` (IP allowlist → key + scope
   check → rate limit → body cap) → service → sqlite → JSON.
+- **CLI call:** `crm <resource> <action>` → `GET /openapi.json` (cached) to
+  find the endpoint → `/api/v1` with `X-API-Key` (from `CRM_KEY`) → as a bot call.
 - **Agent call (legacy):** Bearer key or OAuth token → `mcp.py` → tool in
   `app/mcp/` → service → sqlite.
 - **Side effects:** a stage change runs saved stage automations; nurture,

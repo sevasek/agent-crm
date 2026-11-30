@@ -138,7 +138,10 @@ def _leads_url(base_url):
 def inject_http(base_url, leads, api_key):
     """POST the payload. Returns (http_status, results_or_none, error_message)."""
     if not api_key:
-        return 401, None, "CRM_API_KEY is unset; HTTP inject refused (fails closed, same as 401)"
+        return 401, None, (
+            "CRM_KEY is unset; HTTP inject refused. Create a write-scope key in "
+            "Account Settings and export it as CRM_KEY."
+        )
 
     url = _leads_url(base_url)
     body = json.dumps(payload_from_leads(leads)).encode("utf-8")
@@ -175,12 +178,21 @@ def inject_http(base_url, leads, api_key):
     return status, results, None
 
 
+def http_key():
+    """CRM_KEY (a per-user write-scope key); CRM_API_KEY is the deprecated fallback."""
+    key = os.getenv("CRM_KEY", "")
+    if not key and os.getenv("CRM_API_KEY"):
+        print("warning: CRM_API_KEY is deprecated; use CRM_KEY", file=sys.stderr)
+        key = os.getenv("CRM_API_KEY", "")
+    return key
+
+
 def run(argv=None):
     parser = argparse.ArgumentParser(
         prog="inject_leads.py",
         description=(
             "Inject leads from JSON. Default is in-process (calls ingest_lead after "
-            "init_db). --http POSTs to {URL}/api/v1/leads with X-API-Key from CRM_API_KEY."
+            "init_db). --http POSTs to {URL}/api/v1/leads with X-API-Key from CRM_KEY (a write-scope key from Account Settings)."
         ),
         epilog=USAGE,
         formatter_class=argparse.RawDescriptionHelpFormatter,
@@ -225,7 +237,7 @@ def run(argv=None):
 
     if args.http:
         status, results, http_error = inject_http(
-            args.http, leads, os.getenv("CRM_API_KEY", ""),
+            args.http, leads, http_key(),
         )
         if results is None:
             print(http_error or f"HTTP {status}", file=sys.stderr)

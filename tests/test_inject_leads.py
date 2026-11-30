@@ -259,10 +259,11 @@ def test_http_401_exits_one(monkeypatch, capsys):
 
 def test_http_unset_api_key_exits_one(monkeypatch, capsys):
     monkeypatch.delenv("CRM_API_KEY", raising=False)
+    monkeypatch.delenv("CRM_KEY", raising=False)
     code = CLI.run(["--http", "http://127.0.0.1:8000", str(FIXTURE)])
     captured = capsys.readouterr()
     assert code == 1
-    assert "CRM_API_KEY" in captured.err
+    assert "CRM_KEY" in captured.err and "write-scope" in captured.err
 
 
 def test_http_200_created_exits_zero(monkeypatch, capsys):

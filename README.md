@@ -42,32 +42,26 @@ Open http://localhost:8000 and log in.
 
 ## Connect an agent
 
-Generate a key, put it in `.env` as `CRM_MCP_API_KEY`, and recreate the container
-(a plain restart does not reload `.env`):
+Agents use the REST API (`/api/v1`, documented at `/docs`) or the `crm` CLI,
+which wraps it. Create a key in **Account Settings → API keys** (`read`,
+`write` or `admin` scope), then:
 
 ```bash
-python -c "import secrets; print(secrets.token_hex(32))"
-docker compose up -d
+export CRM_URL=http://localhost:8000 CRM_KEY=<your key>
+python scripts/crm.py calls queue                      # today's call queue
+python scripts/crm.py partners list --q acme           # search before you create
+python scripts/crm.py deals set-stage 12 --stage won
+python scripts/crm.py deals list --json                # raw JSON for a script
 ```
 
-Then point any MCP client at `http://localhost:8000/mcp` (Streamable HTTP) with
-`Authorization: Bearer <key>`. Check it works:
+Commands are generated from `/openapi.json`, so every endpoint has one. Config,
+naming rules and workflows: [`docs/CLI.md`](docs/CLI.md). An agent can search
+contacts, pull the call queue, record call outcomes, log activities and move
+deals. Tell it to search before it creates; partner updates fill empty fields
+instead of overwriting yours.
 
-```bash
-curl -sS http://localhost:8000/mcp \
-  -H "Content-Type: application/json" -H "Accept: application/json" \
-  -H "Authorization: Bearer $CRM_MCP_API_KEY" \
-  -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}'
-```
-
-An agent can search contacts (`search_partners`), pull today's queue
-(`get_call_queue`), log what happened (`record_call_outcome`, `log_activity`),
-and move deals (`set_deal_stage`). It cannot delete records, send email, manage
-users, or reshape the pipeline. Tools tell the agent to search before it creates,
-and updates fill empty fields instead of overwriting yours.
-
-Hosted connectors that need OAuth 2.1 with PKCE can use `/oauth/authorize`.
-Full tool list, auth and limits: [`docs/MCP.md`](docs/MCP.md).
+MCP (`/mcp`, `/oauth/*`) is deprecated and will be removed (#220); see
+[`docs/MCP.md`](docs/MCP.md) only if you still depend on it.
 
 ## What's inside
 
@@ -242,6 +236,7 @@ export BACKUP_DIR=instances/acme/backups
 `POST /api/v1/leads` with `X-API-Key: <key>` (header only), or from the CLI.
 Create the key in **Account Settings → API keys** with the `write` scope.
 The shared `CRM_API_KEY` env secret still works but is deprecated.
+`inject_leads.py --http URL` reads its key from `CRM_KEY`.
 Each item may set `"type": "lead"` (default) or `"type": "opportunity"`.
 Default ingest creates a **lead** and does not create a partner. Jobs that
 still need a partner and an opportunity must send `"type": "opportunity"`
@@ -250,6 +245,7 @@ or pass `--type opportunity`.
 ```bash
 python scripts/inject_leads.py --dry-run tests/fixtures/leads/example.json
 python scripts/inject_leads.py tests/fixtures/leads/example.json
+python scripts/crm.py leads ingest leads.json   # over the API, with CRM_URL / CRM_KEY
 python scripts/inject_leads.py --type opportunity tests/fixtures/leads/example.json
 ```
 

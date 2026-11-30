@@ -80,6 +80,13 @@ as `vX.Y.Z` and `latest`, as documented in the README.
 
 - MCP `list_tags` includes tags that are defined but on no deal yet
   (`count` 0). It used to list only tags in use.
+- REST request bodies are validated strictly: `5.0` or `"5"` in an integer
+  field, `1` in a boolean field and `true` in an integer field are 422.
+  Integers beyond SQLite's 64-bit range are a 422 instead of a 500, and an
+  empty `?status=` or `?period=` filter means no filter (part of #218).
+- Tag descriptions are cleaned and capped at 300 characters (UI, MCP and REST).
+  Long names cut at a space no longer keep the trailing space, so a repeated
+  long offer name dedups.
 
 ### Deprecated
 

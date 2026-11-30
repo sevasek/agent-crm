@@ -10,7 +10,7 @@ from fastapi import Query
 from pydantic import Field
 
 from app.routers.api_common import (
-    ApiModel, DEFAULT_LIMIT, IsoDate, LimitQ, OffsetQ, Out, api_router, json_error, slice_page,
+    ApiModel, DB_MAX, DbInt, DEFAULT_LIMIT, IsoDate, LimitQ, OffsetQ, Out, api_router, json_error, slice_page,
 )
 from app.serialize import deal_brief, json_safe, partner_brief
 from app.services.auth import clean_owner_key
@@ -100,11 +100,11 @@ class LeadFields(ApiModel):
     expected_close: IsoDate | None = None
     service_slug: _text(120) = None
     owner_key: _text(120) = None
-    team_size: int | None = Field(default=None, ge=0)
+    team_size: int | None = Field(default=None, ge=0, le=DB_MAX)
     value_estimate: float | None = None
     probability: int | None = Field(default=None, ge=0, le=100)
     priority: int | None = Field(default=None, ge=0, le=3)
-    partner_id: int | None = Field(default=None, ge=1)  # null unlinks
+    partner_id: int | None = Field(default=None, ge=1, le=DB_MAX)  # null unlinks
 
 
 class LeadUpdate(LeadFields):
@@ -119,14 +119,14 @@ class LeadUpdate(LeadFields):
 class ConvertBody(ApiModel):
     """Turns the lead into an opportunity on the same id. Read the lead first (conversion_readiness, possible_duplicates)."""
     partner_action: Literal["auto", "link", "create"] = "auto"
-    partner_id: int | None = Field(default=None, ge=1)
+    partner_id: int | None = Field(default=None, ge=1, le=DB_MAX)
     service_slug: str = ""
     stage: str | None = None
     value_estimate: float | None = None
     expected_close: IsoDate | None = None
     probability: int | None = Field(default=None, ge=0, le=100)
     priority: int | None = Field(default=None, ge=0, le=3)
-    offer_id: int | None = Field(default=None, ge=1)
+    offer_id: int | None = Field(default=None, ge=1, le=DB_MAX)
     next_action: _text(500) = None
     next_action_date: IsoDate | None = None
     owner_key: _text(120) = None
@@ -134,7 +134,7 @@ class ConvertBody(ApiModel):
 
 
 class MergeBody(ApiModel):
-    source_ids: list[Annotated[int, Field(ge=1)]] = Field(min_length=1, max_length=10)
+    source_ids: list[Annotated[int, Field(ge=1, le=DB_MAX)]] = Field(min_length=1, max_length=10)
 
 
 def _fail(code, extra=None):
@@ -156,7 +156,7 @@ def list_leads_endpoint(
     owner_key: str | None = None,
     service_slug: str = "",
     source_prefix: str = "",
-    min_fit: int | None = None,
+    min_fit: DbInt | None = None,
     due_only: bool = False,
     include_lost: bool = False,
     sort: Literal["fit", "created", "updated", "next_action_date", "last_research"] = "updated",
@@ -181,7 +181,7 @@ def list_leads_endpoint(
 
 @router.get("/leads/duplicates", response_model=DuplicatesOut)
 def find_duplicates_endpoint(
-    lead_id: int | None = Query(default=None, ge=1),
+    lead_id: int | None = Query(default=None, ge=1, le=DB_MAX),
     company_name: str = "", contact_name: str = "", name: str = "", email: str = "",
     phone: str = "", website: str = "", linkedin_url: str = "",
 ):
@@ -196,7 +196,7 @@ def find_duplicates_endpoint(
 
 
 @router.get("/leads/{lead_id}", response_model=LeadOne)
-def read_lead(lead_id: int):
+def read_lead(lead_id: DbInt):
     """The lead with research notes, fit, possible duplicates and conversion readiness."""
     lead = get_lead(lead_id)
     if not lead:
@@ -205,7 +205,7 @@ def read_lead(lead_id: int):
 
 
 @router.patch("/leads/{lead_id}", response_model=LeadOne)
-def update_lead_endpoint(lead_id: int, body: LeadUpdate):
+def update_lead_endpoint(lead_id: DbInt, body: LeadUpdate):
     sent = body.model_fields_set
     fields = {}
     for field in LeadFields.model_fields:
@@ -228,7 +228,7 @@ def update_lead_endpoint(lead_id: int, body: LeadUpdate):
 
 
 @router.post("/leads/{lead_id}/convert", response_model=ConvertOut)
-def convert_lead_endpoint(lead_id: int, body: ConvertBody):
+def convert_lead_endpoint(lead_id: DbInt, body: ConvertBody):
     """Convert to an opportunity. 409 `partner_ambiguous` lists `candidates`; `duplicate_open_opportunity` gives the `deal_id`."""
     if not get_deal(lead_id):
         return json_error("not_found", 404)
@@ -256,7 +256,7 @@ def convert_lead_endpoint(lead_id: int, body: ConvertBody):
 
 
 @router.post("/leads/{target_id}/merge", response_model=MergeOut)
-def merge_leads_endpoint(target_id: int, body: MergeBody):
+def merge_leads_endpoint(target_id: DbInt, body: MergeBody):
     """Merge up to 10 source leads into this lead or opportunity. The sources become lost."""
     if not get_deal(target_id):
         return json_error("not_found", 404)

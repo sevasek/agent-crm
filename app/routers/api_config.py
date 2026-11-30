@@ -6,7 +6,7 @@ from typing import Literal
 from fastapi.responses import JSONResponse
 
 from app.routers.api_common import (
-    ApiModel, DEFAULT_LIMIT, DeleteOut, LimitQ, OffsetQ, Out, api_router, delete_response,
+    ApiModel, DbInt, DEFAULT_LIMIT, DeleteOut, LimitQ, OffsetQ, Out, api_router, delete_response,
     json_error, slice_page,
 )
 from app.serialize import offer_brief, service_brief, stage_brief
@@ -146,7 +146,7 @@ def create_service_endpoint(body: ServiceCreate):
 
 
 @router.patch("/services/{service_id}", response_model=ServiceOne)
-def update_service_endpoint(service_id: int, body: ServiceUpdate):
+def update_service_endpoint(service_id: DbInt, body: ServiceUpdate):
     fields = body.model_dump(exclude_unset=True)
     if not fields:
         return json_error("no_fields", 422)
@@ -189,7 +189,7 @@ class OfferList(Out):
 class OfferCreate(ApiModel):
     """Scope to a service with `service_id` or `service_slug` (both must agree)."""
     name: str
-    service_id: int | None = None
+    service_id: DbInt | None = None
     service_slug: str | None = None
     price: float | None = None
     currency: str | None = None
@@ -204,7 +204,7 @@ class OfferCreate(ApiModel):
 class OfferUpdate(ApiModel):
     """Only the fields you send change. `null` clears service_id, price and the text fields."""
     name: str = None
-    service_id: int | None = None
+    service_id: DbInt | None = None
     service_slug: str | None = None
     price: float | None = None
     currency: str = None
@@ -238,7 +238,7 @@ def _offer_problem(error):
 
 @router.get("/offers", response_model=OfferList)
 def list_offers_endpoint(
-    active_only: bool = False, service_id: int | None = None,
+    active_only: bool = False, service_id: DbInt | None = None,
     limit: LimitQ = DEFAULT_LIMIT, offset: OffsetQ = 0,
 ):
     rows, has_more = slice_page(
@@ -275,7 +275,7 @@ def create_offer_endpoint(body: OfferCreate):
 
 
 @router.patch("/offers/{offer_id}", response_model=OfferOne)
-def update_offer_endpoint(offer_id: int, body: OfferUpdate):
+def update_offer_endpoint(offer_id: DbInt, body: OfferUpdate):
     fields = body.model_dump(exclude_unset=True)
     if not fields:
         return json_error("no_fields", 422)
@@ -295,7 +295,7 @@ def update_offer_endpoint(offer_id: int, body: OfferUpdate):
 
 
 @router.delete("/offers/{offer_id}", response_model=DeleteOut)
-def delete_offer_endpoint(offer_id: int):
+def delete_offer_endpoint(offer_id: DbInt):
     """Delete an offer. 409 `offer_in_use` while deals reference it."""
     _ok, error = offers_service.delete_offer(offer_id)
     if error == "not_found":
@@ -368,7 +368,7 @@ def create_lost_reason_endpoint(body: LostReasonCreate):
 
 
 @router.patch("/lost-reasons/{reason_id}", response_model=LostReasonOne)
-def update_lost_reason_endpoint(reason_id: int, body: LostReasonUpdate):
+def update_lost_reason_endpoint(reason_id: DbInt, body: LostReasonUpdate):
     fields = body.model_dump(exclude_unset=True)
     if not fields:
         return json_error("no_fields", 422)
@@ -406,24 +406,24 @@ class IcpCriterionCreate(ApiModel):
     `period_days` apply to a `company_metric` rule only."""
     field: str
     operator: str
-    value: str | int | float | bool | None = None
-    weight: int = 1
+    value: str | DbInt | float | bool | None = None
+    weight: DbInt = 1
     label: str | None = None
     active: bool = True
     metric_key: str | None = None
-    period_days: int | None = None
+    period_days: DbInt | None = None
 
 
 class IcpCriterionUpdate(ApiModel):
     """Only the fields you send change. A null `period_days` clears the window."""
     field: str = None
     operator: str = None
-    value: str | int | float | bool | None = None
-    weight: int = None
+    value: str | DbInt | float | bool | None = None
+    weight: DbInt = None
     label: str | None = None
     active: bool = None
     metric_key: str | None = None
-    period_days: int | None = None
+    period_days: DbInt | None = None
 
 
 def _icp(row):
@@ -475,7 +475,7 @@ def create_icp_criterion_endpoint(body: IcpCriterionCreate):
 
 
 @router.patch("/icp-criteria/{criterion_id}", response_model=IcpCriterionOne)
-def update_icp_criterion_endpoint(criterion_id: int, body: IcpCriterionUpdate):
+def update_icp_criterion_endpoint(criterion_id: DbInt, body: IcpCriterionUpdate):
     fields = body.model_dump(exclude_unset=True)
     if not fields:
         return json_error("no_fields", 422)
@@ -494,7 +494,7 @@ def update_icp_criterion_endpoint(criterion_id: int, body: IcpCriterionUpdate):
 
 
 @router.delete("/icp-criteria/{criterion_id}", response_model=DeleteOut)
-def delete_icp_criterion_endpoint(criterion_id: int):
+def delete_icp_criterion_endpoint(criterion_id: DbInt):
     _ok, error = icp_service.delete_criterion(criterion_id)
     if error:
         return _icp_error(error)
@@ -524,17 +524,17 @@ class AutomationAction(ApiModel):
     owner: str | None = None
     title: str | None = None
     brief: str | None = None
-    due_in_days: int | None = None
+    due_in_days: DbInt | None = None
     service_slugs: list[str] | None = None
-    service_ids: list[int] | None = None
+    service_ids: list[DbInt] | None = None
 
 
 class AutomationCreate(ApiModel):
     name: str
     stage_key: str
-    service_id: int | None = None
+    service_id: DbInt | None = None
     service_slug: str | None = None
-    offer_id: int | None = None
+    offer_id: DbInt | None = None
     enabled: bool = True
     actions: list[AutomationAction]
 
@@ -543,9 +543,9 @@ class AutomationUpdate(ApiModel):
     """Only the fields you send change. `actions` replaces the whole list. null clears service_id, service_slug and offer_id."""
     name: str = None
     stage_key: str = None
-    service_id: int | None = None
+    service_id: DbInt | None = None
     service_slug: str | None = None
-    offer_id: int | None = None
+    offer_id: DbInt | None = None
     enabled: bool = None
     actions: list[AutomationAction] = None
 
@@ -615,7 +615,7 @@ def create_stage_automation_endpoint(body: AutomationCreate):
 
 
 @router.patch("/stage-automations/{automation_id}", response_model=AutomationOne)
-def update_stage_automation_endpoint(automation_id: int, body: AutomationUpdate):
+def update_stage_automation_endpoint(automation_id: DbInt, body: AutomationUpdate):
     fields = body.model_dump(exclude_unset=True, exclude={"actions"})
     if "actions" in body.model_fields_set:
         fields["actions"], problem = _actions(body.actions)
@@ -630,7 +630,7 @@ def update_stage_automation_endpoint(automation_id: int, body: AutomationUpdate)
 
 
 @router.delete("/stage-automations/{automation_id}", response_model=DeleteOut)
-def delete_stage_automation_endpoint(automation_id: int):
+def delete_stage_automation_endpoint(automation_id: DbInt):
     _ok, error = stage_automations.delete_automation(automation_id)
     if error:
         return _automation_error(error)

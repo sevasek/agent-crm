@@ -114,6 +114,9 @@ as `vX.Y.Z` and `latest`, as documented in the README.
 
 ### Fixed
 
+- The unknown-query-parameter check (422) now accepts exactly the names
+  FastAPI reads for `validation_alias`, `AliasChoices` and query-model aliases
+  (#231). No current route uses them.
 - Tag descriptions are cleaned and capped at 300 characters in the UI and
   REST. Descriptions already stored over 300 characters are not shortened.
 - Long names cut at a length limit no longer keep a trailing space, so a

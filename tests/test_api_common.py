@@ -4,7 +4,7 @@ import pytest
 from fastapi.routing import APIRoute
 from fastapi.testclient import TestClient
 
-from app.routers.api_common import ApiRoute, api_router
+from app.routers.api_common import ApiRoute, _is_api_path, api_router
 from app.services import api_keys
 from app.services import auth as auth_service
 from app.services.auth import create_user
@@ -165,13 +165,24 @@ def test_unknown_query_check_sees_depends_and_query_models(db, keys):
     from typing import Annotated
 
     from fastapi import Depends, Query
-    from pydantic import BaseModel, Field
+    from pydantic import AliasChoices, BaseModel, ConfigDict, Field
 
     from app.main import create_app
 
     class Filters(BaseModel):
         colour: str = "red"
         size_cm: int = Field(default=1, alias="size")
+
+    class Choices(BaseModel):
+        n: int = Field(default=1, validation_alias=AliasChoices("num", "number"))
+
+    class ByName(BaseModel):
+        model_config = ConfigDict(populate_by_name=True)
+        n: int = Field(default=1, alias="num")
+
+    class NoAlias(BaseModel):
+        model_config = ConfigDict(validate_by_alias=False, validate_by_name=True)
+        n: int = Field(default=1, alias="num")
 
     def paging(page: int = 0):
         return page
@@ -186,6 +197,26 @@ def test_unknown_query_check_sees_depends_and_query_models(db, keys):
     def with_model(f: Annotated[Filters, Query()]):
         return {"colour": f.colour}
 
+    @router.get("/zz-plain-alias")
+    def plain_alias(y: int = Query(1, alias="a", validation_alias="why")):
+        return {"y": y}
+
+    @router.get("/zz-plain-choices")
+    def plain_choices(y: int = Query(1, validation_alias=AliasChoices("a", "b"))):
+        return {"y": y}
+
+    @router.get("/zz-no-alias")
+    def no_alias(f: Annotated[NoAlias, Query()]):
+        return {"n": f.n}
+
+    @router.get("/zz-choices")
+    def choices(f: Annotated[Choices, Query()]):
+        return {"n": f.n}
+
+    @router.get("/zz-by-name")
+    def by_name(f: Annotated[ByName, Query()]):
+        return {"n": f.n}
+
     app = create_app()
     app.include_router(router)
     with TestClient(app) as client:
@@ -194,6 +225,50 @@ def test_unknown_query_check_sees_depends_and_query_models(db, keys):
         assert client.get("/api/v1/zz-depends?pgae=2", headers=h).status_code == 422
         assert client.get("/api/v1/zz-model?colour=blue&size=3", headers=h).json() == {"colour": "blue"}
         assert client.get("/api/v1/zz-model?colur=blue", headers=h).status_code == 422
+        # The gate accepts exactly the names FastAPI reads (#231).
+        assert client.get("/api/v1/zz-model?size_cm=3", headers=h).status_code == 422
+        assert client.get("/api/v1/zz-plain-alias?why=2", headers=h).json() == {"y": 2}
+        assert client.get("/api/v1/zz-plain-alias?y=1", headers=h).status_code == 422
+        for name in ("a", "b"):
+            assert client.get(f"/api/v1/zz-plain-choices?{name}=2", headers=h).json() == {"y": 2}
+        assert client.get("/api/v1/zz-plain-choices?y=2", headers=h).status_code == 422
+        assert client.get("/api/v1/zz-no-alias?n=4", headers=h).json() == {"n": 4}
+        assert client.get("/api/v1/zz-no-alias?num=4", headers=h).status_code == 422
+        for name in ("num", "number"):
+            assert client.get(f"/api/v1/zz-choices?{name}=4", headers=h).json() == {"n": 4}
+        assert client.get("/api/v1/zz-choices?n=4", headers=h).status_code == 422
+        for name in ("num", "n"):
+            assert client.get(f"/api/v1/zz-by-name?{name}=4", headers=h).json() == {"n": 4}
+
+
+def test_no_api_v1_route_is_hidden_or_mounted():
+    """The unauthenticated sweep reads /openapi.json, so it cannot see these (#232)."""
+    from starlette.routing import Mount
+
+    from app.main import create_app
+
+    def walk(routes, ctx=None):
+        """(route, served path, in schema) through lazy include_router() wrappers (FastAPI 0.163)."""
+        for route in routes:
+            inner = getattr(route, "original_router", None)
+            if inner is None:
+                path = getattr(route, "path", "")
+                yield route, (ctx.path_for(route) if ctx else path), (
+                    getattr(route, "include_in_schema", True) and (ctx.include_in_schema if ctx else True)
+                )
+            else:
+                child = route.include_context
+                yield from walk(inner.routes, ctx.combine(child) if ctx else child)
+
+    seen, bad = 0, []
+    for route, path, in_schema in walk(create_app().routes):
+        if not _is_api_path(path) or path == "/api/v1/openapi.json":  # the schema itself, key-gated
+            continue
+        seen += 1
+        if isinstance(route, Mount) or not in_schema:
+            bad.append(path)
+    assert seen > 0
+    assert not bad, f"/api/v1 routes must be in the schema and never mounted: {bad}"
 
 
 def test_similar_prefix_is_not_an_api_path(client):

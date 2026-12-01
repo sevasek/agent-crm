@@ -17,6 +17,7 @@ from typing import Annotated
 from fastapi import APIRouter, Query, Request, Security
 from fastapi.security import APIKeyHeader
 from fastapi.exception_handlers import http_exception_handler
+from fastapi.dependencies.utils import _get_param_aliases, _get_param_model, get_cached_model_fields  # private: fastapi is pinned ==0.163.1
 from fastapi.exceptions import RequestValidationError
 from fastapi.exception_handlers import request_validation_exception_handler
 from fastapi.responses import JSONResponse, Response
@@ -232,13 +233,9 @@ def declared_query_params(dependant) -> set:
     sub-dependencies, and the fields (and aliases) of a `Annotated[Model, Query()]` model."""
     names = set()
     for param in dependant.query_params:
-        model = param.field_info.annotation
-        if isinstance(model, type) and issubclass(model, BaseModel):
-            for field, info in model.model_fields.items():
-                names.add(field)
-                names.update(a for a in (info.alias, info.validation_alias) if isinstance(a, str))
-        else:
-            names.add(param.alias)
+        model = _get_param_model(param)
+        for field in get_cached_model_fields(model) if model else [param]:
+            names.update(request_key for _, request_key in _get_param_aliases(field))
     for sub in dependant.dependencies:
         names |= declared_query_params(sub)
     return names

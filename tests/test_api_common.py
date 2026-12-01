@@ -247,18 +247,25 @@ def test_no_api_v1_route_is_hidden_or_mounted():
 
     from app.main import create_app
 
-    def walk(routes):  # FastAPI 0.163 keeps include_router() lazy: look inside original_router
+    def walk(routes, ctx=None):
+        """(route, served path, in schema) through lazy include_router() wrappers (FastAPI 0.163)."""
         for route in routes:
-            inner = getattr(getattr(route, "original_router", None), "routes", None)
-            yield from walk(inner) if inner is not None else [route]
+            inner = getattr(route, "original_router", None)
+            if inner is None:
+                path = getattr(route, "path", "")
+                yield route, (ctx.path_for(route) if ctx else path), (
+                    getattr(route, "include_in_schema", True) and (ctx.include_in_schema if ctx else True)
+                )
+            else:
+                child = route.include_context
+                yield from walk(inner.routes, ctx.combine(child) if ctx else child)
 
     seen, bad = 0, []
-    for route in walk(create_app().routes):
-        path = getattr(route, "path", "")
+    for route, path, in_schema in walk(create_app().routes):
         if not _is_api_path(path) or path == "/api/v1/openapi.json":  # the schema itself, key-gated
             continue
         seen += 1
-        if isinstance(route, Mount) or not getattr(route, "include_in_schema", True):
+        if isinstance(route, Mount) or not in_schema:
             bad.append(path)
     assert seen > 0
     assert not bad, f"/api/v1 routes must be in the schema and never mounted: {bad}"

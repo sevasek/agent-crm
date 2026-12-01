@@ -28,6 +28,7 @@ router = api_router(tags=["leads"])
 _STATUS = {
     "not_found": 404, "not_a_lead": 409, "lead_lost": 409,
     "partner_ambiguous": 409, "duplicate_open_opportunity": 409,
+    "partner_mismatch": 409,
 }
 _MESSAGES = {
     "invalid": "A lead needs an identity (email, phone, website, LinkedIn, company, or partner).",
@@ -36,6 +37,7 @@ _MESSAGES = {
     "not_a_lead": "That record is not a lead.",
     "lead_lost": "That lead is lost.",
     "invalid_merge": "Invalid merge (opportunity as source, lost record, or same id).",
+    "partner_mismatch": "A source lead belongs to a different partner than the target; see blocking.",
     "missing_service": "Conversion needs a service_slug or a service on the lead.",
     "partner_ambiguous": "More than one partner matches. Pass partner_id or partner_action=create.",
     "duplicate_open_opportunity": "That partner already has an open opportunity for this service.",
@@ -257,14 +259,20 @@ def convert_lead_endpoint(lead_id: DbInt, body: ConvertBody):
 
 @router.post("/leads/{target_id}/merge", response_model=MergeOut)
 def merge_leads_endpoint(target_id: DbInt, body: MergeBody):
-    """Merge up to 10 source leads into this lead or opportunity. The sources become lost."""
+    """Merge up to 10 source leads into this lead or opportunity. The sources become lost.
+
+    All sources must have no partner or the target's partner (when the target has
+    none, the oldest partnered source's). Anything else, including a person under
+    the target's company, is 409 `partner_mismatch` with `blocking.source_ids`
+    and the anchor `blocking.partner_id`; nothing is merged.
+    """
     if not get_deal(target_id):
         return json_error("not_found", 404)
     result, code = merge_leads(target_id, body.source_ids)
     if code == "not_found":
         return json_error("source_not_found", 422, message="A source id is not a deal record.")
     if code:
-        return _fail(code)
+        return _fail(code, result)
     return {
         "target": deal_brief(result.get("target") or get_deal(target_id)),
         "merged_ids": result.get("merged_ids") or body.source_ids,

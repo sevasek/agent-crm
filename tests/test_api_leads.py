@@ -312,3 +312,42 @@ def test_iso_date_survives_strict_models():
         Strict(when="2026-02-30")
     with pytest.raises(ValidationError):
         Strict(when=20260102)
+
+
+def test_merge_rejects_source_on_another_partner(client, rw, svc):
+    a, b = create_partner("Alpha Co", is_company=True), create_partner("Beta Co", is_company=True)
+    target = _lead(partner_id=a)
+    other = _lead(company_name="Other", website="https://o.example", partner_id=b)
+    resp = client.post(f"/api/v1/leads/{target}/merge", json={"source_ids": [other]}, headers=rw)
+    assert resp.status_code == 409
+    assert resp.json()["error"] == "partner_mismatch"
+    assert resp.json()["blocking"] == {"source_ids": [other], "partner_id": a}
+    assert get_deal(other)["active"] == 1
+    assert get_deal(target)["partner_id"] == a and get_deal(target)["company_name"] == "Riverstone Dental"
+    assert get_deal(target)["website"] == "https://riverstonedental.example"
+    # target without a partner: two sources on different partners still clash
+    bare = _lead(company_name="Bare", website="https://bare.example")
+    on_a = _lead(company_name="OnA", website="https://a.example", partner_id=a)
+    resp = client.post(f"/api/v1/leads/{bare}/merge", json={"source_ids": [on_a, other]}, headers=rw)
+    assert resp.status_code == 409 and resp.json()["blocking"] == {"source_ids": [other, on_a], "partner_id": b}
+
+
+def test_merge_lead_into_opportunity_of_another_partner_rejected(client, rw, svc):
+    a, b = create_partner("Alpha Co", is_company=True), create_partner("Beta Co", is_company=True)
+    opp = create_deal(a, svc)
+    other = _lead(partner_id=b)
+    resp = client.post(f"/api/v1/leads/{opp}/merge", json={"source_ids": [other]}, headers=rw)
+    assert resp.status_code == 409 and resp.json()["blocking"] == {"source_ids": [other], "partner_id": a}
+
+
+def test_merge_same_partner_or_no_partner_still_works(client, rw, svc):
+    a = create_partner("Alpha Co", is_company=True)
+    target = _lead(partner_id=a)
+    same = _lead(company_name="Same", website="https://s.example", partner_id=a)
+    none = _lead(company_name="None", website="https://n.example")
+    resp = client.post(f"/api/v1/leads/{target}/merge", json={"source_ids": [same, none]}, headers=rw)
+    assert resp.status_code == 200, resp.text
+    unattached = _lead(company_name="Free", website="https://f.example")
+    other = _lead(company_name="P", website="https://p.example", partner_id=a)
+    resp = client.post(f"/api/v1/leads/{unattached}/merge", json={"source_ids": [other]}, headers=rw)
+    assert resp.status_code == 200, resp.text

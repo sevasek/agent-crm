@@ -20,6 +20,7 @@ from app.services.partners import (
     find_all_partner_matches,
     get_company_by_name,
     get_partner,
+    normalize_partner_name,
     update_partner,
     website_key,
 )
@@ -72,7 +73,7 @@ def _clean_int(value, *, minimum=None, maximum=None):
 def _lead_names(fields: dict) -> list:
     names = []
     for key in ("company_name", "contact_name", "name"):
-        text = (fields.get(key) or "").strip()
+        text = normalize_partner_name(fields.get(key))
         if text and text.lower() not in {n.lower() for n in names}:
             names.append(text)
     return names
@@ -328,7 +329,7 @@ def find_duplicates(lead_id=None, **fields):
     site = website_key(probe.get("website") or "")
     linkedin = _linkedin_key(probe.get("linkedin_url") or "")
     names = {n.lower(): n for n in _lead_names(probe)}
-    company = (probe.get("company_name") or "").strip()
+    company = normalize_partner_name(probe.get("company_name"))
 
     won = pipeline_stages.won_stage_keys()
     with get_db() as db:
@@ -357,7 +358,7 @@ def find_duplicates(lead_id=None, **fields):
         deal_site = website_key(deal.get("website") or "")
         deal_li = _linkedin_key(deal.get("linkedin_url") or "")
         deal_names = {n.lower() for n in _lead_names(deal)}
-        deal_company = (deal.get("company_name") or "").strip()
+        deal_company = normalize_partner_name(deal.get("company_name"))
         if email and deal_email and email == deal_email:
             _hit(kind, deal["id"], "email", "strong")
         if phone and deal_phone and phone == deal_phone:
@@ -380,7 +381,7 @@ def find_duplicates(lead_id=None, **fields):
         partner_phone = phone_digits(partner.get("phone"))
         partner_site = website_key(partner.get("website") or "")
         partner_li = _linkedin_key(partner.get("linkedin_url") or "")
-        partner_name = (partner.get("name") or "").strip()
+        partner_name = normalize_partner_name(partner.get("name"))
         if email and partner_email and email == partner_email:
             _hit("partner", partner["id"], "email", "strong")
         if phone and partner_phone and phone == partner_phone:
@@ -781,6 +782,20 @@ def merge_leads(target_id: int, source_ids):
     if not resolve_lost_reason(lost_reason="Duplicate"):
         return None, "invalid_lost_reason"
     sources.sort(key=lambda r: (r.get("created_at") or "", r["id"]))
+    # A source tied to another partner would carry its activities and tasks
+    # onto this record's timeline. The target's partner wins; with none, the
+    # first source's partner is the one fill-empty will adopt.
+    # Strict on purpose: a person under a company counts as a different partner.
+    anchor = target.get("partner_id") or next(
+        (r["partner_id"] for r in sources if r.get("partner_id")), None
+    )
+    partnered = [r["id"] for r in sources if r.get("partner_id")]
+    offenders = [r["id"] for r in sources if r.get("partner_id") and r["partner_id"] != anchor]
+    if offenders:
+        # With no target partner, every partnered source is listed so the
+        # caller sees which partners disagree.
+        ids = offenders if target.get("partner_id") else partnered
+        return {"source_ids": ids, "partner_id": anchor}, "partner_mismatch"
     fill_keys = list(LEAD_WRITE_FIELDS) + [
         "team_size", "value_estimate", "probability", "priority",
         "service_id", "partner_id", "owner_key",

@@ -433,3 +433,16 @@ def test_automations_page_requires_login(client, db):
     resp = client.get("/definitions/automations", follow_redirects=False)
     assert resp.status_code == 303
     assert resp.headers["location"] == "/auth/login?next=%2Fdefinitions%2Fautomations"
+
+
+def test_get_automation_by_name_ignores_case_and_old_trailing_space(db):
+    from app.database import get_db
+    from app.services.stage_automations import get_automation_by_name
+    with get_db() as conn:
+        conn.execute(
+            "INSERT INTO stage_automations (name, stage_key, created_at, updated_at)"
+            " VALUES ('Foo ', 'new', 'now', 'now')"
+        )
+        conn.commit()
+    found = get_automation_by_name("foo")
+    assert found and found["name"].strip() == "Foo"

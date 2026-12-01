@@ -1,3 +1,4 @@
+import pytest
 from tests.conftest import seed_key
 from app.services.catalog import create_service
 from app.services.partners import get_partner_by_email
@@ -112,3 +113,36 @@ def test_empty_leads_list_rejected(client, monkeypatch):
     seed_key("test-crm-api-key", "write")
     resp = client.post("/api/v1/leads", json={"leads": []}, headers=_headers())
     assert resp.status_code == 422
+
+
+def test_over_200_char_company_name_dedupes(client):
+    create_service("Consulting", "consulting")
+    seed_key("test-crm-api-key", "write")
+    for who in ("jane", "joe"):  # different emails, same oversized company
+        lead = {"name": who, "email": f"{who}@long.example", "company_name": "L" * 250,
+                "type": "opportunity", "service_slug": "consulting"}
+        resp = client.post("/api/v1/leads", json={"leads": [lead]}, headers=_headers())
+        assert resp.status_code == 200, resp.text
+    from app.services.partners import list_partners
+    assert len([p for p in list_partners() if p["is_company"]]) == 1
+
+
+def _post(client, lead):
+    resp = client.post("/api/v1/leads", json={"leads": [lead]}, headers=_headers())
+    assert resp.status_code == 200, resp.text
+    return resp.json()["results"][0]
+
+
+def _count(table, where="1=1"):
+    from app.database import get_db
+    with get_db() as db:
+        return db.execute(f"SELECT COUNT(*) FROM {table} WHERE {where}").fetchone()[0]
+
+
+@pytest.mark.parametrize("company", ["L" * 250, "Acme\nCo"])
+def test_default_lead_type_dedupes_oversized_or_multiline_company(client, company):
+    seed_key("test-crm-api-key", "write")
+    for _ in range(2):
+        _post(client, {"company_name": company, "phone": "0400111222"})
+    assert _count("deals") == 1
+

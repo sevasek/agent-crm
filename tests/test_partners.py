@@ -330,3 +330,25 @@ def test_partner_detail_links_company_without_title(logged_in_client):
     resp = logged_in_client.get(f"/contacts/partners/{person_id}")
     assert f'<a href="/contacts/partners/{company_id}">Acme Retail</a>' in resp.text
     assert " at <a" not in resp.text
+
+
+import pytest
+
+from app.services.partners import (
+    create_partner,
+    get_partner_by_phone_and_name,
+    get_partner_by_website_and_name,
+    get_person_by_name,
+)
+
+# Stored names are cut to 200 chars and stripped of control characters, so a
+# lookup with the raw value must still find the partner.
+_RAW_NAMES = ["P" * 250, "Ann\x00 Lee", "Ann\nLee"]
+
+
+@pytest.mark.parametrize("raw", _RAW_NAMES)
+def test_name_lookups_match_the_stored_normalised_name(db, raw):
+    pid = create_partner(raw, phone="0400 111 222", website="https://long.example")
+    assert get_partner_by_phone_and_name(raw, "0400111222")["id"] == pid
+    assert get_partner_by_website_and_name(raw, "https://long.example")["id"] == pid
+    assert get_person_by_name(raw)["id"] == pid

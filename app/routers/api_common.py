@@ -21,7 +21,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.exception_handlers import request_validation_exception_handler
 from fastapi.responses import JSONResponse, Response
 from fastapi.routing import APIRoute
-from pydantic import AfterValidator, BaseModel, ConfigDict, Field
+from pydantic import AfterValidator, AliasChoices, BaseModel, ConfigDict, Field
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app.serialize import paginate
@@ -234,11 +234,19 @@ def declared_query_params(dependant) -> set:
     for param in dependant.query_params:
         model = param.field_info.annotation
         if isinstance(model, type) and issubclass(model, BaseModel):
+            by_name = model.model_config.get("populate_by_name") or model.model_config.get("validate_by_name")
             for field, info in model.model_fields.items():
-                names.add(field)
-                names.update(a for a in (info.alias, info.validation_alias) if isinstance(a, str))
+                va = info.validation_alias
+                if isinstance(va, AliasChoices):
+                    found = {c for c in va.choices if isinstance(c, str)}
+                else:
+                    found = {a for a in (va or info.alias,) if isinstance(a, str)}
+                names |= found
+                if by_name or not found:
+                    names.add(field)
         else:
-            names.add(param.alias)
+            va = param.field_info.validation_alias
+            names.add(va if isinstance(va, str) else param.alias)
     for sub in dependant.dependencies:
         names |= declared_query_params(sub)
     return names

@@ -87,6 +87,10 @@ the model to copy.
   `CRM_STAGES_API_KEY` env keys are gone. An unknown key is `401
   invalid_api_key`; a valid key with too low a scope is `403
   insufficient_scope`.
+- **Every `/api/v1` route is in the OpenAPI schema and none is mounted.** The
+  unauthenticated sweep in `tests/test_api_common.py` reads `/openapi.json`, so
+  a hidden (`include_in_schema=False`) or mounted route would escape it; a test
+  fails on either.
 - **Rate limit, body cap (1 MiB) and JSON content-type check** are in
   `api_router`'s gate. Do not repeat them in an endpoint.
 - **Shapes:** one record is `{"<singular>": {...}}`; a list is

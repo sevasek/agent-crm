@@ -23,7 +23,7 @@ CURRENCY_CHOICES = (
 )
 
 # Seeded once when the offers table is empty AND the matching service exists
-# (see scripts/seed_services.py). Prices are placeholders; edit via MCP / admin.
+# (see scripts/seed_services.py). Prices are placeholders; edit via the API / admin.
 STARTER_OFFERS = (
     {
         "name": "Discovery Session",

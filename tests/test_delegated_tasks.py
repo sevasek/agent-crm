@@ -10,7 +10,6 @@ from app.services.delegated_tasks import (
     update_task,
 )
 from app.services.partners import create_partner
-from tests.test_mcp_tools import _enable, call
 
 
 class FakeResponse:
@@ -182,56 +181,6 @@ def test_webhook_on_status_change_to_delegated(db, monkeypatch):
     assert calls[0]["task_id"] == task["id"]
 
 
-def test_mcp_handoff_to_agent(client, db, monkeypatch):
-    _enable(monkeypatch)
-    captured = []
-
-    def fake_post(url, json=None, headers=None, timeout=None, **kwargs):
-        captured.append(json)
-        return FakeResponse()
-
-    monkeypatch.setenv("TASK_WEBHOOK_URL", "http://agent.test/tasks")
-    monkeypatch.setattr("app.services.delegated_tasks.httpx.post", fake_post)
-
-    sid = create_service("Consulting", "consulting")
-    pid = create_partner("Acme Retail", is_company=True, phone="0400111222")
-    deal_id = create_deal(pid, sid)
-
-    created, _ = call(client, "create_delegated_task", {
-        "deal_id": deal_id,
-        "title": "Send Jane Discovery Meeting reminder",
-        "owner": "agent",
-        "due_date": "2026-09-16",
-        "created_by": "sales-agent",
-    })
-    assert created["ok"] is True
-    assert created["status"] == "created"
-    task_id = created["task"]["id"]
-    assert created["task"]["owner"] == "agent"
-    assert created["task"]["status"] == "delegated"
-    assert created["webhook"]["notified"] is True
-    assert captured[0]["task_id"] == task_id
-
-    listed, _ = call(client, "list_delegated_tasks", {
-        "owner": "agent", "status": "delegated",
-    })
-    assert [t["id"] for t in listed["tasks"]] == [task_id]
-
-    got, _ = call(client, "get_deal", {"deal_id": deal_id})
-    assert [t["id"] for t in got["delegated_tasks"]] == [task_id]
-
-    done, _ = call(client, "complete_delegated_task", {
-        "task_id": task_id,
-        "result_notes": "Reminder emailed to Jane.",
-    })
-    assert done["task"]["status"] == "done"
-    assert done["task"]["result_notes"] == "Reminder emailed to Jane."
-    empty, _ = call(client, "list_delegated_tasks", {
-        "owner": "agent", "status": "delegated",
-    })
-    assert empty["tasks"] == []
-
-
 def test_webhook_failure_persists_last_error_and_retries(db, monkeypatch):
     monkeypatch.setenv("TASK_WEBHOOK_URL", "http://agent.test/tasks")
     calls = []
@@ -270,46 +219,3 @@ def test_webhook_unconfigured_persists_last_error(db):
     assert row["webhook_notified_at"] is None
     assert row["webhook_last_attempt_at"] is None
     assert row["webhook_last_error"] == "webhook_unconfigured"
-
-
-def test_mcp_get_delegated_task_exposes_webhook_delivery(client, db, monkeypatch):
-    _enable(monkeypatch)
-    monkeypatch.setenv("TASK_WEBHOOK_URL", "http://agent.test/tasks")
-    calls = []
-
-    def fake_post(url, json=None, headers=None, timeout=None, **kwargs):
-        calls.append(json)
-        return FakeResponse()
-
-    monkeypatch.setattr("app.services.delegated_tasks.httpx.post", fake_post)
-    sid = create_service("Consulting", "consulting")
-    pid = create_partner("Acme Retail", is_company=True, phone="0400111222")
-    deal_id = create_deal(pid, sid)
-    created, _ = call(client, "create_delegated_task", {
-        "deal_id": deal_id,
-        "title": "Send Jane Discovery Meeting reminder",
-        "owner": "agent",
-    })
-    task_id = created["task"]["id"]
-    assert created["task"]["webhook"]["notified"] is True
-    assert created["task"]["webhook"]["notified_at"]
-    assert created["task"]["webhook"]["last_attempt_at"]
-    assert created["task"]["webhook"]["last_error"] is None
-
-    got, _ = call(client, "get_delegated_task", {"task_id": task_id})
-    assert got["ok"] is True
-    assert got["task"]["id"] == task_id
-    assert got["task"]["webhook"]["notified"] is True
-    assert got["task"]["webhook"]["notified_at"]
-    assert got["task"]["webhook"]["last_attempt_at"]
-    assert got["task"]["webhook"]["last_error"] is None
-    assert got["partner"]["id"] == pid
-    assert got["deal"]["id"] == deal_id
-
-    listed, _ = call(client, "list_delegated_tasks", {"owner": "agent"})
-    assert listed["tasks"][0]["webhook"]["notified"] is True
-    assert listed["tasks"][0]["webhook"]["last_error"] is None
-
-    missing, is_error = call(client, "get_delegated_task", {"task_id": 999})
-    assert is_error is True
-    assert missing["error"] == "not_found"

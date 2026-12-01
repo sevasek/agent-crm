@@ -68,7 +68,7 @@ def test_write_env_is_mode_600_with_fresh_secrets(tmp_path):
     assert "BOOTSTRAP_ADMIN_EMAIL=ops@example.com" in body
     assert not re.search(r"^BOOTSTRAP_ADMIN_PASSWORD=", body, re.M)
     assert "TRUSTED_PROXIES=172.16.0.0/12" in body
-    assert re.search(r"^CRM_MCP_API_KEY=[0-9a-f]{64}$", body, re.M)
+    assert "CRM_MCP_API_KEY" not in body
     assert not re.search(r"^CRM_(STAGES_)?API_KEY=", body, re.M)
     assert "APP_UID=1000" in body
     assert "APP_GID=1000" in body

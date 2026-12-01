@@ -1,7 +1,7 @@
 """/api/v1 delegated tasks: list, read, create, update, complete.
 
 Deal-scoped work handed to an agent or a person. Creating or moving a task to `delegated`
-with the default owner fires the task webhook once, exactly as the service does for MCP.
+with the default owner fires the task webhook once, exactly as the service does.
 Tasks are records (`write`). There is no delete: finish a task with `complete` or set
 `status` to `cancelled`.
 """

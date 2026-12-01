@@ -1,8 +1,11 @@
 """Deal tags: set, replace, merge, bulk, filter, list_tags, ingest, backfill."""
 
+import pytest
+
 from tests.conftest import seed_key
 from app.database import SCHEMA_VERSION, get_db, get_user_version, init_db
-from app.services.auth import generate_csrf_token
+from app.services import api_keys
+from app.services.auth import create_user, generate_csrf_token
 from app.services.catalog import create_service, get_or_create_service
 from app.services.deal_tags import (
     apply_deal_tags,
@@ -12,9 +15,15 @@ from app.services.deal_tags import (
 from app.services.deals import create_deal, get_deal, list_deals
 from app.services.leads import ingest_lead
 from app.services.partners import create_partner
-from tests.test_mcp_tools import _enable, call
 
 CAMPAIGN = "campaign:example-2026-09"
+
+
+@pytest.fixture()
+def api(client, db):
+    user_id = create_user("tags@example.com", "Tags", "password123")
+    client.headers["X-API-Key"] = api_keys.create_api_key(user_id, "admin", "admin")[1]
+    return client
 
 
 def _deal(db, name="Jane Doe", email="jane@acme.example", **fields):
@@ -90,8 +99,7 @@ def test_list_tags_counts(db):
     ]
 
 
-def test_bulk_add_and_remove_by_deal_ids(client, db, monkeypatch):
-    _enable(monkeypatch)
+def test_bulk_add_and_remove_by_deal_ids(api, db):
     pid = create_partner("Jane Doe", email="jane@acme.example")
     sid = create_service("Consulting", "consulting")
     first = create_deal(pid, sid, tags=["clinic"])
@@ -102,70 +110,52 @@ def test_bulk_add_and_remove_by_deal_ids(client, db, monkeypatch):
         create_partner("Skip", email="skip@acme.example"), sid, tags=["clinic"],
     )
 
-    payload, is_error = call(client, "bulk_update_deals", {
+    resp = api.post("/api/v1/deals/bulk-update", json={
         "deal_ids": [first, second],
         "add_tags": [CAMPAIGN, "Referral"],
     })
-    assert is_error is False
-    assert payload["ok"] is True
-    assert payload["count"] == 2
+    assert resp.status_code == 200
+    assert len(resp.json()["updated_ids"]) == 2
     assert get_deal(first)["tags"] == [CAMPAIGN, "clinic", "referral"]
     assert get_deal(second)["tags"] == [CAMPAIGN, "clinic", "referral"]
     assert get_deal(untouched)["tags"] == ["clinic"]
 
-    payload, _ = call(client, "bulk_update_deals", {
+    resp = api.post("/api/v1/deals/bulk-update", json={
         "deal_ids": [first],
         "remove_tags": ["clinic"],
     })
-    assert payload["ok"] is True
+    assert resp.status_code == 200
     assert get_deal(first)["tags"] == [CAMPAIGN, "referral"]
     assert get_deal(second)["tags"] == [CAMPAIGN, "clinic", "referral"]
 
 
-def test_mcp_set_replace_merge_filter_and_list_tags(client, db, monkeypatch):
-    _enable(monkeypatch)
+def test_set_replace_merge_filter_and_list_tags_over_rest(api, db):
     pid = create_partner("Jane Doe", email="jane@acme.example")
     sid = create_service("Consulting", "consulting")
 
-    created, _ = call(client, "create_deal", {
-        "partner_id": pid,
-        "service_id": sid,
-        "tags": ["Clinic", CAMPAIGN],
+    created = api.post("/api/v1/deals", json={
+        "partner_id": pid, "service_id": sid, "tags": ["Clinic", CAMPAIGN],
     })
-    assert created["ok"] is True
-    deal_id = created["deal"]["id"]
-    assert created["deal"]["tags"] == [CAMPAIGN, "clinic"]
+    deal_id = created.json()["deal"]["id"]
+    assert created.json()["deal"]["tags"] == [CAMPAIGN, "clinic"]
 
-    got, _ = call(client, "get_deal", {"deal_id": deal_id})
-    assert got["deal"]["tags"] == [CAMPAIGN, "clinic"]
+    url = f"/api/v1/deals/{deal_id}"
+    assert api.get(url).json()["deal"]["tags"] == [CAMPAIGN, "clinic"]
+    assert api.patch(url, json={"tags": ["clinic"]}).json()["deal"]["tags"] == ["clinic"]
+    merged = api.patch(url, json={"add_tags": ["referral"], "remove_tags": ["missing"]})
+    assert merged.json()["deal"]["tags"] == ["clinic", "referral"]
 
-    replaced, _ = call(client, "update_deal", {
-        "deal_id": deal_id,
-        "tags": ["clinic"],
-    })
-    assert replaced["deal"]["tags"] == ["clinic"]
+    listed = api.get("/api/v1/deals?tag=clinic&tag=referral&stage=new").json()["deals"]
+    assert [d["id"] for d in listed] == [deal_id]
+    single = api.get("/api/v1/deals?tag=clinic").json()["deals"]
+    assert [d["id"] for d in single] == [deal_id]
 
-    merged, _ = call(client, "update_deal", {
-        "deal_id": deal_id,
-        "add_tags": ["referral"],
-        "remove_tags": ["missing"],
-    })
-    assert merged["deal"]["tags"] == ["clinic", "referral"]
-
-    listed, _ = call(client, "list_deals", {"tags": ["clinic", "referral"], "stage": "new"})
-    assert [d["id"] for d in listed["deals"]] == [deal_id]
-
-    single, _ = call(client, "list_deals", {"tag": "clinic"})
-    assert [d["id"] for d in single["deals"]] == [deal_id]
-
-    tags, _ = call(client, "list_tags")
-    assert tags["ok"] is True
+    tags = api.get("/api/v1/tags").json()["tags"]
     # The campaign tag stays defined after it is taken off the deal.
-    assert {row["tag"]: row["count"] for row in tags["tags"]} == {CAMPAIGN: 0, "clinic": 1, "referral": 1}
+    assert {row["tag"]: row["count"] for row in tags} == {CAMPAIGN: 0, "clinic": 1, "referral": 1}
 
-    bad, _ = call(client, "update_deal", {"deal_id": deal_id, "add_tags": ["has space"]})
-    assert bad["ok"] is False
-    assert bad["error"] == "invalid_tag"
+    bad = api.patch(url, json={"add_tags": ["has space"]})
+    assert bad.json()["error"] == "invalid_tag"
     assert get_deal(deal_id)["tags"] == ["clinic", "referral"]
 
 

@@ -1,12 +1,12 @@
 """Seed an example starting service catalog.
 
 ingest_lead requires a resolving service_slug; a fresh production DB has none.
-Admin UI can create them once a login exists (BOOTSTRAP_ADMIN_*), or MCP
-`create_service` (idempotent on slug) if a bot is driving. This CLI unblocks
+Admin UI can create them once a login exists (BOOTSTRAP_ADMIN_*), or the REST API
+if a bot is driving. This CLI unblocks
 API inject without requiring an API key.
 
 The three rows below are placeholder example data, not a canonical catalog —
-edit this file (or just use Admin → Services / MCP `create_service`) to match
+edit this file (or just use Admin → Services) to match
 whatever this deployment actually sells. See "Configuration vs. code" in
 docs/SCOPE.md.
 
@@ -21,7 +21,7 @@ In production, run a one-off container:
     docker compose -f docker-compose.yml -f docker-compose.prod.yml \\
         run --rm app python scripts/seed_services.py
 
-Or create the row in Admin → Services / MCP create_service after bootstrap login.
+Or create the row in Admin → Services after bootstrap login.
 """
 import sys
 
@@ -32,7 +32,7 @@ from app.services.catalog import get_or_create_service
 from app.services.offers import seed_starter_offers
 
 # Example rows only — swap these for this deployment's actual catalog, or
-# skip this script entirely and use Admin → Services / MCP create_service.
+# skip this script entirely and use Admin → Services.
 SEED_SERVICES = (
     {"name": "Consulting", "slug": "consulting"},
     {"name": "Website Rebuild", "slug": "website-rebuild"},

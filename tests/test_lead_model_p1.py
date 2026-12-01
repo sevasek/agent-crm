@@ -335,22 +335,25 @@ def test_get_partner_and_service_accept_null():
     assert get_service(0) is None
 
 
-def test_get_deal_tool_and_delegated_task_tolerate_null_partner(db):
-    from app.mcp.tools import create_delegated_task_tool, get_deal_tool
+def test_get_deal_and_delegated_task_tolerate_null_partner(client, db):
+    from app.services import api_keys
+    from app.services.auth import create_user
 
+    user_id = create_user("lead@example.com", "Lead", "password123")
+    headers = {"X-API-Key": api_keys.create_api_key(user_id, "write", "write")[1]}
     lead_id = insert_lead(db, company_name="Riverstone Dental")
-    got = get_deal_tool({"deal_id": lead_id})
-    assert got["ok"] is True
-    assert got["partner"] is None
-    assert got["service"] is None
-    assert got["deal"]["id"] == lead_id
+    got = client.get(f"/api/v1/deals/{lead_id}", headers=headers)
+    assert got.status_code == 200
+    assert got.json()["deal"]["partner_id"] is None
+    assert got.json()["deal"]["service_id"] is None
+    assert got.json()["deal"]["id"] == lead_id
 
-    created = create_delegated_task_tool({
+    created = client.post("/api/v1/delegated-tasks", json={
         "deal_id": lead_id, "title": "Research the website",
-    })
-    assert created["ok"] is True
-    assert created["partner"] is None
-    assert created["task"]["partner_id"] is None
+    }, headers=headers)
+    assert created.status_code == 201
+    assert created.json()["partner"] is None
+    assert created.json()["task"]["partner_id"] is None
 
 
 def test_lost_child_does_not_block_new_child(db):

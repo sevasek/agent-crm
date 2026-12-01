@@ -11,7 +11,6 @@ a field.
 - **[Privacy policy](/privacy/)** — what an instance stores, and how someone asks about their record.
 - **[Data model](/data_model/)** — every field in the database.
 - **[The crm CLI](/cli/)** — the command line and REST API for agents and scripts.
-- **[MCP: the agent interface (deprecated)](/mcp/)** — the old tool set; being removed.
 - **[New client instance](/client_deploy/)** — a separate CRM on a server.
 - **[Deploy](/deploy/)** — the web address, the lock, and the proxy.
 - **[Offboarding](/offboarding/)** — export or delete a customer's data and remove the instance.

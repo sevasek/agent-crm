@@ -38,8 +38,7 @@ _stages_read_identity = scoped_identity("read")
 
 
 # Separate lists. Unset = no IP restriction (other clients, local dev).
-# A non-empty list that parses to nothing fails closed. /mcp is not listed:
-# hosted connectors have no stable address.
+# A non-empty list that parses to nothing fails closed.
 LEADS_IP_ALLOWLIST_ENV = "LEADS_IP_ALLOWLIST"
 STAGES_IP_ALLOWLIST_ENV = "STAGES_IP_ALLOWLIST"
 

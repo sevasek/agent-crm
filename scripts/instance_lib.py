@@ -192,10 +192,7 @@ def render_env(
     name = validate_name(name)
     app_uid = _numeric_id(app_uid, "APP_UID")
     app_gid = _numeric_id(app_gid, "APP_GID")
-    keys = secrets_map or {
-        "SECRET_KEY": generate_secret(),
-        "CRM_MCP_API_KEY": generate_secret(),
-    }
+    keys = secrets_map or {"SECRET_KEY": generate_secret()}
     project = f"crm-{name}"
     hint = base_url or f"https://{name}.example.com"
     data_dir = f"./instances/{name}/data"
@@ -217,8 +214,6 @@ CRM_ENV_FILE={env_file}
 # Replace the hostname with the public name you put in Caddy.
 BASE_URL={hint}
 SECURE_COOKIES=true
-
-CRM_MCP_API_KEY={keys["CRM_MCP_API_KEY"]}
 
 # Compose-network CIDR covers default Docker bridges (prefer CIDR over a
 # single gateway IP that changes when the project is recreated).

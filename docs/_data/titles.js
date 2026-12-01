@@ -5,7 +5,6 @@ module.exports = {
   WELCOME: "Welcome",
   SCOPE: "Scope",
   CLI: "The crm CLI",
-  MCP: "MCP: the agent interface (deprecated)",
   DATA_MODEL: "Data model",
   CLIENT_DEPLOY: "New client instance",
   DEPLOY: "Deploy",

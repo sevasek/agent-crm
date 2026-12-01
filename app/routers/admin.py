@@ -1246,6 +1246,17 @@ async def new_deal_submit(
     return RedirectResponse(f"/contacts/partners/{parsed_partner_id}", status_code=303)
 
 
+def _same_amount(posted: str, stored) -> bool:
+    """True when the form posted back the stored amount (or nothing for none)."""
+    text = (posted or "").strip()
+    if not text:
+        return stored is None
+    try:
+        return float(text) == stored
+    except ValueError:
+        return False
+
+
 @crm_router.get("/crm/deals/{deal_id}/edit", response_class=HTMLResponse)
 async def edit_deal_page(request: Request, deal_id: int, user=Depends(require_login)):
     deal = get_deal(deal_id)
@@ -1305,13 +1316,15 @@ async def edit_deal_submit(
         "pain_points": pain_points,
         "goals": goals,
         "next_action": next_action,
-        "next_action_date": (next_action_date or "").strip()[:10] or None,
+        "next_action_date": (next_action_date or "").strip() or None,
         "owner_key": owner_key,
         "external_ref": external_ref,
         "parent_deal_id": cleaned_parent,
     }
+    if _same_amount(value_estimate, deal.get("value_estimate")):
+        del field_updates["value_estimate"]  # an old stored value must not block other edits
     try:  # before any write below, so a bad value does not leave a half-saved deal
-        clean_money(value_estimate)
+        clean_money(field_updates.get("value_estimate"))
         clean_date(field_updates["next_action_date"])
     except InvalidInput as exc:
         return _edit_deal_form(
@@ -2171,7 +2184,7 @@ def _lead_fields_from_form(
         "service_slug": service_slug, "source": source,
         "pain_points": pain_points, "goals": goals,
         "next_action": next_action,
-        "next_action_date": (next_action_date or "").strip()[:10],
+        "next_action_date": (next_action_date or "").strip(),
         "owner_key": owner_key,
     }
 
@@ -2355,7 +2368,7 @@ async def convert_lead_submit(
         stage=stage or None,
         value_estimate=value_estimate,
         next_action=next_action or None,
-        next_action_date=(next_action_date or "").strip()[:10] or None,
+        next_action_date=(next_action_date or "").strip() or None,
         note=note,
     )
     if error == "partner_ambiguous":

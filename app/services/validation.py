@@ -43,6 +43,14 @@ def clean_money(value):
     return number
 
 
+def lenient_date(value):
+    """For lenient ingest paths: an ISO date from anything `parse_action_date` reads
+    (datetimes, `2026/9/1`), or None."""
+    from app.services.staleness import parse_action_date
+    parsed = parse_action_date(value)
+    return parsed.isoformat() if parsed else None
+
+
 def drop_invalid(clean, value):
     """For lenient ingest paths: the cleaned value, or None when it is invalid."""
     try:

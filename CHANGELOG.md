@@ -122,7 +122,11 @@ as `vX.Y.Z` and `latest`, as documented in the README.
 - Money fields (`value_estimate`, offer `price`, campaign `target_won_value`)
   must be 0 to 1e15 (#253). Before, 1.7e308 was stored and made campaign
   sums report `null`. REST returns 422 (`invalid_price` for offers); forms show
-  a message. A negative `value_estimate` is now rejected too. Lead ingest and
+  a message; over-cap `value_estimate` and `target_won_value` return
+  `invalid_money` and `invalid_target`. A negative `value_estimate` is now
+  rejected too. `POST /api/v1/deals/bulk-update` now returns 422
+  `invalid_date` for a datetime-style `next_action_date` (it used to cut it to
+  10 characters). Lead ingest and
   client import drop an out-of-range value. The edit-deal form no longer
   ignores an unparseable amount: it shows an error and saves nothing.
 - Tag descriptions are cleaned and capped at 300 characters in the UI and

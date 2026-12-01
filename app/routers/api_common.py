@@ -301,11 +301,16 @@ async def api_validation_handler(request: Request, exc: RequestValidationError):
     details = [{"loc": list(e["loc"]), "msg": e["msg"]} for e in errors]
     if any(e["type"] == "value_error" and e["msg"].endswith("invalid_date") for e in errors):
         return json_error("invalid_date", 422, details=details)
+    named = {"value_estimate": "invalid_money", "target_won_value": "invalid_target"}
+    for e in errors:
+        if e["type"] in ("greater_than_equal", "less_than_equal") and e["loc"][-1] in named:
+            return json_error(named[e["loc"][-1]], 422, details=details)
     return json_error("validation_error", 422, details=details)
 
 
 async def invalid_input_handler(request: Request, exc: InvalidInput):
-    """A service-layer check the request model did not catch: 422 with the named error on /api/v1."""
+    """Safety net: a service-layer check the request model did not catch is a 422 with the
+    named error on /api/v1, not a 500."""
     if not _is_api_path(request.url.path):
         raise exc
     return json_error(exc.code, 422)

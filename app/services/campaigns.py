@@ -53,7 +53,7 @@ ERROR_MESSAGES = {
     "invalid_channel": "Channel must be phone, email, text, or blank.",
     "invalid_date": "Dates must be YYYY-MM-DD.",
     "deadline_before_start": "Deadline must be on or after the start date.",
-    "invalid_target": "Targets must be a number from 0 to 1,000,000,000,000,000.",
+    "invalid_target": "Count targets must be whole numbers and the won value an amount, from 0 to 1,000,000,000,000,000.",
     "invalid_service": "That service does not exist.",
     "invalid_offer": "That offer does not exist.",
     "offer_service_mismatch": "That offer belongs to a different service.",

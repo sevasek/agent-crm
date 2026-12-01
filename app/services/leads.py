@@ -18,6 +18,7 @@ from app.services.deals import (
 )
 from app.services.lead_records import create_lead, find_duplicates, lead_has_identity, update_lead
 from app.services.offers import get_offer
+from app.services.validation import clean_date, clean_money, drop_invalid
 from app.services.partners import (
     create_partner,
     get_company_by_name,
@@ -203,7 +204,9 @@ def sanitize_lead_payload(lead) -> dict:
     for key in ALLOWED_LEAD_KEYS:
         raw = lead.get(key)
         if key == "value_estimate":
-            cleaned[key] = _as_number(raw)
+            cleaned[key] = drop_invalid(clean_money, _as_number(raw))
+        elif key in ("next_action_date", "expected_close"):
+            cleaned[key] = drop_invalid(clean_date, _as_text(raw)) or ""
         elif key in ("team_size", "offer_id", "probability", "priority"):
             cleaned[key] = _as_number(raw, integer=True)
         elif key == "is_company":

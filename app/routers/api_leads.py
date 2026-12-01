@@ -10,7 +10,7 @@ from fastapi import Query
 from pydantic import Field
 
 from app.routers.api_common import (
-    ApiModel, DB_MAX, DbInt, DEFAULT_LIMIT, IsoDate, LimitQ, OffsetQ, Out, api_router, json_error, slice_page,
+    ApiModel, DB_MAX, DbInt, DEFAULT_LIMIT, IsoDate, LimitQ, Money, OffsetQ, Out, api_router, json_error, slice_page,
 )
 from app.serialize import deal_brief, json_safe, partner_brief
 from app.services.auth import clean_owner_key
@@ -101,7 +101,7 @@ class LeadFields(ApiModel):
     service_slug: _text(120) = None
     owner_key: _text(120) = None
     team_size: int | None = Field(default=None, ge=0, le=DB_MAX)
-    value_estimate: float | None = None
+    value_estimate: Money | None = None
     probability: int | None = Field(default=None, ge=0, le=100)
     priority: int | None = Field(default=None, ge=0, le=3)
     partner_id: int | None = Field(default=None, ge=1, le=DB_MAX)  # null unlinks
@@ -122,7 +122,7 @@ class ConvertBody(ApiModel):
     partner_id: int | None = Field(default=None, ge=1, le=DB_MAX)
     service_slug: str = ""
     stage: str | None = None
-    value_estimate: float | None = None
+    value_estimate: Money | None = None
     expected_close: IsoDate | None = None
     probability: int | None = Field(default=None, ge=0, le=100)
     priority: int | None = Field(default=None, ge=0, le=3)

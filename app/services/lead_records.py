@@ -26,6 +26,7 @@ from app.services.partners import (
 from app.services.phone import phone_digits
 from app.services import pipeline_stages
 from app.services.staleness import operator_today, parse_action_date
+from app.services.validation import InvalidInput, clean_date, clean_money
 
 LEAD_IDENTITY_FIELDS = (
     "email", "phone", "website", "linkedin_url", "company_name", "partner_id",
@@ -121,6 +122,12 @@ def create_lead(
     """Returns (lead_dict, None) or (None, error_code). Never creates a partner."""
     if parent_deal_id not in (None, "", 0, "0"):
         return None, "invalid"  # I5
+    try:
+        next_action_date = clean_date(next_action_date)
+        expected_close = clean_date(expected_close)
+        value_estimate = clean_money(value_estimate)
+    except InvalidInput as exc:
+        return None, exc.code
     service_id = None
     slug = (service_slug or "").strip().lower()
     if slug:
@@ -237,6 +244,14 @@ def update_lead(lead_id: int, *, fill_empty_only=True, tags=None, add_tags=None,
         fields["owner_key"] = fields.pop("owner")
     elif "owner" in fields:
         fields.pop("owner")
+    try:
+        for key in ("next_action_date", "expected_close"):
+            if key in fields:
+                fields[key] = clean_date(fields[key])
+        if "value_estimate" in fields:
+            fields["value_estimate"] = clean_money(fields["value_estimate"])
+    except InvalidInput as exc:
+        return None, exc.code
     text_limits = {
         "name": 200, "contact_name": 200, "company_name": 200, "email": 254,
         "phone": 50, "website": 254, "title": 120, "address": 300,
@@ -668,6 +683,12 @@ def convert_lead(
         service = get_service(lead["service_id"])
     if not service:
         return None, "missing_service"
+    try:
+        value_estimate = clean_money(value_estimate)
+        expected_close = clean_date(expected_close)
+        next_action_date = clean_date(next_action_date)
+    except InvalidInput as exc:
+        return None, exc.code
     partner, partner_created, error, candidates = _resolve_convert_partner(
         lead, partner_action, partner_id,
     )

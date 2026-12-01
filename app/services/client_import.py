@@ -18,6 +18,7 @@ from pathlib import Path
 from app.services.activities import log_activity
 from app.services.catalog import get_service_by_slug
 from app.services.deals import create_deal, get_open_deal_for_partner_service
+from app.services.validation import InvalidInput, clean_date, clean_money, drop_invalid
 from app.services.partners import (
     create_partner, get_company_by_name, get_partner, get_partner_by_email,
     get_person_by_name, update_partner,
@@ -184,7 +185,7 @@ def import_client(record: dict, source_label: str = "markdown-import",
                     pain_points=record.get("pain_points", ""),
                     goals=record.get("goals", ""),
                     next_action=record.get("next_action", ""),
-                    next_action_date=record.get("next_action_date", ""),
+                    next_action_date=drop_invalid(clean_date, record.get("next_action_date")),
                 )
                 result["deal"] = "created"
                 result["deal_id"] = deal_id
@@ -267,7 +268,7 @@ def _import_client_as_lead(record: dict, source_label: str) -> dict:
                 "pain_points": record.get("pain_points") or "",
                 "goals": record.get("goals") or "",
                 "next_action": record.get("next_action") or "",
-                "next_action_date": record.get("next_action_date") or "",
+                "next_action_date": drop_invalid(clean_date, record.get("next_action_date")) or "",
                 "service_slug": (record.get("service_slug") or "").strip(),
                 "value_estimate": _optional_float(record.get("value_estimate")),
             }
@@ -300,7 +301,7 @@ def _import_client_as_lead(record: dict, source_label: str) -> dict:
         goals=record.get("goals") or "",
         value_estimate=_optional_float(record.get("value_estimate")),
         next_action=record.get("next_action") or "",
-        next_action_date=record.get("next_action_date") or "",
+        next_action_date=drop_invalid(clean_date, record.get("next_action_date")) or "",
         service_slug=(record.get("service_slug") or "").strip(),
     )
     if error:
@@ -491,8 +492,8 @@ def _optional_float(value):
     if value in (None, ""):
         return None
     try:
-        return float(value)
-    except (TypeError, ValueError):
+        return clean_money(float(value))
+    except (TypeError, ValueError, InvalidInput):
         return None
 
 

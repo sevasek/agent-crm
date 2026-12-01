@@ -43,6 +43,7 @@ from app.services import pipeline_stages
 from app.services.call_queue import (
     list_todays_calls, score_deal, get_qualified_at, CALL_QUEUE_LIMIT, SCORE_MAX,
 )
+from app.services.validation import MESSAGES, InvalidInput, clean_date, clean_money
 from app.services.staleness import annotate_deals, list_due_deals, parse_action_date, activity_display_body
 from app.services.activities import log_activity, list_activities_for_partner, list_activities_for_deal
 from app.services.phone import to_tel_href, has_callable_phone
@@ -1227,15 +1228,21 @@ async def new_deal_submit(
             form_parent_deal_id=parent_deal_id, error=_parent_form_error(parent_error),
             status_code=400,
         )
-    create_deal(
-        parsed_partner_id, parsed_service_id, source=source,
-        value_estimate=float(value_estimate) if value_estimate else None,
-        pain_points=pain_points, goals=goals,
-        next_action=next_action, next_action_date=next_action_date or None,
-        owner_key=owner_key, external_ref=external_ref,
-        parent_deal_id=cleaned_parent,
-        tags=parsed_tags or None,
-    )
+    try:
+        create_deal(
+            parsed_partner_id, parsed_service_id, source=source,
+            value_estimate=value_estimate,
+            pain_points=pain_points, goals=goals,
+            next_action=next_action, next_action_date=next_action_date or None,
+            owner_key=owner_key, external_ref=external_ref,
+            parent_deal_id=cleaned_parent,
+            tags=parsed_tags or None,
+        )
+    except InvalidInput as exc:
+        return _new_deal_form(
+            request, user, partner_id=parsed_partner_id, form_tags=tags,
+            form_parent_deal_id=parent_deal_id, error=MESSAGES[exc.code], status_code=400,
+        )
     return RedirectResponse(f"/contacts/partners/{parsed_partner_id}", status_code=303)
 
 
@@ -1292,17 +1299,9 @@ async def edit_deal_submit(
             form_parent_deal_id=parent_deal_id, error=_parent_form_error(parent_error),
             status_code=400,
         )
-    raw_value = value_estimate.strip()
-    if not raw_value:
-        value = None
-    else:
-        try:
-            value = float(raw_value)
-        except ValueError:
-            value = deal["value_estimate"]
     field_updates = {
         "source": source,
-        "value_estimate": value,
+        "value_estimate": value_estimate,
         "pain_points": pain_points,
         "goals": goals,
         "next_action": next_action,
@@ -1311,6 +1310,14 @@ async def edit_deal_submit(
         "external_ref": external_ref,
         "parent_deal_id": cleaned_parent,
     }
+    try:  # before any write below, so a bad value does not leave a half-saved deal
+        clean_money(value_estimate)
+        clean_date(field_updates["next_action_date"])
+    except InvalidInput as exc:
+        return _edit_deal_form(
+            request, user, deal, partner, service, form_tags=tags,
+            form_parent_deal_id=parent_deal_id, error=MESSAGES[exc.code], status_code=400,
+        )
     # Form(None) turns an empty select value into None, so "— none —"
     # (offer_id=) is indistinguishable from an omitted field. The cached form
     # still has the empty string when the field was posted.
@@ -1647,6 +1654,7 @@ _OFFER_ERROR_MESSAGES = {
     "not_found": "Offer not found.",
     "offer_in_use": "Can't delete an offer that deals are currently using — reassign them first.",
     "invalid_service": "Unknown service.",
+    "invalid_price": MESSAGES["invalid_money"],
 }
 
 
@@ -2116,12 +2124,14 @@ _EMPTY_LEAD_FORM = {
 }
 
 _LEAD_CREATE_ERRORS = {
+    **MESSAGES,
     "invalid": "A lead needs a company, contact, email, phone, website, or LinkedIn URL.",
     "invalid_service": "That service does not exist.",
     "partner_not_found": "That partner does not exist.",
 }
 
 _LEAD_UPDATE_ERRORS = {
+    **MESSAGES,
     "not_found": "That lead was not found.",
     "not_a_lead": "That record is not a lead.",
     "lead_lost": "Restore this lead before editing it.",
@@ -2131,6 +2141,7 @@ _LEAD_UPDATE_ERRORS = {
 }
 
 _CONVERT_ERRORS = {
+    **MESSAGES,
     "not_a_lead": "This is not a lead.",
     "lead_lost": "Restore this lead before converting it.",
     "missing_service": "Pick a service.",
@@ -2336,19 +2347,13 @@ async def convert_lead_submit(
     lead = get_lead(lead_id)
     if not lead:
         return RedirectResponse("/crm/leads", status_code=303)
-    value = None
-    if (value_estimate or "").strip():
-        try:
-            value = float(value_estimate)
-        except ValueError:
-            value = None
     result, error = convert_lead(
         lead_id,
         partner_action=partner_action or "auto",
         partner_id=_safe_int(partner_id),
         service_slug=service_slug,
         stage=stage or None,
-        value_estimate=value,
+        value_estimate=value_estimate,
         next_action=next_action or None,
         next_action_date=(next_action_date or "").strip()[:10] or None,
         note=note,

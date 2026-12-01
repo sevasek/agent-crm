@@ -256,8 +256,6 @@ def create_offer_endpoint(body: OfferCreate):
     name = body.name.strip()
     if not name:
         return json_error("name_required", 422)
-    if body.price is not None and body.price < 0:
-        return json_error("invalid_price", 422)
     service_id, problem = _offer_service(body.service_id, body.service_slug)
     if problem:
         return problem
@@ -279,8 +277,6 @@ def update_offer_endpoint(offer_id: DbInt, body: OfferUpdate):
     fields = body.model_dump(exclude_unset=True)
     if not fields:
         return json_error("no_fields", 422)
-    if (fields.get("price") or 0) < 0:
-        return json_error("invalid_price", 422)
     slug = (fields.pop("service_slug", None) or "").strip()  # blank means not sent
     if slug:
         fields["service_id"], problem = _offer_service(fields.get("service_id"), slug)

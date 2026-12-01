@@ -1,0 +1,95 @@
+"""Dates and money are checked in the service layer, so the UI, REST and scripts all get it (#238, #253)."""
+import pytest
+
+from app.services import api_keys
+from app.services.auth import create_user, generate_csrf_token
+from app.services.catalog import create_service
+from app.services.deals import create_deal, get_deal, update_deal_fields
+from app.services.lead_records import convert_lead, create_lead, update_lead
+from app.services.offers import create_offer
+from app.services.partners import create_partner
+from app.services.validation import InvalidInput
+
+
+@pytest.fixture()
+def rw(db):
+    user_id = create_user("v@example.com", "V", "password123")
+    return {"X-API-Key": api_keys.create_api_key(user_id, "admin", "admin")[1]}
+
+
+@pytest.fixture()
+def world(db):
+    return create_partner("Acme", email="a@acme.example"), create_service("Consulting", "consulting")
+
+
+def _lead(**kw):
+    lead, err = create_lead(company_name="Riverstone", **kw)
+    assert err is None
+    return lead["id"]
+
+
+@pytest.mark.parametrize("bad", ["notadate", "2026-13-01", "20260101", "x" * 100000])
+def test_lead_services_reject_bad_dates(db, world, bad):
+    assert create_lead(company_name="X", next_action_date=bad) == (None, "invalid_date")
+    assert create_lead(company_name="X", expected_close=bad) == (None, "invalid_date")
+    lead_id = _lead()
+    assert update_lead(lead_id, next_action_date=bad) == (None, "invalid_date")
+    assert update_lead(lead_id, expected_close=bad) == (None, "invalid_date")
+    assert convert_lead(lead_id, service_slug="consulting", next_action_date=bad) == (None, "invalid_date")
+    assert get_deal(lead_id)["type"] == "lead"
+
+
+def test_deal_services_reject_bad_dates_and_empty_clears(db, world):
+    partner_id, service_id = world
+    with pytest.raises(InvalidInput):
+        create_deal(partner_id, service_id, next_action_date="garbage")
+    deal_id = create_deal(partner_id, service_id, next_action_date="2026-09-01", expected_close="2026-10-01")
+    with pytest.raises(InvalidInput):
+        update_deal_fields(deal_id, expected_close="notadate")
+    assert get_deal(deal_id)["expected_close"] == "2026-10-01"
+    update_deal_fields(deal_id, next_action_date="", expected_close=None)
+    deal = get_deal(deal_id)
+    assert deal["next_action_date"] is None and deal["expected_close"] is None
+
+
+@pytest.mark.parametrize("bad", [1.7e308, 1e15 * 1.01, -1, float("inf"), "abc"])
+def test_services_reject_bad_money(db, world, bad):
+    partner_id, service_id = world
+    assert create_lead(company_name="X", value_estimate=bad) == (None, "invalid_money")
+    assert update_lead(_lead(), value_estimate=bad) == (None, "invalid_money")
+    assert create_offer("Pack", price=bad) == (None, "invalid_price")
+    with pytest.raises(InvalidInput):
+        create_deal(partner_id, service_id, value_estimate=bad)
+
+
+def test_money_at_the_cap_is_accepted(db, world):
+    assert create_deal(*world, value_estimate=1e15)
+    assert create_lead(company_name="X", value_estimate=0)[1] is None
+
+
+def test_rest_rejects_huge_money(client, rw, world):
+    partner_id, _ = world
+    huge = 1.7e308
+    base = {"partner_id": partner_id, "service_slug": "consulting"}
+    assert client.post("/api/v1/deals", json={**base, "value_estimate": huge}, headers=rw).status_code == 422
+    lead_id = _lead()
+    assert client.patch(f"/api/v1/leads/{lead_id}", json={"value_estimate": huge}, headers=rw).status_code == 422
+    offer = client.post("/api/v1/offers", json={"name": "Pack", "price": huge}, headers=rw)
+    assert offer.status_code == 422 and offer.json()["error"] == "invalid_price"
+    camp = client.post("/api/v1/campaigns", json={"name": "C", "target_won_value": huge}, headers=rw)
+    assert camp.status_code == 422
+    ok = client.post("/api/v1/campaigns", json={"name": "C", "target_won_value": 1e15}, headers=rw)
+    assert ok.status_code == 201
+
+
+def test_ui_forms_show_a_date_or_money_error(logged_in_client, world):
+    partner_id, service_id = world
+    token = generate_csrf_token(logged_in_client.cookies.get("session"))
+    resp = logged_in_client.post("/crm/leads/new", data={
+        "csrf_token": token, "company_name": "Riverstone", "next_action_date": "notadate",
+    })
+    assert resp.status_code == 400 and "Dates must be YYYY-MM-DD" in resp.text
+    resp = logged_in_client.post("/crm/deals/new", data={
+        "csrf_token": token, "partner_id": partner_id, "service_id": service_id, "value_estimate": "1e308",
+    })
+    assert resp.status_code == 400 and "Amounts must be between 0" in resp.text

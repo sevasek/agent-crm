@@ -11,7 +11,7 @@ from typing import Annotated, Literal
 from pydantic import BeforeValidator
 
 from app.routers.api_common import (
-    ApiModel, DbInt, DEFAULT_LIMIT, LimitQ, OffsetQ, Out, api_router, json_error, slice_page,
+    ApiModel, DbInt, DEFAULT_LIMIT, LimitQ, Money, OffsetQ, Out, api_router, json_error, slice_page,
 )
 from app.services.campaign_metrics_adapter import metrics_for_campaign, summary_from_metrics
 from app.services.campaigns import (
@@ -83,7 +83,7 @@ class CampaignCreate(ApiModel):
     target_conversations: DbInt | None = None
     target_advanced: DbInt | None = None
     target_won: DbInt | None = None
-    target_won_value: float | None = None
+    target_won_value: Money | None = None
 
 
 class CampaignUpdate(ApiModel):
@@ -107,7 +107,7 @@ class CampaignUpdate(ApiModel):
     target_conversations: DbInt | None = None
     target_advanced: DbInt | None = None
     target_won: DbInt | None = None
-    target_won_value: float | None = None
+    target_won_value: Money | None = None
 
 
 class ArchiveBody(ApiModel):

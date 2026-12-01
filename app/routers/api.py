@@ -16,6 +16,7 @@ from app.routers.api_common import (
     json_error,
     read_body_capped,
     ERROR_RESPONSES,
+    Money,
     Out,
     _api_key_header,
     scoped_identity,
@@ -76,7 +77,7 @@ class LeadIn(BaseModel):
     industry: str | None = None
     team_size: _SqliteInt | None = None
     source: str | None = None
-    value_estimate: float | None = None
+    value_estimate: Money | None = None
     pain_points: str | None = None
     goals: str | None = None
     next_action: str | None = None

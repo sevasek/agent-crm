@@ -260,7 +260,11 @@ def test_partner_detail_can_snooze_next_action(logged_in_client):
 
 
 def test_date_picker_uses_yyyy_mm_dd_even_if_stored_iso_datetime(logged_in_client):
-    pid, _ = _setup("2026-08-30T09:00:00")
+    from app.database import get_db
+    pid, deal_id = _setup("2026-08-30")
+    with get_db() as db:  # a value stored before dates were validated
+        db.execute("UPDATE deals SET next_action_date = ? WHERE id = ?", ("2026-08-30T09:00:00", deal_id))
+        db.commit()
     resp = logged_in_client.get(f"/contacts/partners/{pid}")
     assert resp.status_code == 200
     assert 'value="2026-08-30"' in resp.text

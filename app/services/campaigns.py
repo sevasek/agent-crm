@@ -20,6 +20,7 @@ from app.services.deal_tags import CAMPAIGN_PREFIX, TAG_MAX_LEN, is_valid_tag, m
 from app.services.deals import list_deals
 from app.services.offers import get_offer
 from app.services.partners import PREFERRED_CHANNELS
+from app.services.validation import InvalidInput, clean_money
 
 STATUSES = ("draft", "active", "paused", "completed", "archived")
 # Archived campaigns are hidden from lists by default. Unarchive returns to this status.
@@ -52,7 +53,7 @@ ERROR_MESSAGES = {
     "invalid_channel": "Channel must be phone, email, text, or blank.",
     "invalid_date": "Dates must be YYYY-MM-DD.",
     "deadline_before_start": "Deadline must be on or after the start date.",
-    "invalid_target": "Targets must be zero or a positive number.",
+    "invalid_target": "Targets must be a number from 0 to 1,000,000,000,000,000.",
     "invalid_service": "That service does not exist.",
     "invalid_offer": "That offer does not exist.",
     "offer_service_mismatch": "That offer belongs to a different service.",
@@ -169,17 +170,10 @@ def _clean_count(value):
 
 
 def _clean_money(value):
-    if value is None or value == "":
-        return None, None
-    if isinstance(value, bool):
-        return None, "invalid_target"
     try:
-        number = float(value)
-    except (TypeError, ValueError):
+        return clean_money(value), None
+    except InvalidInput:
         return None, "invalid_target"
-    if number < 0 or number != number or number in (float("inf"), float("-inf")):
-        return None, "invalid_target"
-    return number, None
 
 
 def _clean_date(value):

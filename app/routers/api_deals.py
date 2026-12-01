@@ -7,7 +7,7 @@ from fastapi.responses import JSONResponse
 from pydantic import Field
 
 from app.routers.api_common import (
-    ApiModel, DbInt, DEFAULT_LIMIT, DeleteOut, IsoDate, LimitQ, OffsetQ, Out, api_router, delete_response,
+    ApiModel, DbInt, DEFAULT_LIMIT, DeleteOut, IsoDate, LimitQ, Money, OffsetQ, Out, api_router, delete_response,
     json_error, slice_page,
 )
 from app.serialize import (
@@ -76,7 +76,7 @@ _LOST_STATUS = {"not_found": 404, "invalid_lost_reason": 422}
 
 class DealFields(ApiModel):
     source: str | None = Field(default=None, max_length=120)
-    value_estimate: float | None = None
+    value_estimate: Money | None = None
     pain_points: str | None = Field(default=None, max_length=2000)
     goals: str | None = Field(default=None, max_length=2000)
     next_action: str | None = Field(default=None, max_length=500)
@@ -132,7 +132,7 @@ class BulkUpdate(ApiModel):
     service_slug: str | None = None
     set_stage: str | None = None
     next_action: str | None = None
-    next_action_date: str | None = None
+    next_action_date: IsoDate | None = None
     add_tags: list[str] | None = None
     remove_tags: list[str] | None = None
     lost_reason: str | None = None

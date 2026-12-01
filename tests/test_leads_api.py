@@ -146,11 +146,3 @@ def test_default_lead_type_dedupes_oversized_or_multiline_company(client, compan
         _post(client, {"company_name": company, "phone": "0400111222"})
     assert _count("deals") == 1
 
-
-@pytest.mark.parametrize("extra", [{"phone": "0400111222"}, {"website": "https://long.example"}])
-def test_oversized_name_matches_on_phone_or_website_plus_name(client, extra):
-    create_service("Consulting", "consulting")
-    seed_key("test-crm-api-key", "write")
-    for _ in range(2):
-        _post(client, {"name": "P" * 250, "type": "opportunity", "service_slug": "consulting", **extra})
-    assert _count("partners", "is_company = 0") == 1

@@ -24,6 +24,7 @@ from app.services.partners import (
     get_person_by_name,
     list_partners_by_email,
     match_existing_partner,
+    normalize_partner_name,
     update_partner,
 )
 
@@ -459,7 +460,7 @@ def _ingest_as_opportunity(lead: dict, email: str) -> dict:
 
     # Scraped company rows often send company_name (+ phone) with no person.
     # Landing the deal on the company avoids a duplicate person of the same name.
-    same_as_company = bool(company_name) and name.lower() == company_name.lower()
+    same_as_company = bool(company_name) and normalize_partner_name(name).lower() == normalize_partner_name(company_name).lower()
     if same_as_company:
         is_company = True
         company_name_for_parent = ""

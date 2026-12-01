@@ -28,6 +28,7 @@ router = api_router(tags=["leads"])
 _STATUS = {
     "not_found": 404, "not_a_lead": 409, "lead_lost": 409,
     "partner_ambiguous": 409, "duplicate_open_opportunity": 409,
+    "partner_mismatch": 409,
 }
 _MESSAGES = {
     "invalid": "A lead needs an identity (email, phone, website, LinkedIn, company, or partner).",
@@ -35,7 +36,8 @@ _MESSAGES = {
     "partner_not_found": "No partner with that id.",
     "not_a_lead": "That record is not a lead.",
     "lead_lost": "That lead is lost.",
-    "invalid_merge": "Invalid merge (opportunity as source, lost record, same id, or a source on a different partner; see blocking).",
+    "invalid_merge": "Invalid merge (opportunity as source, lost record, or same id).",
+    "partner_mismatch": "A source lead belongs to a different partner than the target; see blocking.",
     "missing_service": "Conversion needs a service_slug or a service on the lead.",
     "partner_ambiguous": "More than one partner matches. Pass partner_id or partner_action=create.",
     "duplicate_open_opportunity": "That partner already has an open opportunity for this service.",
@@ -140,7 +142,7 @@ class MergeBody(ApiModel):
 def _fail(code, extra=None):
     blocking = extra if isinstance(extra, dict) else None
     return json_error(
-        code, 409 if blocking else _STATUS.get(code, 422), message=_MESSAGES.get(code, code),
+        code, _STATUS.get(code, 422), message=_MESSAGES.get(code, code),
         **({"blocking": blocking} if blocking else {}),
     )
 
@@ -257,7 +259,13 @@ def convert_lead_endpoint(lead_id: DbInt, body: ConvertBody):
 
 @router.post("/leads/{target_id}/merge", response_model=MergeOut)
 def merge_leads_endpoint(target_id: DbInt, body: MergeBody):
-    """Merge up to 10 source leads into this lead or opportunity. The sources become lost."""
+    """Merge up to 10 source leads into this lead or opportunity. The sources become lost.
+
+    All sources must have no partner or the target's partner (when the target has
+    none, the oldest partnered source's). Anything else, including a person under
+    the target's company, is 409 `partner_mismatch` with `blocking.source_ids`
+    and the anchor `blocking.partner_id`; nothing is merged.
+    """
     if not get_deal(target_id):
         return json_error("not_found", 404)
     result, code = merge_leads(target_id, body.source_ids)

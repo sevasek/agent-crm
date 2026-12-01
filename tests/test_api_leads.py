@@ -320,14 +320,16 @@ def test_merge_rejects_source_on_another_partner(client, rw, svc):
     other = _lead(company_name="Other", website="https://o.example", partner_id=b)
     resp = client.post(f"/api/v1/leads/{target}/merge", json={"source_ids": [other]}, headers=rw)
     assert resp.status_code == 409
-    assert resp.json()["error"] == "invalid_merge"
-    assert resp.json()["blocking"] == {"source_ids": [other]}
+    assert resp.json()["error"] == "partner_mismatch"
+    assert resp.json()["blocking"] == {"source_ids": [other], "partner_id": a}
     assert get_deal(other)["active"] == 1
+    assert get_deal(target)["partner_id"] == a and get_deal(target)["company_name"] == "Riverstone Dental"
+    assert get_deal(target)["website"] == "https://riverstonedental.example"
     # target without a partner: two sources on different partners still clash
     bare = _lead(company_name="Bare", website="https://bare.example")
     on_a = _lead(company_name="OnA", website="https://a.example", partner_id=a)
     resp = client.post(f"/api/v1/leads/{bare}/merge", json={"source_ids": [on_a, other]}, headers=rw)
-    assert resp.status_code == 409 and resp.json()["blocking"] == {"source_ids": [on_a]}  # oldest source anchors
+    assert resp.status_code == 409 and resp.json()["blocking"] == {"source_ids": [other, on_a], "partner_id": b}
 
 
 def test_merge_lead_into_opportunity_of_another_partner_rejected(client, rw, svc):
@@ -335,7 +337,7 @@ def test_merge_lead_into_opportunity_of_another_partner_rejected(client, rw, svc
     opp = create_deal(a, svc)
     other = _lead(partner_id=b)
     resp = client.post(f"/api/v1/leads/{opp}/merge", json={"source_ids": [other]}, headers=rw)
-    assert resp.status_code == 409 and resp.json()["blocking"] == {"source_ids": [other]}
+    assert resp.status_code == 409 and resp.json()["blocking"] == {"source_ids": [other], "partner_id": a}
 
 
 def test_merge_same_partner_or_no_partner_still_works(client, rw, svc):

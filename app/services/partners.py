@@ -175,7 +175,7 @@ def find_all_partner_matches(*, email="", name="", phone="", website="",
         _add(get_partner_by_website_and_name(name, website, is_company=is_company))
     if name:
         _add(get_person_by_name(name, parent_id=parent_id, is_company=bool(is_company)))
-    if company_name and company_name.strip().lower() != (name or "").strip().lower():
+    if company_name and normalize_partner_name(company_name).lower() != normalize_partner_name(name).lower():
         _add(get_company_by_name(company_name))
     return found
 

@@ -1,3 +1,4 @@
+import pytest
 from tests.conftest import seed_key
 from app.services.catalog import create_service
 from app.services.partners import get_partner_by_email
@@ -124,3 +125,32 @@ def test_over_200_char_company_name_dedupes(client):
         assert resp.status_code == 200, resp.text
     from app.services.partners import list_partners
     assert len([p for p in list_partners() if p["is_company"]]) == 1
+
+
+def _post(client, lead):
+    resp = client.post("/api/v1/leads", json={"leads": [lead]}, headers=_headers())
+    assert resp.status_code == 200, resp.text
+    return resp.json()["results"][0]
+
+
+def _count(table, where="1=1"):
+    from app.database import get_db
+    with get_db() as db:
+        return db.execute(f"SELECT COUNT(*) FROM {table} WHERE {where}").fetchone()[0]
+
+
+@pytest.mark.parametrize("company", ["L" * 250, "Acme\nCo"])
+def test_default_lead_type_dedupes_oversized_or_multiline_company(client, company):
+    seed_key("test-crm-api-key", "write")
+    for _ in range(2):
+        _post(client, {"company_name": company, "phone": "0400111222"})
+    assert _count("deals") == 1
+
+
+@pytest.mark.parametrize("extra", [{"phone": "0400111222"}, {"website": "https://long.example"}])
+def test_oversized_name_matches_on_phone_or_website_plus_name(client, extra):
+    create_service("Consulting", "consulting")
+    seed_key("test-crm-api-key", "write")
+    for _ in range(2):
+        _post(client, {"name": "P" * 250, "type": "opportunity", "service_slug": "consulting", **extra})
+    assert _count("partners", "is_company = 0") == 1

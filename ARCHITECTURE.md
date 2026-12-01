@@ -41,9 +41,8 @@ crm CLI → /api/v1 (HTTP only; imports nothing from app/)
 - ✕ Services must not import routers or know about HTTP.
 - ✕ The UI must not call `/api/v1`; it calls services directly.
 
-Existing exceptions are tracked in #223: `services/deal_tags.py` imports from
-`routers/admin`, `services/client_ip.py` imports a starlette `Request`, and
-`scripts/opportunities_to_leads.py` writes `deals` with raw SQL.
+`app/routers/client_ip.py` is the HTTP edge helper that reads a starlette
+`Request`; it lives with the routers, not the services.
 
 ## 4. How data moves
 

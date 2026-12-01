@@ -2,7 +2,8 @@
 import re
 from pathlib import Path
 
-from app.routers.admin import TAG_PILL_COLORS, _PALETTE_SLOTS, _contrast_ratio
+from app.routers.admin import TAG_PILL_COLORS, _contrast_ratio
+from app.services.palette import PALETTE_SLOTS
 from app.services.auth import generate_csrf_token
 from app.services.catalog import create_service
 from app.services.deal_tags import apply_deal_tags, define_tag, tags_for_deal
@@ -89,8 +90,8 @@ def test_every_palette_slot_meets_aa_in_every_theme():
     System dark (prefers-color-scheme) and [data-theme="dark"] both read
     the slot's dark values; the CSS rules below are what pick them.
     """
-    assert set(TAG_PILL_COLORS) == {s["name"] for s in _PALETTE_SLOTS}
-    for slot in _PALETTE_SLOTS:
+    assert set(TAG_PILL_COLORS) == {s["name"] for s in PALETTE_SLOTS}
+    for slot in PALETTE_SLOTS:
         pill = TAG_PILL_COLORS[slot["name"]]
         assert pill["bg_light"] == slot["light"] and pill["bg_dark"] == slot["dark"]
         for mode in ("light", "dark"):

@@ -20,7 +20,7 @@ from app.routers.api_common import (
     _api_key_header,
     scoped_identity,
 )
-from app.services.client_ip import get_client_ip, ip_allowlist_permits
+from app.routers.client_ip import get_client_ip, ip_allowlist_permits
 from app.services.leads import DEPRECATION_TYPE_OMITTED, ingest_lead
 from app.services import pipeline_stages
 

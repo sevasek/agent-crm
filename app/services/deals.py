@@ -623,6 +623,15 @@ def update_deal_fields(deal_id: int, **fields):
         return cursor.rowcount > 0
 
 
+def convert_opportunity_to_lead(deal_id: int, updates: dict) -> None:
+    """Set type=lead plus the given lead contact columns (names are caller-trusted)."""
+    updates = {**updates, "type": "lead"}
+    set_clause = ", ".join(f"{k} = ?" for k in updates)
+    with get_db() as db:
+        db.execute(f"UPDATE deals SET {set_clause} WHERE id = ?", [*updates.values(), deal_id])
+        db.commit()
+
+
 def _lost_reason_was_supplied(lost_reason_id, lost_reason) -> bool:
     if lost_reason_id not in (None, "", 0, "0"):
         return True

@@ -1,7 +1,7 @@
 """Lead and stages IP allowlists. Unset means no restriction."""
 from tests.conftest import seed_key
 from app.services.catalog import create_service
-from app.services.client_ip import reset_trusted_proxies_cache
+from app.routers.client_ip import reset_trusted_proxies_cache
 
 
 def _reset():

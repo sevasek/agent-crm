@@ -15,6 +15,7 @@ sys.path.insert(0, ".")
 
 from app.database import get_db, get_user_version, init_db
 from app.services.activities import log_activity
+from app.services import deals as deals_service
 from app.services.deals import get_deal, list_deals
 from app.services.partners import get_partner
 from app.services import pipeline_stages
@@ -89,12 +90,7 @@ def convert_opportunity_to_lead(deal_id):
         return None
     partner = get_partner(deal["partner_id"]) if deal.get("partner_id") else None
     updates = _lead_updates_from_partner(deal, partner)
-    updates["type"] = "lead"
-    set_clause = ", ".join(f"{k} = ?" for k in updates)
-    values = list(updates.values()) + [deal_id]
-    with get_db() as db:
-        db.execute(f"UPDATE deals SET {set_clause} WHERE id = ?", values)
-        db.commit()
+    deals_service.convert_opportunity_to_lead(deal_id, updates)
     log_activity(deal.get("partner_id"), "system", ACTIVITY_BODY, deal_id=deal_id)
     return get_deal(deal_id)
 

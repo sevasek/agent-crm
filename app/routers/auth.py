@@ -13,7 +13,7 @@ from app.services.auth import (
     check_rate_limit, get_rate_limit_key, password_change_required,
     should_use_secure_cookies,
 )
-from app.services.client_ip import get_client_ip
+from app.routers.client_ip import get_client_ip
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 templates = Jinja2Templates(directory="app/templates")

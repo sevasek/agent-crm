@@ -11,6 +11,7 @@ through `define_tags`, which adds a blank one.
 import re
 from datetime import datetime, timezone
 
+from app.services.palette import PALETTE_SLOTS
 from app.database import get_db
 from app.services.auth import sanitize_text
 
@@ -249,10 +250,8 @@ def list_tags() -> list:
 
 
 def tag_colors() -> dict:
-    """Palette slot name -> the slot (light/dark hex). Lazy import: the
-    palette lives with the apps launcher in the admin router."""
-    from app.routers.admin import _PALETTE_SLOTS
-    return {slot["name"]: slot for slot in _PALETTE_SLOTS}
+    """Palette slot name -> the slot (light/dark hex)."""
+    return {slot["name"]: slot for slot in PALETTE_SLOTS}
 
 
 def list_tag_definitions() -> list:

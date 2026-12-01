@@ -7,6 +7,7 @@ from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from fastapi.templating import Jinja2Templates
 
 from app.routers.auth import get_session_cookie, require_login, safe_return_to, set_session_cookie
+from app.services.palette import PALETTE_SLOTS
 from app.services.auth import (
     bump_session_version, change_password, generate_csrf_token, is_valid_slug,
     set_user_currency, validate_csrf_token,
@@ -191,28 +192,9 @@ def _safe_int(value):
     return None
 
 
+
 # ==================== Apps launcher ====================
-# Fixed-size tiles in a single flex-wrap row (see .apps-grid in style.css)
-# so the count per line is left to the browser rather than fixed server
-# side — that's what lets it reflow on narrow/mobile viewports.
-#
-# Background colours are the first five slots of the house categorical
-# palette (dataviz skill's references/palette.md), assigned in the
-# palette's fixed order for maximum hue variety across these tiles.
-# The sixth tile skips slot 6 (green #008300): it is far darker than the
-# other five, so it stood out and took a white icon. It uses slot 7
-# (violet) instead: #9085e9 (the palette's lighter step) in light mode,
-# and #8275e3 (between the palette's two violet steps) in dark mode,
-# matching the OKLab lightness the other dark tiles share (~0.62). Both
-# take the same black icon as the rest.
-_PALETTE_SLOTS = [
-    {"name": "blue", "light": "#2a78d6", "dark": "#3987e5"},
-    {"name": "orange", "light": "#eb6834", "dark": "#d95926"},
-    {"name": "aqua", "light": "#1baf7a", "dark": "#199e70"},
-    {"name": "yellow", "light": "#eda100", "dark": "#c98500"},
-    {"name": "magenta", "light": "#e87ba4", "dark": "#d55181"},
-    {"name": "violet", "light": "#9085e9", "dark": "#8275e3"},
-]
+# Tile colours: see app/services/palette.py.
 
 
 def _srgb_channel(value):
@@ -252,7 +234,7 @@ def _apps_menu():
         {"label": "Help", "href": help_url(), "icon": "help", "external": True},
     ]
     apps = {}
-    for spec, slot in zip(specs, _PALETTE_SLOTS):
+    for spec, slot in zip(specs, PALETTE_SLOTS):
         apps[spec["label"]] = {
             **spec,
             "bg_light": slot["light"],
@@ -284,7 +266,7 @@ TAG_PILL_COLORS = {
         "fg_light": _hex(_best_icon_color(slot["light"])),
         "fg_dark": _hex(_best_icon_color(slot["dark"])),
     }
-    for slot in _PALETTE_SLOTS
+    for slot in PALETTE_SLOTS
 }
 
 

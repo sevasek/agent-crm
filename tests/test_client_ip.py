@@ -10,7 +10,7 @@ from starlette.requests import Request
 
 from app.services import auth as auth_service
 from app.services.auth import get_rate_limit_key
-from app.services.client_ip import (
+from app.routers.client_ip import (
     get_client_ip,
     reset_trusted_proxies_cache,
     warn_if_non_ip_trusted_proxies,
@@ -214,9 +214,9 @@ def test_unresolved_hostname_trusted_proxy_is_logged(monkeypatch, caplog):
         raise socket.gaierror("no such host")
 
     monkeypatch.setenv("TRUSTED_PROXIES", "no-such-proxy.invalid")
-    monkeypatch.setattr("app.services.client_ip.socket.getaddrinfo", fail_resolve)
+    monkeypatch.setattr("app.routers.client_ip.socket.getaddrinfo", fail_resolve)
     reset_trusted_proxies_cache()
-    with caplog.at_level(logging.WARNING, logger="app.services.client_ip"):
+    with caplog.at_level(logging.WARNING, logger="app.routers.client_ip"):
         warn_if_non_ip_trusted_proxies()
     assert "did not resolve" in caplog.text
     assert "no-such-proxy.invalid" in caplog.text
@@ -233,7 +233,7 @@ def test_resolved_hostname_is_trusted(monkeypatch):
         raise socket.gaierror("no such host")
 
     monkeypatch.setenv("TRUSTED_PROXIES", "traefik")
-    monkeypatch.setattr("app.services.client_ip.socket.getaddrinfo", resolve)
+    monkeypatch.setattr("app.routers.client_ip.socket.getaddrinfo", resolve)
     reset_trusted_proxies_cache()
     req = _request("10.0.0.2", {"x-real-ip": "203.0.113.9"})
     assert get_client_ip(req) == "203.0.113.9"
@@ -260,7 +260,7 @@ def test_ip_trusted_proxy_entry_does_not_warn(monkeypatch, caplog):
 
     monkeypatch.setenv("TRUSTED_PROXIES", "10.0.0.2")
     reset_trusted_proxies_cache()
-    with caplog.at_level(logging.WARNING, logger="app.services.client_ip"):
+    with caplog.at_level(logging.WARNING, logger="app.routers.client_ip"):
         warn_if_non_ip_trusted_proxies()
     assert caplog.text == ""
 
@@ -270,6 +270,6 @@ def test_cidr_trusted_proxy_entry_does_not_warn(monkeypatch, caplog):
 
     monkeypatch.setenv("TRUSTED_PROXIES", "172.18.0.0/16")
     reset_trusted_proxies_cache()
-    with caplog.at_level(logging.WARNING, logger="app.services.client_ip"):
+    with caplog.at_level(logging.WARNING, logger="app.routers.client_ip"):
         warn_if_non_ip_trusted_proxies()
     assert caplog.text == ""

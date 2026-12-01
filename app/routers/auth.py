@@ -7,11 +7,11 @@ from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
 from itsdangerous import URLSafeTimedSerializer
 
-from app.database import get_db, get_install_id
+from app.database import get_install_id
 from app.services.auth import (
     check_login, generate_csrf_token, validate_csrf_token,
     check_rate_limit, get_rate_limit_key, password_change_required,
-    should_use_secure_cookies,
+    get_user_by_id, should_use_secure_cookies,
 )
 from app.routers.client_ip import get_client_ip
 
@@ -101,14 +101,13 @@ def get_current_user(request: Request):
         data = cookie_signer.loads(token, max_age=SESSION_MAX_AGE)
         user_id = data.get("user_id")
         if user_id:
-            with get_db() as db:
-                row = db.execute("SELECT * FROM users WHERE id = ?", (user_id,)).fetchone()
-                # A stolen cookie is normally valid for the full SESSION_MAX_AGE with
-                # no remediation short of rotating SECRET_KEY for everyone. Comparing
-                # the cookie's "sv" against the live column lets a password change or
-                # "log out everywhere" revoke it immediately instead.
-                if row and data.get("sv") == row["session_version"]:
-                    return dict(row)
+            row = get_user_by_id(user_id)
+            # A stolen cookie is normally valid for the full SESSION_MAX_AGE with
+            # no remediation short of rotating SECRET_KEY for everyone. Comparing
+            # the cookie's "sv" against the live column lets a password change or
+            # "log out everywhere" revoke it immediately instead.
+            if row and data.get("sv") == row["session_version"]:
+                return row
     except Exception:
         pass
     return None

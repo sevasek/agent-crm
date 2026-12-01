@@ -623,13 +623,58 @@ def update_deal_fields(deal_id: int, **fields):
         return cursor.rowcount > 0
 
 
-def convert_opportunity_to_lead(deal_id: int, updates: dict) -> None:
-    """Set type=lead plus the given lead contact columns (names are caller-trusted)."""
+PARTNER_CONTACT_FIELDS = (
+    "email", "phone", "website", "title", "address",
+    "linkedin_url", "x_url", "instagram_url", "facebook_url", "youtube_url",
+    "industry", "team_size", "preferred_channel",
+)
+_LEAD_COLUMNS = {*PARTNER_CONTACT_FIELDS, "company_name", "contact_name"}
+
+
+def _empty(value):
+    return value is None or value == ""
+
+
+def _lead_updates_from_partner(deal, partner):
+    updates = {}
+    partner = partner or {}
+    for field in PARTNER_CONTACT_FIELDS:
+        if _empty(deal.get(field)) and not _empty(partner.get(field)):
+            updates[field] = partner[field]
+    if partner.get("is_company"):
+        if _empty(deal.get("company_name")) and partner.get("name"):
+            updates["company_name"] = partner["name"]
+    else:
+        if _empty(deal.get("contact_name")) and partner.get("name"):
+            updates["contact_name"] = partner["name"]
+        parent = get_partner(partner.get("parent_id")) if partner.get("parent_id") else None
+        if parent and _empty(deal.get("company_name")) and parent.get("name"):
+            updates["company_name"] = parent["name"]
+    return updates
+
+
+def convert_opportunity_to_lead(deal_id: int, updates: dict | None = None):
+    """Turn an opportunity into a lead, filling empty lead contact columns from
+    its partner (or from `updates`, limited to lead columns). Returns the deal,
+    or None when it is missing or not an opportunity."""
+    deal = get_deal(deal_id)
+    if not deal or deal.get("type") != "opportunity":
+        return None
+    if updates is None:
+        partner = get_partner(deal["partner_id"]) if deal.get("partner_id") else None
+        updates = _lead_updates_from_partner(deal, partner)
+    bad = set(updates) - _LEAD_COLUMNS
+    if bad:
+        raise ValueError(f"not lead columns: {sorted(bad)}")
     updates = {**updates, "type": "lead"}
     set_clause = ", ".join(f"{k} = ?" for k in updates)
     with get_db() as db:
-        db.execute(f"UPDATE deals SET {set_clause} WHERE id = ?", [*updates.values(), deal_id])
+        db.execute(
+            f"UPDATE deals SET {set_clause} WHERE id = ? AND type = 'opportunity'",
+            [*updates.values(), deal_id],
+        )
         db.commit()
+    return get_deal(deal_id)
 
 
 def _lost_reason_was_supplied(lost_reason_id, lost_reason) -> bool:

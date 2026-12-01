@@ -1,10 +1,5 @@
 """Tile palette slots shared by the admin router and deal tag colours."""
 
-# ==================== Apps launcher ====================
-# Fixed-size tiles in a single flex-wrap row (see .apps-grid in style.css)
-# so the count per line is left to the browser rather than fixed server
-# side — that's what lets it reflow on narrow/mobile viewports.
-#
 # Background colours are the first five slots of the house categorical
 # palette (dataviz skill's references/palette.md), assigned in the
 # palette's fixed order for maximum hue variety across these tiles.

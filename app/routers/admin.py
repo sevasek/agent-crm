@@ -7,11 +7,11 @@ from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from fastapi.templating import Jinja2Templates
 
 from app.routers.auth import get_session_cookie, require_login, safe_return_to, set_session_cookie
-from app.services.palette import PALETTE_SLOTS
 from app.services.auth import (
     bump_session_version, change_password, generate_csrf_token, is_valid_slug,
     set_user_currency, validate_csrf_token,
 )
+from app.services.palette import PALETTE_SLOTS
 from app.services.partners import (
     create_partner, get_partner, update_partner, list_partners, list_companies, get_children,
     SOCIAL_PLATFORMS, listed_social_links, primary_social_url,
@@ -191,9 +191,10 @@ def _safe_int(value):
         return value if _SQLITE_INT_MIN <= value <= _SQLITE_INT_MAX else None
     return None
 
-
-
 # ==================== Apps launcher ====================
+# Fixed-size tiles in a single flex-wrap row (see .apps-grid in style.css)
+# so the count per line is left to the browser rather than fixed server
+# side — that's what lets it reflow on narrow/mobile viewports.
 # Tile colours: see app/services/palette.py.
 
 

@@ -1,5 +1,5 @@
 """Each section theme (/crm orange, /actions aqua, /definitions magenta)
-must use the house palette's actual slot (app/routers/admin.py's
+must use the house palette's actual slot (app/services/palette.py's
 PALETTE_SLOTS) and nothing invented. Any hex literal added to style.css
 for these themes should be one of that slot's two values — if a future
 edit picks a color by hand, this test catches it.

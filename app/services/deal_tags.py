@@ -11,9 +11,9 @@ through `define_tags`, which adds a blank one.
 import re
 from datetime import datetime, timezone
 
-from app.services.palette import PALETTE_SLOTS
 from app.database import get_db
 from app.services.auth import sanitize_text
+from app.services.palette import PALETTE_SLOTS
 
 # One or more alphanumerics, then optional :segment or -segment repeats.
 # Rejects leading/trailing separators and empty segments (`campaign:`, `a--b`).

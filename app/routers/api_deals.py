@@ -7,7 +7,7 @@ from fastapi.responses import JSONResponse
 from pydantic import Field
 
 from app.routers.api_common import (
-    ApiModel, DbInt, DEFAULT_LIMIT, DeleteOut, IsoDate, LimitQ, OffsetQ, Out, api_router, delete_response,
+    ApiModel, DbInt, DEFAULT_LIMIT, DeleteOut, IsoDate, LimitQ, Money, OffsetQ, Out, api_router, delete_response,
     json_error, slice_page,
 )
 from app.serialize import (
@@ -76,7 +76,7 @@ _LOST_STATUS = {"not_found": 404, "invalid_lost_reason": 422}
 
 class DealFields(ApiModel):
     source: str | None = Field(default=None, max_length=120)
-    value_estimate: float | None = None
+    value_estimate: Money | None = None
     pain_points: str | None = Field(default=None, max_length=2000)
     goals: str | None = Field(default=None, max_length=2000)
     next_action: str | None = Field(default=None, max_length=500)
@@ -132,7 +132,7 @@ class BulkUpdate(ApiModel):
     service_slug: str | None = None
     set_stage: str | None = None
     next_action: str | None = None
-    next_action_date: str | None = None
+    next_action_date: IsoDate | None = None
     add_tags: list[str] | None = None
     remove_tags: list[str] | None = None
     lost_reason: str | None = None
@@ -426,7 +426,7 @@ def bulk_update_endpoint(body: BulkUpdate):
     remove_tags, error = _tags(body.remove_tags)
     if error:
         return error
-    next_action_date = (body.next_action_date or "").strip()[:10] or None
+    next_action_date = (body.next_action_date or "").strip() or None
     if (
         not body.set_stage and body.next_action is None and body.next_action_date is None
         and not add_tags and not remove_tags and not body.lost_reason and set_service is None

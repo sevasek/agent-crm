@@ -23,8 +23,11 @@ def test_edit_deal_form_shows_existing_fields(logged_in_client, db):
         pain_points="scattergun",
         goals="clarity first",
         next_action="Call Jane",
-        next_action_date="2026-09-01T09:00:00",
+        next_action_date="2026-09-01",
     )
+    with db.get_db() as conn:  # a value stored before dates were validated
+        conn.execute("UPDATE deals SET next_action_date = '2026-09-01T09:00:00' WHERE id = ?", (deal_id,))
+        conn.commit()
     resp = logged_in_client.get(f"/crm/deals/{deal_id}/edit")
     assert resp.status_code == 200
     html = resp.text
@@ -121,9 +124,9 @@ def test_edit_deal_missing_redirects(logged_in_client, db):
     assert resp.headers["location"] == "/crm/deals"
 
 
-def test_edit_deal_invalid_value_keeps_existing(logged_in_client, db):
+def test_edit_deal_invalid_value_is_a_form_error_and_saves_nothing(logged_in_client, db):
     _, _, deal_id = _deal(db, pain_points="keep me")
-    logged_in_client.post(
+    resp = logged_in_client.post(
         f"/crm/deals/{deal_id}/edit",
         data={
             "csrf_token": generate_csrf_token(logged_in_client.cookies.get("session")),
@@ -136,9 +139,10 @@ def test_edit_deal_invalid_value_keeps_existing(logged_in_client, db):
         },
         follow_redirects=False,
     )
+    assert resp.status_code == 400 and "Amounts must be between 0" in resp.text
     deal = get_deal(deal_id)
     assert deal["value_estimate"] == 8000
-    assert deal["source"] == "website"
+    assert deal["source"] == "referral"
 
 
 def test_edit_deal_null_source_does_not_render_none(logged_in_client, db):

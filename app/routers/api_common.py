@@ -33,6 +33,8 @@ from app.services.auth import (
 )
 from app.services.client_ip import get_client_ip
 
+from app.services.validation import MONEY_MAX, InvalidInput
+
 MAX_BODY_BYTES = 1 * 1024 * 1024  # 1 MiB
 DEFAULT_LIMIT = 50
 MAX_LIMIT = 200
@@ -61,6 +63,9 @@ def _iso_date(value: str) -> str:
 
 # A date sent as text. Use `IsoDate | None` for a nullable field.
 IsoDate = Annotated[str, AfterValidator(_iso_date)]
+
+# A money amount. The cap matches services.validation.MONEY_MAX.
+Money = Annotated[float, Field(ge=0, le=MONEY_MAX)]
 
 
 class ApiModel(BaseModel):
@@ -296,7 +301,19 @@ async def api_validation_handler(request: Request, exc: RequestValidationError):
     details = [{"loc": list(e["loc"]), "msg": e["msg"]} for e in errors]
     if any(e["type"] == "value_error" and e["msg"].endswith("invalid_date") for e in errors):
         return json_error("invalid_date", 422, details=details)
+    named = {"value_estimate": "invalid_money", "target_won_value": "invalid_target"}
+    for e in errors:
+        if e["type"] in ("greater_than_equal", "less_than_equal") and e["loc"][-1] in named:
+            return json_error(named[e["loc"][-1]], 422, details=details)
     return json_error("validation_error", 422, details=details)
+
+
+async def invalid_input_handler(request: Request, exc: InvalidInput):
+    """Safety net: a service-layer check the request model did not catch is a 422 with the
+    named error on /api/v1, not a 500."""
+    if not _is_api_path(request.url.path):
+        raise exc
+    return json_error(exc.code, 422)
 
 
 async def api_http_exception_handler(request: Request, exc: StarletteHTTPException):

@@ -13,6 +13,7 @@ from app.services.nurture import SENT as NURTURE_SENT, SKIPPED as NURTURE_SKIPPE
 from app.services.won_webhook import SENT as WON_SENT, SKIPPED as WON_SKIPPED, notify_deal_won
 from app.services import pipeline_stages
 from app.services.offers import default_offer_id, get_offer
+from app.services.validation import clean_date, clean_money
 
 logger = logging.getLogger(__name__)
 
@@ -326,6 +327,9 @@ def create_deal(partner_id: int, service_id: int, source: str = "", value_estima
                  owner_key: str = "", external_ref: str = "", parent_deal_id=None,
                  attach_default_offer: bool = True, tags=None,
                  probability=None, priority=None, expected_close=""):
+    value_estimate = clean_money(value_estimate)  # raises InvalidInput before any write
+    next_action_date = clean_date(next_action_date)
+    expected_close = clean_date(expected_close)
     if not stage or not pipeline_stages.get_stage(stage):
         stage = pipeline_stages.default_stage_key()
     if offer_id and get_offer(offer_id):
@@ -364,18 +368,18 @@ def create_deal(partner_id: int, service_id: int, source: str = "", value_estima
         """, (
             partner_id, service_id, stage,
             sanitize_text(source, max_len=120) or None,
-            value_estimate if value_estimate is not None else None,
+            value_estimate,
             sanitize_text(pain_points, max_len=2000, allow_newlines=True) or None,
             sanitize_text(goals, max_len=2000, allow_newlines=True) or None,
             sanitize_text(next_action, max_len=500) or None,
-            next_action_date or None,
+            next_action_date,
             offer_id,
             clean_owner_key(owner_key),
             sanitize_text(external_ref, max_len=200) or None,
             cleaned_parent,
             probability_value,
             priority_value,
-            sanitize_text(expected_close, max_len=32) or None,
+            expected_close,
             next_pos,
         ))
         db.commit()
@@ -572,6 +576,11 @@ def update_deal_fields(deal_id: int, **fields):
         "probability", "priority", "expected_close",
     }
     updates = {k: v for k, v in fields.items() if k in allowed}
+    for key in ("next_action_date", "expected_close"):
+        if key in updates:
+            updates[key] = clean_date(updates[key])  # raises InvalidInput
+    if "value_estimate" in updates:
+        updates["value_estimate"] = clean_money(updates["value_estimate"])
     if "source" in updates:
         updates["source"] = sanitize_text(updates["source"], max_len=120) or None
     if "pain_points" in updates:
@@ -610,8 +619,6 @@ def update_deal_fields(deal_id: int, **fields):
         if value < 0 or value > 3:
             value = 0
         updates["priority"] = value
-    if "expected_close" in updates:
-        updates["expected_close"] = sanitize_text(updates["expected_close"] or "", max_len=32) or None
     if not updates:
         return False
     updates["updated_at"] = datetime.now(timezone.utc).replace(tzinfo=None).isoformat()

@@ -114,6 +114,21 @@ as `vX.Y.Z` and `latest`, as documented in the README.
 
 ### Fixed
 
+- `next_action_date` and `expected_close` are checked as `YYYY-MM-DD` in the
+  service layer (#238), so the UI forms, REST and scripts all reject garbage:
+  REST returns 422 `invalid_date`, forms show "Dates must be YYYY-MM-DD".
+  Empty still clears. Values already stored are left as they are. Lead ingest
+  and client import drop an invalid date instead of failing the batch.
+- Money fields (`value_estimate`, offer `price`, campaign `target_won_value`)
+  must be 0 to 1e15 (#253). Before, 1.7e308 was stored and made campaign
+  sums report `null`. REST returns 422 (`invalid_price` for offers); forms show
+  a message; over-cap `value_estimate` and `target_won_value` return
+  `invalid_money` and `invalid_target`. A negative `value_estimate` is now
+  rejected too. `POST /api/v1/deals/bulk-update` now returns 422
+  `invalid_date` for a datetime-style `next_action_date` (it used to cut it to
+  10 characters). Lead ingest and
+  client import drop an out-of-range value. The edit-deal form no longer
+  ignores an unparseable amount: it shows an error and saves nothing.
 - Tag descriptions are cleaned and capped at 300 characters in the UI and
   REST. Descriptions already stored over 300 characters are not shortened.
 - Long names cut at a length limit no longer keep a trailing space, so a

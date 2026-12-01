@@ -6,6 +6,7 @@ pipeline stages.
 
 from app.database import get_db, row_to_dict
 from app.services.auth import sanitize_text
+from app.services.validation import InvalidInput, clean_money
 
 CURRENCY_DEFAULT = "USD"
 
@@ -70,18 +71,6 @@ def _aud_anchor(price):
 def _clean_currency(value):
     text = (value or "").strip().upper() or CURRENCY_DEFAULT
     return text if len(text) <= 8 else CURRENCY_DEFAULT
-
-
-def _clean_price(value):
-    if value in (None, ""):
-        return None
-    try:
-        number = float(value)
-    except (TypeError, ValueError):
-        return None
-    if number < 0:
-        return None
-    return number
 
 
 def list_offers(active_only: bool = False, service_id: int = None):
@@ -155,7 +144,10 @@ def create_offer(name: str, *, pitch: str = "", proof_point: str = "", price_anc
     existing = find_offer(name, service_id=service_id)
     if existing:
         return existing, None
-    price = _clean_price(price)
+    try:
+        price = clean_money(price)
+    except InvalidInput:
+        return None, "invalid_price"
     currency = _clean_currency(currency)
     price_anchor = sanitize_text(price_anchor, max_len=100) or _aud_anchor(price)
     with get_db() as db:
@@ -208,7 +200,10 @@ def update_offer(offer_id, **fields):
     if "currency" in updates:
         updates["currency"] = _clean_currency(updates["currency"])
     if "price" in updates:
-        updates["price"] = _clean_price(updates["price"])
+        try:
+            updates["price"] = clean_money(updates["price"])
+        except InvalidInput:
+            return None, "invalid_price"
         if "price_anchor" not in fields and updates["price"] is not None:
             updates["price_anchor"] = _aud_anchor(updates["price"])
     if "service_id" in updates:

@@ -105,10 +105,10 @@ opportunity needs both.
 | `type` | TEXT NOT NULL DEFAULT 'opportunity' | `lead` or `opportunity`. |
 | `stage` | TEXT NOT NULL DEFAULT 'new' | A `pipeline_stages.key`. Meaningful on opportunities only. |
 | `source` | TEXT | Free text (referral, cold outreach, website, ...). Feeds the call score. |
-| `value_estimate` | REAL | An estimate, not money. |
+| `value_estimate` | REAL | An estimate, not money. 0 to 1e15; anything else is rejected. |
 | `pain_points`, `goals` | TEXT | Per deal, not per partner: the same partner may pursue a different service later with different aims. |
 | `next_action` | TEXT | What to do next. |
-| `next_action_date` | TEXT | ISO date. Drives due and overdue flags and the daily follow-up check. |
+| `next_action_date` | TEXT | ISO date (`YYYY-MM-DD`; other text is rejected on write). Drives due and overdue flags and the daily follow-up check. |
 | `created_at`, `updated_at` | TEXT | |
 | `closed_at` | TEXT | Set when an opportunity enters `is_won`, or when any deal record is first marked lost. Cleared on restore. Left unchanged when `mark_lost` only changes the lost reason. |
 | `offer_id` | INTEGER | FK to `offers(id)`. Defaults to the default offer on create. |

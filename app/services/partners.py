@@ -180,11 +180,16 @@ def find_all_partner_matches(*, email="", name="", phone="", website="",
     return found
 
 
+def normalize_partner_name(name) -> str:
+    """The form a partner name is stored in; lookups must compare against this."""
+    return sanitize_text(name or "", max_len=200)
+
+
 def create_partner(name, is_company=False, parent_id=None, email="", phone="", website="", title="",
                     address="", social_url="", preferred_channel="", industry="", team_size=None,
                     linkedin_url="", x_url="", instagram_url="", facebook_url="", youtube_url="",
                     owner_key=""):
-    name = sanitize_text(name, max_len=200)
+    name = normalize_partner_name(name)
     socials = apply_social_fields({}, {
         "linkedin_url": linkedin_url,
         "x_url": x_url,
@@ -363,7 +368,7 @@ def get_company_by_name(name: str):
     """Exact match on a company partner's name, for the lead-ingestion API's
     find-or-create-company step. Case-insensitive since ETL sources won't
     reliably match casing on repeated runs."""
-    name = (name or "").strip()
+    name = normalize_partner_name(name)
     if not name:
         return None
     with get_db() as db:
@@ -376,7 +381,7 @@ def get_company_by_name(name: str):
 
 def get_partner_by_phone_and_name(name: str, phone: str, is_company=None):
     """Digit-normalized phone + case-insensitive name. Scraped lists reformat spaces."""
-    name = (name or "").strip()
+    name = normalize_partner_name(name)
     digits = phone_digits(phone)
     if not name or not digits:
         return None
@@ -396,7 +401,7 @@ def get_partner_by_phone_and_name(name: str, phone: str, is_company=None):
 
 
 def get_partner_by_website_and_name(name: str, website: str, is_company=None):
-    name = (name or "").strip()
+    name = normalize_partner_name(name)
     key = _website_key(website)
     if not name or not key:
         return None
@@ -424,7 +429,7 @@ def get_person_by_name(name: str, parent_id=None, is_company=False):
     as the incoming record — a company-flagged lead must not match (or create a
     duplicate of) an existing person row with the same name, and vice versa.
     """
-    name = (name or "").strip()
+    name = normalize_partner_name(name)
     if not name:
         return None
     is_company_flag = 1 if is_company else 0

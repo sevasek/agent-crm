@@ -112,3 +112,15 @@ def test_empty_leads_list_rejected(client, monkeypatch):
     seed_key("test-crm-api-key", "write")
     resp = client.post("/api/v1/leads", json={"leads": []}, headers=_headers())
     assert resp.status_code == 422
+
+
+def test_over_200_char_company_name_dedupes(client):
+    create_service("Consulting", "consulting")
+    seed_key("test-crm-api-key", "write")
+    for who in ("jane", "joe"):  # different emails, same oversized company
+        lead = {"name": who, "email": f"{who}@long.example", "company_name": "L" * 250,
+                "type": "opportunity", "service_slug": "consulting"}
+        resp = client.post("/api/v1/leads", json={"leads": [lead]}, headers=_headers())
+        assert resp.status_code == 200, resp.text
+    from app.services.partners import list_partners
+    assert len([p for p in list_partners() if p["is_company"]]) == 1

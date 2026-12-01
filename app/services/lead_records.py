@@ -781,6 +781,15 @@ def merge_leads(target_id: int, source_ids):
     if not resolve_lost_reason(lost_reason="Duplicate"):
         return None, "invalid_lost_reason"
     sources.sort(key=lambda r: (r.get("created_at") or "", r["id"]))
+    # A source tied to another partner would carry its activities and tasks
+    # onto this record's timeline. The target's partner wins; with none, the
+    # first source's partner is the one fill-empty will adopt.
+    anchor = target.get("partner_id") or next(
+        (r["partner_id"] for r in sources if r.get("partner_id")), None
+    )
+    offenders = [r["id"] for r in sources if r.get("partner_id") and r["partner_id"] != anchor]
+    if offenders:
+        return {"source_ids": offenders}, "invalid_merge"
     fill_keys = list(LEAD_WRITE_FIELDS) + [
         "team_size", "value_estimate", "probability", "priority",
         "service_id", "partner_id", "owner_key",

@@ -35,7 +35,7 @@ _MESSAGES = {
     "partner_not_found": "No partner with that id.",
     "not_a_lead": "That record is not a lead.",
     "lead_lost": "That lead is lost.",
-    "invalid_merge": "Invalid merge (opportunity as source, lost record, or same id).",
+    "invalid_merge": "Invalid merge (opportunity as source, lost record, same id, or a source on a different partner; see blocking).",
     "missing_service": "Conversion needs a service_slug or a service on the lead.",
     "partner_ambiguous": "More than one partner matches. Pass partner_id or partner_action=create.",
     "duplicate_open_opportunity": "That partner already has an open opportunity for this service.",
@@ -140,7 +140,7 @@ class MergeBody(ApiModel):
 def _fail(code, extra=None):
     blocking = extra if isinstance(extra, dict) else None
     return json_error(
-        code, _STATUS.get(code, 422), message=_MESSAGES.get(code, code),
+        code, 409 if blocking else _STATUS.get(code, 422), message=_MESSAGES.get(code, code),
         **({"blocking": blocking} if blocking else {}),
     )
 
@@ -264,7 +264,7 @@ def merge_leads_endpoint(target_id: DbInt, body: MergeBody):
     if code == "not_found":
         return json_error("source_not_found", 422, message="A source id is not a deal record.")
     if code:
-        return _fail(code)
+        return _fail(code, result)
     return {
         "target": deal_brief(result.get("target") or get_deal(target_id)),
         "merged_ids": result.get("merged_ids") or body.source_ids,

@@ -20,6 +20,17 @@ as `vX.Y.Z` and `latest`, as documented in the README.
   ingest, `admin` for stages. Callers still sending the old secret get 401.
   `inject_leads.py` no longer falls back to `CRM_API_KEY`; use `CRM_KEY`.
 
+### Fixed
+
+- Partner name lookups (ingest, import, lead dedup) now cut the name to the same
+  200 characters `create_partner` stores, so a longer company name no longer
+  creates a new company on every ingest (#252).
+- Stage automation name lookup is case-insensitive again, so an old `'Foo '` row
+  is found for `'foo'` (#254).
+- Merging leads rejects a source on a different partner than the target with
+  `invalid_merge` (409 in REST, `blocking.source_ids` lists the offenders), so
+  activities and tasks no longer land on another partner's record (#237).
+
 ### Changed
 
 - `POST /api/v1/leads` now has a documented request and response model in

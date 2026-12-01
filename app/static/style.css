@@ -198,7 +198,7 @@ summary:focus-visible {
     text-decoration: underline;
     text-underline-offset: 0.3em;
 }
-/* Matches the Contacts tile's blue slot in _PALETTE_SLOTS (app/routers/admin.py) —
+/* Matches the Contacts tile's blue slot in PALETTE_SLOTS (app/services/palette.py) —
    update both if that palette assignment ever changes. */
 .topnav .nav-app-contacts { font-weight: 700; color: #2a78d6; }
 @media only screen and (prefers-color-scheme: dark) {
@@ -206,7 +206,7 @@ summary:focus-visible {
 }
 [data-theme="dark"] .topnav .nav-app-contacts { color: #3987e5; }
 
-/* Matches the CRM tile's orange slot in _PALETTE_SLOTS (app/routers/admin.py) —
+/* Matches the CRM tile's orange slot in PALETTE_SLOTS (app/services/palette.py) —
    update both if that palette assignment ever changes. */
 .topnav .nav-app-crm { font-weight: 700; color: #eb6834; }
 @media only screen and (prefers-color-scheme: dark) {
@@ -214,7 +214,7 @@ summary:focus-visible {
 }
 [data-theme="dark"] .topnav .nav-app-crm { color: #d95926; }
 
-/* Matches the Actions tile's aqua slot in _PALETTE_SLOTS (app/routers/admin.py) —
+/* Matches the Actions tile's aqua slot in PALETTE_SLOTS (app/services/palette.py) —
    update both if that palette assignment ever changes. */
 .topnav .nav-app-actions { font-weight: 700; color: #1baf7a; }
 @media only screen and (prefers-color-scheme: dark) {
@@ -222,7 +222,7 @@ summary:focus-visible {
 }
 [data-theme="dark"] .topnav .nav-app-actions { color: #199e70; }
 
-/* Matches the Definitions tile's magenta slot in _PALETTE_SLOTS (app/routers/admin.py) —
+/* Matches the Definitions tile's magenta slot in PALETTE_SLOTS (app/services/palette.py) —
    update both if that palette assignment ever changes. */
 .topnav .nav-app-definitions { font-weight: 700; color: #e87ba4; }
 @media only screen and (prefers-color-scheme: dark) {

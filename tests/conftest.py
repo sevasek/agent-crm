@@ -56,7 +56,7 @@ def client(db, monkeypatch):
     created under a leftover BASE_URL / SECURE_COOKIES.
     """
     from app.services import auth as auth_service
-    from app.services.client_ip import reset_trusted_proxies_cache
+    from app.routers.client_ip import reset_trusted_proxies_cache
     auth_service.clear_rate_limits()
     reset_trusted_proxies_cache()
     from app.main import create_app

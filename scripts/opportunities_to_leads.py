@@ -15,8 +15,8 @@ sys.path.insert(0, ".")
 
 from app.database import get_db, get_user_version, init_db
 from app.services.activities import log_activity
-from app.services.deals import get_deal, list_deals
-from app.services.partners import get_partner
+from app.services import deals as deals_service
+from app.services.deals import list_deals
 from app.services import pipeline_stages
 
 # migrate_008 introduced the lead columns this script reads; a v8+ database
@@ -29,16 +29,7 @@ USAGE = (
     "Default is dry-run. --apply writes. See docs/DATA_MODEL.md."
 )
 
-PARTNER_CONTACT_FIELDS = (
-    "email", "phone", "website", "title", "address",
-    "linkedin_url", "x_url", "instagram_url", "facebook_url", "youtube_url",
-    "industry", "team_size", "preferred_channel",
-)
 ACTIVITY_BODY = "Converted opportunity to lead (opportunities_to_leads)"
-
-
-def _empty(value):
-    return value is None or value == ""
 
 
 def qualifying_opportunities(stage_keys):
@@ -65,38 +56,11 @@ def qualifying_opportunities(stage_keys):
     return chosen
 
 
-def _lead_updates_from_partner(deal, partner):
-    updates = {}
-    partner = partner or {}
-    for field in PARTNER_CONTACT_FIELDS:
-        if _empty(deal.get(field)) and not _empty(partner.get(field)):
-            updates[field] = partner[field]
-    if partner.get("is_company"):
-        if _empty(deal.get("company_name")) and partner.get("name"):
-            updates["company_name"] = partner["name"]
-    else:
-        if _empty(deal.get("contact_name")) and partner.get("name"):
-            updates["contact_name"] = partner["name"]
-        parent = get_partner(partner.get("parent_id")) if partner.get("parent_id") else None
-        if parent and _empty(deal.get("company_name")) and parent.get("name"):
-            updates["company_name"] = parent["name"]
-    return updates
-
-
 def convert_opportunity_to_lead(deal_id):
-    deal = get_deal(deal_id)
-    if not deal or deal.get("type") != "opportunity":
-        return None
-    partner = get_partner(deal["partner_id"]) if deal.get("partner_id") else None
-    updates = _lead_updates_from_partner(deal, partner)
-    updates["type"] = "lead"
-    set_clause = ", ".join(f"{k} = ?" for k in updates)
-    values = list(updates.values()) + [deal_id]
-    with get_db() as db:
-        db.execute(f"UPDATE deals SET {set_clause} WHERE id = ?", values)
-        db.commit()
-    log_activity(deal.get("partner_id"), "system", ACTIVITY_BODY, deal_id=deal_id)
-    return get_deal(deal_id)
+    deal = deals_service.convert_opportunity_to_lead(deal_id)
+    if deal:
+        log_activity(deal.get("partner_id"), "system", ACTIVITY_BODY, deal_id=deal_id)
+    return deal
 
 
 def run(stage_keys, apply=False):

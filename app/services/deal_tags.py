@@ -13,6 +13,7 @@ from datetime import datetime, timezone
 
 from app.database import get_db
 from app.services.auth import sanitize_text
+from app.services.palette import PALETTE_SLOTS
 
 # One or more alphanumerics, then optional :segment or -segment repeats.
 # Rejects leading/trailing separators and empty segments (`campaign:`, `a--b`).
@@ -249,10 +250,8 @@ def list_tags() -> list:
 
 
 def tag_colors() -> dict:
-    """Palette slot name -> the slot (light/dark hex). Lazy import: the
-    palette lives with the apps launcher in the admin router."""
-    from app.routers.admin import _PALETTE_SLOTS
-    return {slot["name"]: slot for slot in _PALETTE_SLOTS}
+    """Palette slot name -> the slot (light/dark hex)."""
+    return {slot["name"]: slot for slot in PALETTE_SLOTS}
 
 
 def list_tag_definitions() -> list:

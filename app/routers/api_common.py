@@ -31,7 +31,7 @@ from app.services.auth import (
     get_rate_limit_key,
     user_key_rate_limit_identity,
 )
-from app.services.client_ip import get_client_ip
+from app.routers.client_ip import get_client_ip
 
 MAX_BODY_BYTES = 1 * 1024 * 1024  # 1 MiB
 DEFAULT_LIMIT = 50

@@ -110,6 +110,13 @@ def set_user_currency(user_id: int, currency: str) -> None:
         db.commit()
 
 
+def get_user_by_id(user_id: int):
+    """The users row as a dict, or None."""
+    with get_db() as db:
+        row = db.execute("SELECT * FROM users WHERE id = ?", (user_id,)).fetchone()
+    return dict(row) if row else None
+
+
 def change_password(user_id: int, current_password: str, new_password: str):
     """Verify current_password, set new_password, and bump session_version so
     every other outstanding session cookie is invalidated. Returns (ok, error)

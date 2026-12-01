@@ -1,6 +1,6 @@
 """Each section theme (/crm orange, /actions aqua, /definitions magenta)
-must use the house palette's actual slot (app/routers/admin.py's
-_PALETTE_SLOTS) and nothing invented. Any hex literal added to style.css
+must use the house palette's actual slot (app/services/palette.py's
+PALETTE_SLOTS) and nothing invented. Any hex literal added to style.css
 for these themes should be one of that slot's two values — if a future
 edit picks a color by hand, this test catches it.
 """
@@ -9,10 +9,10 @@ from pathlib import Path
 
 import pytest
 
-from app.routers.admin import _PALETTE_SLOTS
+from app.services.palette import PALETTE_SLOTS
 
 CSS_PATH = Path(__file__).resolve().parents[1] / "app" / "static" / "style.css"
-_SLOTS = {slot["name"]: slot for slot in _PALETTE_SLOTS}
+_SLOTS = {slot["name"]: slot for slot in PALETTE_SLOTS}
 
 THEMES = [
     pytest.param("orange", ".topnav .nav-app-crm", "body.crm-theme", id="crm"),

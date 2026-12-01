@@ -97,3 +97,15 @@ def test_apply_writes_one_system_activity(db):
     # Second call still writes if invoked directly; the CLI converts each id once.
     assert ACTIVITY_BODY in bodies
     assert get_deal(deal_id)["type"] == "lead"
+
+
+def test_service_rejects_non_lead_columns_and_non_opportunities(db):
+    import pytest
+    from app.services.deals import convert_opportunity_to_lead as convert
+    _pid, _sid, deal_id = _setup(db)
+    with pytest.raises(ValueError):
+        convert(deal_id, {"stage": "won"})
+    assert get_deal(deal_id)["type"] == "opportunity"
+    assert convert(deal_id)["type"] == "lead"
+    assert convert(deal_id) is None  # already a lead
+    assert convert(999999) is None

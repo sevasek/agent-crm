@@ -19,7 +19,7 @@ from app.routers import (
 )
 from app.routers.auth import get_current_user, session_cookie_name
 from app.services.auth import generate_csrf_token, maybe_bootstrap_admin, should_use_secure_cookies
-from app.services.client_ip import warn_if_non_ip_trusted_proxies
+from app.routers.client_ip import warn_if_non_ip_trusted_proxies
 from app.services.security_headers import CONTENT_SECURITY_POLICY
 
 _health_db_warned = False

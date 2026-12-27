@@ -22,6 +22,7 @@ One process, one sqlite database. No queue, no second service.
 | Component | Owns |
 |---|---|
 | `app/routers/admin.py`, templates | Operator web UI (HTML forms, CSRF) |
+| `app/routers/messages.py` | The one message a page shows about the last action: `flash()` in a route, delivered by the middleware (signed cookie after a redirect, `HX-Trigger` for htmx) |
 | `app/routers/auth.py`, `services/auth.py` | Login, sessions, passwords, rate limits |
 | `app/routers/api.py` | `/api/v1` REST: lead ingest, pipeline stages |
 | `app/routers/api_common.py`, `api_<group>.py` | `/api/v1` shared auth/body/pagination helpers, and one router per resource group (partners, deals, ...) |
@@ -50,7 +51,12 @@ Existing exceptions are tracked in #223: `services/deal_tags.py` imports from
 ## 4. How data moves
 
 - **Operator action:** form POST → `admin.py` (session + CSRF check) →
-  service → sqlite → redirect/re-render.
+  service → sqlite → redirect/re-render. Every route that changes something
+  calls `flash()` with a message naming the record.
+- **Moving a deal in the web UI:** a move to Won or Lost without an answer gets
+  409 and the question (`admin/_confirm_move.html`), which `app.js` opens in a
+  `<dialog>` and a plain form post shows as a page. A new control that sets a
+  stage needs no extra markup. A refused htmx request is always a 4xx.
 - **Bot/script call:** `X-API-Key` → `api.py` (IP allowlist → key + scope
   check → rate limit → body cap) → service → sqlite → JSON.
 - **CLI call:** `crm <resource> <action>` → `GET /api/v1/openapi.json` (cached, read key) to

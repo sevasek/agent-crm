@@ -88,6 +88,9 @@ jobs:
 
       - run: pip install -r requirements-dev.txt
 
+      - name: Install Chromium for browser layout tests
+        run: python -m playwright install --with-deps chromium
+
       - name: Run tests
         env:
           SECRET_KEY: ci-test-key

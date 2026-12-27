@@ -2,7 +2,7 @@
     <p class="muted call-view-back"><a href="/actions/calls">&larr; Today's calls</a></p>
 
     <h1>{{ partner.name }}</h1>
-    <p class="muted">{{ service.name }}{% if deal.value_estimate %} · ${{ "%.0f"|format(deal.value_estimate) }}{% endif %}</p>
+    <p class="muted">{{ service.name }}{% if deal.value_estimate %} · {{ deal.value_estimate|money }}{% endif %}</p>
     {% if deal.tags %}
     <div class="call-view-tags">
         {% for tag in deal.tags %}
@@ -75,7 +75,7 @@
     <div class="call-view-talk-track">
         {% if deal.pain_points %}<p><strong>Pain points:</strong> {{ deal.pain_points }}</p>{% endif %}
         {% if deal.goals %}<p><strong>Goals:</strong> {{ deal.goals }}</p>{% endif %}
-        {% if deal.next_action %}<p><strong>Next action:</strong> {{ deal.next_action }}{% if deal.next_action_date %} ({{ deal.next_action_date[:10] }}){% endif %}</p>{% endif %}
+        {% if deal.next_action %}<p><strong>Next action:</strong> {{ deal.next_action }}{% if deal.next_action_date %} ({{ deal.next_action_date|day }}){% endif %}</p>{% endif %}
     </div>
     {% endif %}
 
@@ -98,8 +98,8 @@
     <h2>Recent history</h2>
     {% for a in activities %}
     <div class="activity">
-        <span class="pill">{{ a.type | words }}</span> {{ a.display_body or a.body or "" }}
-        <div class="meta">{{ a.occurred_at }}</div>
+        <span class="pill">{{ a.type | words }}</span> {{ a|activity_text }}
+        <div class="meta">{{ a.occurred_at|when }}</div>
     </div>
     {% else %}
     <p class="muted">No activity yet.</p>

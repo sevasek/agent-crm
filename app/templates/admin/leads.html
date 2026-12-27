@@ -69,9 +69,9 @@
             {% if d.phone %}<div class="muted">{{ d.phone }}</div>{% endif %}
         </td>
         <td class="score">{% if d.fit_score is not none %}{{ d.fit_score }}{% endif %}</td>
-        <td>{{ (d.last_researched_at or "")[:16] }}{% if d.research_note_count %} ({{ d.research_note_count }}){% endif %}</td>
+        <td>{{ d.last_researched_at|when }}{% if d.research_note_count %} ({{ d.research_note_count }}){% endif %}</td>
         <td>
-            {{ d.next_action or "" }}{% if d.next_action_date %} ({{ (d.next_action_date or "")[:10] }}){% endif %}
+            {{ d.next_action or "" }}{% if d.next_action_date %} ({{ d.next_action_date|day }}){% endif %}
         </td>
         <td><a href="/crm/leads/{{ d.id }}">Open</a></td>
     </tr>

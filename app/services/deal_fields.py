@@ -401,7 +401,7 @@ def attach_custom_fields(deals):
         deal["custom_fields"] = values
         deal["card_title"] = values.get(title["key"]) if title else None
         deal["card_fields"] = [
-            {"label": f["label"], "value": display_value(f, values[f["key"]])}
+            {"label": f["label"], "type": f["type"], "value": display_value(f, values[f["key"]])}
             for f in on_card if f["key"] in values
         ]
     return deals

@@ -6,7 +6,7 @@
         <td>{{ t.title }}{% if t.result_notes %}<div class="muted">{{ t.result_notes }}</div>{% elif t.brief %}<div class="muted">{{ t.brief }}</div>{% endif %}</td>
         <td>{{ t.owner }}</td>
         <td><span class="pill">{{ t.status }}</span></td>
-        <td class="nowrap">{{ (t.due_date or "")[:10] }}</td>
+        <td class="nowrap">{{ t.due_date|day }}</td>
         {% if deal_names is defined %}<td><a href="/crm/deals/{{ t.deal_id }}/edit">{{ deal_names.get(t.deal_id) or ("#" ~ t.deal_id) }}</a></td>{% endif %}
     </tr>
     {% endfor %}

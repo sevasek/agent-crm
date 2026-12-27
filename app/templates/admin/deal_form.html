@@ -1,30 +1,29 @@
 {% extends "base.html" %}
 {% block title %}{{ "Edit deal" if deal else "New deal" }} — crm{% endblock %}
 {% block content %}
+{% import "admin/_next_action_date.html" as next_action_date %}
 <h1>{{ "Edit deal" if deal else "New deal" }} {% if deal %}{% set record = deal %}{% include "admin/_record_badges.html" %}{% endif %}</h1>
-{% if error %}<p class="error" role="alert">{{ error }}</p>{% endif %}
+{% if error %}<p class="error" id="form-error" role="alert">{{ error }}</p>{% endif %}
 <form method="post" action="{{ '/crm/deals/' ~ deal.id ~ '/edit' if deal else '/crm/deals/new' }}">
     <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
     {% if deal %}
-    <p class="muted">{% if deal.card_title %}<strong>{{ deal.card_title }}</strong> · {% endif %}{% if partner %}<a href="/contacts/partners/{{ partner.id }}">{{ partner.name }}</a>{% if company %} at <a href="/contacts/partners/{{ company.id }}">{{ company.name }}</a>{% endif %}{% else %}No partner{% endif %} · <span class="pill">{{ deal.stage }}</span>
+    <p class="muted">{% if deal.card_title %}<strong>{{ deal.card_title }}</strong> · {% endif %}{% if partner %}<a href="/contacts/partners/{{ partner.id }}">{{ partner.name }}</a>{% if company %} at <a href="/contacts/partners/{{ company.id }}">{{ company.name }}</a>{% endif %}{% else %}No partner{% endif %} · <span class="pill pill-stage">{{ deal.stage|stage_label }}</span>
         — stage changes on the partner page.
     </p>
-    {% set selected_service = form_service_id if form_service_id is not none else (service.id if service else none) %}
     <div class="form-row">
         <label for="service_id">Service</label>
-        <select id="service_id" name="service_id" required>
+        <select id="service_id" name="service_id"{{ invalid_attrs("service_id") }} required>
             {% for s in services %}
-            <option value="{{ s.id }}" {% if selected_service and selected_service|string == s.id|string %}selected{% endif %}>{{ s.name }}</option>
+            <option value="{{ s.id }}" {% if form.service_id|string == s.id|string %}selected{% endif %}>{{ s.name }}</option>
             {% endfor %}
         </select>
     </div>
-    {% set selected_offer = form_offer_id if form_offer_id is not none else (deal.offer_id if deal.offer_id else '') %}
     <div class="form-row">
         <label for="offer_id">Offer</label>
-        <select id="offer_id" name="offer_id">
-            <option value="" {% if not selected_offer %}selected{% endif %}>— none —</option>
+        <select id="offer_id" name="offer_id"{{ invalid_attrs("offer_id") }}>
+            <option value="" {% if not form.offer_id %}selected{% endif %}>— none —</option>
             {% for o in offers %}
-            <option value="{{ o.id }}" {% if selected_offer and selected_offer|string == o.id|string %}selected{% endif %}>{{ o.name }}{% if o.service_name %} — {{ o.service_name }}{% endif %}</option>
+            <option value="{{ o.id }}" {% if form.offer_id|string == o.id|string %}selected{% endif %}>{{ o.name }}{% if o.service_name %} — {{ o.service_name }}{% endif %}</option>
             {% endfor %}
         </select>
         <p class="muted">Must belong to the selected service. Choose none to clear it.</p>
@@ -32,19 +31,19 @@
     {% else %}
     <div class="form-row">
         <label for="partner_id">Partner</label>
-        <select id="partner_id" name="partner_id" required>
+        <select id="partner_id" name="partner_id"{{ invalid_attrs("partner_id") }} required>
             <option value="">— select —</option>
             {% for p in partners %}
-            <option value="{{ p.id }}" {% if preselect_partner_id == p.id %}selected{% endif %}>{{ p.name }}</option>
+            <option value="{{ p.id }}" {% if form.partner_id|string == p.id|string %}selected{% endif %}>{{ p.name }}</option>
             {% endfor %}
         </select>
     </div>
     <div class="form-row">
         <label for="service_id">Service</label>
-        <select id="service_id" name="service_id" required>
+        <select id="service_id" name="service_id"{{ invalid_attrs("service_id") }} required>
             <option value="">— select —</option>
             {% for s in services %}
-            <option value="{{ s.id }}">{{ s.name }}</option>
+            <option value="{{ s.id }}" {% if form.service_id|string == s.id|string %}selected{% endif %}>{{ s.name }}</option>
             {% endfor %}
         </select>
     </div>
@@ -53,54 +52,53 @@
     <div class="form-row">
         <label for="source">Source</label>
         <input type="text" id="source" name="source" placeholder="referral, website, cold outreach..."
-               value="{{ deal.source if deal and deal.source else '' }}">
+               value="{{ form.source }}">
     </div>
     <div class="form-row">
-        <label for="value_estimate">Estimated value ($)</label>
+        <label for="value_estimate">Estimated value ({{ user.currency }})</label>
         <input type="number" id="value_estimate" name="value_estimate" step="1"
-               value="{% if deal and deal.value_estimate is not none %}{{ deal.value_estimate|int }}{% endif %}">
+               value="{{ form.value_estimate }}">
     </div>
     <div class="form-row">
         <label for="pain_points">Pain points</label>
-        <textarea id="pain_points" name="pain_points" placeholder="What problem are they trying to solve?">{{ deal.pain_points if deal and deal.pain_points else '' }}</textarea>
+        <textarea id="pain_points" name="pain_points" placeholder="What problem are they trying to solve?">{{ form.pain_points }}</textarea>
     </div>
     <div class="form-row">
         <label for="goals">Goals</label>
-        <textarea id="goals" name="goals" placeholder="What does success look like for them?">{{ deal.goals if deal and deal.goals else '' }}</textarea>
+        <textarea id="goals" name="goals" placeholder="What does success look like for them?">{{ form.goals }}</textarea>
     </div>
     <div class="form-row">
         <label for="next_action">Next action</label>
         <input type="text" id="next_action" name="next_action"
-               value="{{ deal.next_action if deal and deal.next_action else '' }}">
+               value="{{ form.next_action }}">
     </div>
     <div class="form-row">
         <label for="next_action_date">Next action date</label>
-        <input type="date" id="next_action_date" name="next_action_date"
-               value="{{ (deal.next_action_date or '')[:10] if deal else '' }}">
+        {{ next_action_date.field(form.next_action_date, "next_action_date", error_id="form-error" if "next_action_date" in error_fields else none) }}
+        {{ next_action_date.hint(form.next_action_date, "next_action_date") }}
     </div>
     <div class="form-row">
         <label for="owner_key">Owner</label>
         <input type="text" id="owner_key" name="owner_key" placeholder="alice, bob, sales-agent"
-               value="{{ deal.owner_key if deal and deal.owner_key else '' }}">
+               value="{{ form.owner_key }}">
     </div>
     <div class="form-row">
         <label for="external_ref">External ref</label>
         <input type="text" id="external_ref" name="external_ref"
                placeholder="e.g. acme-retail-2026"
-               value="{{ deal.external_ref if deal and deal.external_ref else '' }}">
+               value="{{ form.external_ref }}">
     </div>
     <div class="form-row">
         <label for="parent_deal_id">Parent deal</label>
-        {% set selected_parent = form_parent_deal_id if form_parent_deal_id is not none else (deal.parent_deal_id if deal else none) %}
-        <select id="parent_deal_id" name="parent_deal_id">
+        <select id="parent_deal_id" name="parent_deal_id"{{ invalid_attrs("parent_deal_id") }}>
             <option value="">— none —</option>
             {% if parent_candidate_groups %}
             {% for group in parent_candidate_groups %}
             <optgroup label="{{ group.label }}">
                 {% for p in group.candidates %}
                 <option value="{{ p.id }}" data-partner-id="{{ p.partner_id }}"
-                        {% if selected_parent and selected_parent|string == p.id|string %}selected{% endif %}>
-                    #{{ p.id }} — {{ p.service_name }} ({{ p.stage }})
+                        {% if form.parent_deal_id|string == p.id|string %}selected{% endif %}>
+                    #{{ p.id }} — {{ p.service_name }} ({{ p.stage|stage_label }})
                 </option>
                 {% endfor %}
             </optgroup>
@@ -108,8 +106,8 @@
             {% else %}
             {% for p in parent_candidates %}
             <option value="{{ p.id }}" data-partner-id="{{ p.partner_id }}"
-                    {% if selected_parent and selected_parent|string == p.id|string %}selected{% endif %}>
-                #{{ p.id }} — {{ p.service_name }} ({{ p.stage }}){% if not deal %} · {{ p.partner_name }}{% endif %}
+                    {% if form.parent_deal_id|string == p.id|string %}selected{% endif %}>
+                #{{ p.id }} — {{ p.service_name }} ({{ p.stage|stage_label }}){% if not deal %} · {{ p.partner_name }}{% endif %}
             </option>
             {% endfor %}
             {% endif %}
@@ -122,7 +120,7 @@
         <ul>
             {% for c in child_deals %}
             <li><a href="/crm/deals/{{ c.id }}/edit">#{{ c.id }} — {{ c.service_name }}</a>
-                <span class="pill">{{ c.stage }}</span></li>
+                <span class="pill pill-stage">{{ c.stage|stage_label }}</span></li>
             {% endfor %}
         </ul>
     </div>
@@ -130,9 +128,9 @@
     {% include "admin/_campaign_links.html" %}
     <div class="form-row">
         <label for="tags">Tags</label>
-        <input type="text" id="tags" name="tags" list="tag-suggestions" data-tag-suggest autocomplete="off"
+        <input type="text" id="tags" name="tags"{{ invalid_attrs("tags") }} list="tag-suggestions" data-tag-suggest autocomplete="off"
                placeholder="clinic, referral, campaign:example-2026-09"
-               value="{% if form_tags is not none %}{{ form_tags }}{% elif deal and deal.tags %}{{ deal.tags | join(', ') }}{% endif %}">
+               value="{{ form.tags }}">
         <datalist id="tag-suggestions">{% for t in tag_defs(request).values() %}<option value="{{ t.tag }}" data-tag="{{ t.tag }}">{{ t.description }}</option>{% endfor %}</datalist>
         <p class="muted">Comma-separated. Lowercase letters, digits, hyphens and colons. Saving replaces the set.</p>
     </div>
@@ -200,8 +198,8 @@
 <h2>Activity</h2>
 {% for a in activities %}
 <div class="activity">
-    <span class="pill">{{ a.type | words }}</span> {{ a.display_body or a.body or "" }}
-    <div class="meta">{{ a.occurred_at }}</div>
+    <span class="pill">{{ a.type | words }}</span> {{ a|activity_text }}
+    <div class="meta">{{ a.occurred_at|when }}</div>
 </div>
 {% else %}
 <p class="muted">No activity yet.{% if deal.partner_id %} Log it on the <a href="/contacts/partners/{{ deal.partner_id }}">partner page</a>.{% endif %}</p>

@@ -3,7 +3,7 @@
 {% block content %}
 <h1>Account settings</h1>
 {% if user.password_expires_at and not password_changed %}
-<p class="error" role="alert">You signed in with a one-time password. Choose your own password below to use the CRM. The one-time password stops working at {{ user.password_expires_at }} UTC.</p>
+<p class="error" role="alert">You signed in with a one-time password. Choose your own password below to use the CRM. The one-time password stops working at {{ user.password_expires_at|when(full=true) }}.</p>
 {% endif %}
 <p class="muted">Settings is where you manage your password, currency, and the keys an agent or an import uses to connect. <a href="{{ help_url('settings') }}" target="_blank" rel="noopener">Learn more ↗</a></p>
 
@@ -14,7 +14,7 @@
         <label for="currency">Currency</label>
         <select id="currency" name="currency">
             {% for code, label in currency_choices %}
-            <option value="{{ code }}" {% if (user.currency or "USD") == code %}selected{% endif %}>{{ label }}</option>
+            <option value="{{ code }}" {% if user.currency == code %}selected{% endif %}>{{ label }}</option>
             {% endfor %}
         </select>
     </div>
@@ -95,8 +95,8 @@
         <td>{{ k.label }}</td>
         <td><code>{{ k.key_prefix }}…</code></td>
         <td>{{ k.scope | capitalize }}</td>
-        <td class="nowrap">{{ k.created_at }}</td>
-        <td class="nowrap">{{ k.last_used_at or "Never" }}</td>
+        <td class="nowrap">{{ k.created_at|when }}</td>
+        <td class="nowrap">{{ k.last_used_at|when or "Never" }}</td>
         <td>
             <form method="post" action="/settings/api-keys/{{ k.id }}/delete" style="display:inline;">
                 <input type="hidden" name="csrf_token" value="{{ csrf_token }}">

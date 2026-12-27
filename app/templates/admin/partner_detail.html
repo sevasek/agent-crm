@@ -154,7 +154,7 @@
 
 <h2>Deals</h2>
 {% for d in deals %}
-<div class="deal-card">
+<div class="deal-card" data-record="{{ d.card_title or d.service_name }}">
     <strong>{% if d.card_title %}{{ d.card_title }} · {% endif %}{{ d.service_name }}</strong> — {% set record = d %}{% include "admin/_record_badges.html" %} <span class="pill pill-stage">{{ d.stage|stage_label }}</span>
     {% if d.value_estimate %}· {{ d.value_estimate|money }}{% endif %}
     {% if d.offer_name %}· {{ d.offer_name }}{% endif %}

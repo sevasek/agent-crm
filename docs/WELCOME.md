@@ -135,6 +135,12 @@ recorded about the company, such as its Google rating, or how much that
 number changed over a stretch of days. Each reading keeps the time it was
 taken.
 
+## Activity
+
+Activity lists what was logged on every record, newest first, and who did
+it: you, an agent (anything that uses an API key), or the CRM itself. Pick
+Agents to check what your agent has been doing. It is under Settings.
+
 ## Settings
 
 Settings is where you manage your own password, your currency, and the

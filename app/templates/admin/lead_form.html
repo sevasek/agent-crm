@@ -273,7 +273,7 @@
     <span class="pill">{{ a.type | words }}</span>
     {{ a|activity_text }}
     {% if a.source_url %}<div><a href="{{ a.source_url }}" rel="noopener">{{ a.source_url }}</a></div>{% endif %}
-    <div class="meta">{{ a.occurred_at|when }}</div>
+    {% include "admin/_activity_meta.html" %}
 </div>
 {% else %}
 <p class="muted">No research notes yet.</p>

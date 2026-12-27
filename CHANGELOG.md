@@ -27,6 +27,13 @@ as `vX.Y.Z` and `latest`, as documented in the README.
 
 ### Added
 
+- Every activity records who made it: the signed-in user, the API key (by its
+  label, kept after the key is deleted) or the system, with who set it off
+  (migration 20). Timelines show it, and Settings → Activity lists recent
+  activity on every record, filtered to agents, you or the system. `/api/v1`
+  returns it as a read-only `actor` on activities. Existing entries show no
+  author. The "System" label on entries such as a stage move is now "Update",
+  because a person or an agent may have made it (#283).
 - Definitions → Deal fields: custom fields on deals (migration 19,
   `deal_fields` plus `deals.custom_fields`). Types: text, long text,
   number, date, yes/no, choice, multi-choice. A field can apply to every

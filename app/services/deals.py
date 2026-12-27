@@ -6,7 +6,7 @@ from app.services.auth import clean_owner_key, sanitize_text
 from app.services.deal_tags import (
     apply_deal_tags, attach_tags, coerce_tag_filter, parse_tag_list, tags_for_deal,
 )
-from app.services.activities import log_activity
+from app.services.activities import insert_activity, log_activity, log_system_activity
 from app.services.catalog import get_service
 from app.services.partners import get_partner
 from app.services.nurture import SENT as NURTURE_SENT, SKIPPED as NURTURE_SKIPPED, enroll_partner_in_nurture
@@ -200,14 +200,9 @@ def _write_service_plan(db, deal, service, plan):
         # Inline rather than log_activity so it shares the UPDATE's transaction.
         old = get_service(deal.get("service_id")) if deal.get("service_id") else None
         old_label = old["slug"] if old else "(none)"
-        db.execute(
-            """INSERT INTO activities (partner_id, deal_id, type, body)
-               VALUES (?, ?, 'system', ?)""",
-            (
-                deal.get("partner_id") or None,
-                deal["id"],
-                sanitize_text(service_changed_body(old_label, service["slug"]), max_len=4000),
-            ),
+        insert_activity(
+            db, deal.get("partner_id"), deal["id"], "system",
+            sanitize_text(service_changed_body(old_label, service["slug"]), max_len=4000),
         )
     return True
 
@@ -716,14 +711,14 @@ def mark_lost(deal_id: int, *, lost_reason_id=None, lost_reason=None, note=""):
         service = get_service(deal["service_id"]) if deal.get("service_id") else None
         if not service:
             message = "Nurture enrollment failed: no service on this record"
-            log_activity(deal.get("partner_id"), "system", message, deal_id=deal_id)
+            log_system_activity(deal.get("partner_id"), "system", message, deal_id=deal_id)
             nurture_result = {"status": "failed", "message": message}
         else:
             status, message = enroll_partner_in_nurture(
                 partner, service, deal_id=deal_id, deal=deal, lost_reason=reason["name"],
             )
             if status != NURTURE_SKIPPED:
-                log_activity(
+                log_system_activity(
                     deal.get("partner_id"),
                     "system",
                     f"Nurture enrollment {'succeeded' if status == NURTURE_SENT else 'failed'}: {message}",
@@ -903,7 +898,7 @@ def set_deal_stage(deal_id: int, new_stage: str, position=None) -> bool:
         service = get_service(deal["service_id"])
         status, message = enroll_partner_in_nurture(partner, service, deal_id=deal_id)
         if status != NURTURE_SKIPPED:
-            log_activity(
+            log_system_activity(
                 deal["partner_id"],
                 "system",
                 f"Nurture enrollment {'succeeded' if status == NURTURE_SENT else 'failed'}: {message}",
@@ -920,7 +915,7 @@ def set_deal_stage(deal_id: int, new_stage: str, position=None) -> bool:
             partner, service, deal, new_stage, offer=offer,
         )
         if status != WON_SKIPPED:
-            log_activity(
+            log_system_activity(
                 deal["partner_id"],
                 "system",
                 f"Deal-won webhook {'succeeded' if status == WON_SENT else 'failed'}: {message}",

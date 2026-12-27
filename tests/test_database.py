@@ -30,8 +30,12 @@ from app.database import (
     migrate_017,
     migrate_018,
     migrate_019,
+    migrate_020,
     row_to_dict,
 )
+
+from app.services.activities import log_activity
+from app.services.partners import create_partner
 
 
 def test_row_to_dict_none_row_or_mapping():
@@ -102,8 +106,8 @@ def test_init_db_sets_user_version(db):
 
 def test_schema_version_is_only_applied_via_numbered_migration():
     """Future columns must be a new migrate_00N + SCHEMA_VERSION bump."""
-    assert SCHEMA_VERSION == 19
-    assert set(MIGRATIONS) == {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19}
+    assert SCHEMA_VERSION == 20
+    assert set(MIGRATIONS) == {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20}
     assert MIGRATIONS[1] is migrate_001
     assert MIGRATIONS[2] is migrate_002
     assert MIGRATIONS[3] is migrate_003
@@ -123,6 +127,7 @@ def test_schema_version_is_only_applied_via_numbered_migration():
     assert MIGRATIONS[17] is migrate_017
     assert MIGRATIONS[18] is migrate_018
     assert MIGRATIONS[19] is migrate_019
+    assert MIGRATIONS[20] is migrate_020
 
 
 def test_init_db_refuses_newer_schema(tmp_path, monkeypatch):
@@ -783,6 +788,47 @@ def test_fresh_database_has_the_same_deal_field_tables_as_an_upgraded_one(tmp_pa
             assert conn.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0] == 0
 
 
+def test_init_db_migrates_v19_leaves_existing_activities_without_an_author(tmp_path, monkeypatch):
+    """A live v19 file keeps its timeline. Nothing recorded who wrote those
+    entries, so they get no author, even where the text looks like the app's
+    own. Running the migration again does not touch an author recorded since."""
+    path = tmp_path / "data" / "crm.db"
+    path.parent.mkdir()
+    monkeypatch.setattr("app.database.DB_PATH", str(path))
+    monkeypatch.delenv("BACKUP_DIR", raising=False)
+    with get_db() as db:
+        for version in range(1, 20):
+            MIGRATIONS[version](db)
+        db.execute("INSERT INTO users (id, email, password_hash) VALUES (1, 'a@example.com', 'x')")
+        db.execute("INSERT INTO api_keys (user_id, label, key_hash, key_prefix) VALUES (1, 'Bot', 'h', 'crm_')")
+        db.execute("INSERT INTO partners (id, name) VALUES (1, 'Jane Doe')")
+        db.execute("INSERT INTO activities (partner_id, type, body, occurred_at) VALUES"
+                   " (1, 'note', 'typed', '2026-01-02 03:04:05'), (1, 'system', 'Deal created', '2026-01-02 03:04:06')")
+        db.execute("PRAGMA user_version = 19")
+        db.commit()
+    init_db()
+    authors = "SELECT body, occurred_at, actor_type, actor_id, actor_name, set_off_by FROM activities ORDER BY id"
+    with get_db() as conn:
+        assert get_user_version(conn) == SCHEMA_VERSION
+        assert [tuple(r) for r in conn.execute(authors)] == [
+            ("typed", "2026-01-02 03:04:05", None, None, None, None),
+            ("Deal created", "2026-01-02 03:04:06", None, None, None, None),
+        ]
+    log_activity(1, "note", "new")
+    with get_db() as conn:
+        migrate_020(conn)
+        assert [r["actor_type"] for r in conn.execute(authors)] == [None, None, "system"]
+
+
+def test_fresh_database_records_authors(tmp_path, monkeypatch):
+    monkeypatch.setattr("app.database.DB_PATH", str(tmp_path / "crm.db"))
+    init_db()
+    log_activity(create_partner("Jane Doe"), "note", "first")
+    with get_db() as conn:
+        assert get_user_version(conn) == SCHEMA_VERSION
+        assert conn.execute("SELECT actor_type FROM activities").fetchone()[0] == "system"
+
+
 # Schema version -> a test that upgrades a populated database into it.
 UPGRADE_TESTS = {
     1: test_init_db_migrates_legacy_version_0,
@@ -799,6 +845,7 @@ UPGRADE_TESTS = {
     17: test_init_db_migrates_v16_gives_existing_api_keys_write_scope,
     18: test_init_db_migrates_v17_drops_oauth_tables,
     19: test_init_db_migrates_v18_adds_deal_fields_and_workspace_settings,
+    20: test_init_db_migrates_v19_leaves_existing_activities_without_an_author,
 }
 # Shipped before this guard with no upgrade test of their own. Never add to it.
 GRANDFATHERED = frozenset({2, 6, 8, 10, 11})

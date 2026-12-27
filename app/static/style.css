@@ -180,7 +180,8 @@ summary:focus-visible {
     border: 1px solid var(--control-border); background: var(--surface); color: var(--accent);
 }
 .view-switch a:first-child { border-radius: 4px 0 0 4px; }
-.view-switch a:last-child { border-radius: 0 4px 4px 0; margin-left: -1px; }
+.view-switch a:last-child { border-radius: 0 4px 4px 0; }
+.view-switch a + a { margin-left: -1px; }
 .view-switch a:hover { background: var(--structure-strong); }
 .view-switch a[aria-current] { background: var(--structure-strong); color: var(--fg); font-weight: 700; }
 
@@ -288,6 +289,7 @@ a.pill-tag:hover, .pill-tag-on { background: var(--structure-strong); color: var
 .tag-remove:focus-visible { outline: 2px solid currentColor; outline-offset: -2px; }
 .activity { padding: 0.6rem 0; border-bottom: 1px solid var(--border); }
 .activity .meta { color: var(--muted); font-size: 0.8rem; }
+.pager { display: flex; justify-content: flex-start; gap: 0.5rem; margin-top: 1rem; }
 .stage-form { display: inline; }
 .next-action-form { display: flex; flex-wrap: wrap; gap: 0.4rem; align-items: center; margin: 0.5rem 0; }
 .next-action-form input[type=text] { width: auto; flex: 1; min-width: 12rem; }

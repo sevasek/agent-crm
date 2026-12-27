@@ -15,7 +15,7 @@ A **deal** is a lead you have decided to pursue. It belongs to one partner and o
 
 ## The screens
 
-The same bar is on every page: Calls, Leads, Pipeline, Contacts, Campaigns, Settings and Logout. Contacts opens Partners. The Board and List buttons switch between Pipeline and Deals and keep the tag and lost filters. Services, Stages, Deal fields, Automations, Tags, Lost reasons, Offers and ICP are in a second menu under Settings, with a link to the help guide.
+The same bar is on every page: Calls, Leads, Pipeline, Contacts, Campaigns, Settings and Logout. Contacts opens Partners. The Board and List buttons switch between Pipeline and Deals and keep the tag and lost filters. Services, Stages, Deal fields, Automations, Tags, Lost reasons, Offers and ICP are in a second menu under Settings, next to Activity and a link to the help guide.
 
 - **Partners** — companies and people.
 - **Calls** — who to phone, with the offer to pitch and buttons for the outcome. It is laid out for a phone browser.
@@ -23,6 +23,7 @@ The same bar is on every page: Calls, Leads, Pipeline, Contacts, Campaigns, Sett
 - **Deals** — the same deals as a list. Due and overdue follow-ups show here.
 - **Leads** — people you are still researching. Open a lead to add notes, or turn it into a deal when you want to pursue it.
 - **Campaigns** — a planned push with one audience, one offer, and one opener. Deals and leads join a campaign when they have its tag (`campaign:` plus the slug). The list shows status, deadline, how much of the target is done, whether the pace is ahead or behind, and win/loss. Open a campaign to read the script, the counts, and the deals. Start calls from there to phone the campaign. Notes about one lead stay on that lead. The period table can be grouped by week, month, or year. Hover a number to see what went into it. Weeks start on Monday, and the dates use the timezone chosen when the CRM was installed.
+- **Activity** — what was logged on every record, newest first, with a link to each one. Show everything, or only what agents did, what you did, or what the system did. Most edits to a record's details are not logged, so they are not here.
 - **Services** — what you sell.
 - **Stages** — the columns on the board, and what each one does.
 - **Deal fields** — your own details to record on deals, such as a room or a start date. Pick the type, which services it is for, whether it is required, and whether it shows on the pipeline card. One text field can be the card title, which names the deal on the board, the deals list and the partner page. A contact can then have several open deals for the same service, as long as their titles differ. Archiving a field hides it and keeps what was entered.
@@ -38,6 +39,16 @@ A new install starts with seven stages: New, Contacted, Qualified, Nurture, Prop
 ## Follow-ups
 
 A deal can have a next step and a date. When that date is today or earlier, the deal shows as due. Once a day the CRM writes a note on the timeline for each one that is due. Lost deals are skipped. "Today" uses the timezone chosen when the CRM was installed.
+
+## Who did what
+
+Each entry on a timeline says who made it:
+
+- **You**, for something you did in the CRM.
+- The name of an API key followed by "(agent)", for anything done with that key. The name stays after you delete the key. Give each agent or import its own key, so you can tell them apart.
+- **System**, for what the CRM does by itself, such as the daily follow-up check or an automation. If someone's action set it off, the entry names them.
+
+Entries from before this was added show no name. The label Update marks text the CRM wrote about a change, such as a stage move, whoever made it.
 
 ## Dates and times
 

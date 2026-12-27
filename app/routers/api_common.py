@@ -25,6 +25,7 @@ from pydantic import AfterValidator, BaseModel, ConfigDict, Field
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app.serialize import paginate
+from app.services.actor import AGENT, identify
 from app.services.api_keys import find_api_key, mark_api_key_used, scope_allows
 from app.services.auth import (
     check_rate_limit_retry,
@@ -201,6 +202,7 @@ def scoped_identity(required_scope: str):
         if not scope_allows(row.get("scope") or "", required_scope):
             return ident, False
         mark_api_key_used(row["id"])
+        identify(AGENT, row["id"], row["label"])
         return ident, True
     return identity
 

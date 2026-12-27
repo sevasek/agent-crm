@@ -436,7 +436,7 @@ def test_partner_page_keeps_an_error_when_the_other_move_works(two_deals_page, f
         gate.answer(index, **({"status": 500} if index == failing else {}))
     page.wait_for_timeout(500)
     expect(page.get_by_role("alert").locator(".message")).to_contain_text("may not have been saved")
-    expect(page.get_by_role("status")).to_contain_text("other changes were saved")
+    expect(page.locator("#messages").get_by_role("status")).to_contain_text("other changes were saved")
     expect(_select(page, deals[failing])).to_have_value("qualified")
     expect(_select(page, deals[1 - failing])).to_have_value("contacted")
     # The next move, with nothing failing, reloads the page as usual.
@@ -453,7 +453,7 @@ def test_partner_page_shows_both_messages_after_two_moves(two_deals_page):
     _select(page, second).select_option("proposal")
     gate.answer(0)
     gate.answer(1)
-    messages = page.get_by_role("status").locator(".message")
+    messages = page.locator("#messages").get_by_role("status").locator(".message")
     expect(messages).to_have_count(2)
     messages.filter(has_text="Consulting").get_by_role("button", name="Undo").click()
     expect(messages).to_contain_text("Undone")
@@ -525,6 +525,6 @@ def test_moves_not_sent_before_leaving_are_reported_after_back(base_url, page, d
     expect(page.get_by_role("alert").locator(".message")).to_contain_text("The change to Bo Li was not saved")
     expect(_select(page, other)).to_have_value("qualified")
     gate.answer(0)  # sent before leaving, so the browser still delivers its answer
-    expect(page.get_by_role("status")).to_contain_text("Moved Jane Doe")
+    expect(page.locator("#messages").get_by_role("status")).to_contain_text("Moved Jane Doe")
     assert len(gate.routes) == 1
     browser.close()

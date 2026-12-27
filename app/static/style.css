@@ -487,17 +487,18 @@ main > article > form > button.btn-secondary:last-child { margin-bottom: var(--p
    the window so it is seen from the bottom of a long board or list. */
 #messages { position: sticky; top: 0.5rem; z-index: 30; }
 .message {
-    display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 0.75rem;
+    display: flex; align-items: center; gap: 0.75rem;
     margin-bottom: 1rem; padding: 0.5rem 0.5rem 0.5rem 1rem;
     border: 1px solid var(--success-border); border-left-width: 4px; border-radius: 6px;
     background: var(--success-bg); color: var(--fg); overflow-wrap: anywhere;
 }
 .message-error { background: var(--pill-overdue-bg); border-color: var(--pill-overdue-fg); }
 .message-text, .message-undo, .message button { margin: 0; }
-.message-text { flex: 1 1 12rem; }
+.message-text { flex: 1; min-width: 0; }
 /* Opt out of --control-height, so the message stays one line high. */
 .message-undo button { height: auto; padding: 0.25rem 0.75rem; }
 .message-dismiss {
+    flex: none; align-self: flex-start;
     height: 28px; width: 28px; padding: 0; border: none; background: none;
     color: inherit; font-size: 1.25rem; line-height: 1;
 }

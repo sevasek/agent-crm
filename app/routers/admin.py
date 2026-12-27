@@ -11,7 +11,7 @@ from starlette.routing import Match
 from app.routers.auth import (
     _LazyCookieSigner, get_session_cookie, require_login, safe_return_to, set_session_cookie,
 )
-from app.routers.messages import EXPIRED, flash
+from app.routers.messages import EXPIRED, EXPIRED_IN_PAGE, flash
 from app.services.auth import (
     bump_session_version, change_password, generate_csrf_token, is_valid_slug,
     set_user_currency, validate_csrf_token,
@@ -72,9 +72,10 @@ async def check_expired_form(request: Request, user=Depends(require_login)):
     token = (await request.form()).get("csrf_token")
     if token is None or validate_csrf_token(str(token), get_session_cookie(request)):
         return
-    flash(request, EXPIRED, "error")
     if _is_htmx(request):
-        raise HTTPException(status_code=403, detail=EXPIRED)
+        flash(request, EXPIRED_IN_PAGE, "error")
+        raise HTTPException(status_code=403, detail=EXPIRED_IN_PAGE)
+    flash(request, EXPIRED, "error")
 
 
 router = APIRouter(prefix="", tags=["admin"], dependencies=[Depends(check_expired_form)])

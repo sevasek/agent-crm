@@ -57,6 +57,8 @@ Existing exceptions are tracked in #223: `services/deal_tags.py` imports from
   409 and the question (`admin/_confirm_move.html`), which `app.js` opens in a
   `<dialog>` and a plain form post shows as a page. A new control that sets a
   stage needs no extra markup. A refused htmx request is always a 4xx.
+  `app.js` sends htmx POSTs one at a time, with each question answered before
+  the next goes out, because a response can redraw the element another came from.
 - **Bot/script call:** `X-API-Key` → `api.py` (IP allowlist → key + scope
   check → rate limit → body cap) → service → sqlite → JSON.
 - **CLI call:** `crm <resource> <action>` → `GET /api/v1/openapi.json` (cached, read key) to

@@ -22,6 +22,8 @@ COOKIE = "message"
 MAX_AGE = 60
 MAX_TEXT = 300  # keeps the cookie well under the browser's 4 KB limit
 EXPIRED = "This page had expired, so nothing was saved. Please try again."
+# An htmx page keeps its old token, so trying again without a reload can't work.
+EXPIRED_IN_PAGE = "This page has expired, so nothing was saved. Reload the page and try again."
 SIGNED_OUT = "You are signed out, so nothing was saved. Reload the page to sign in."
 
 message_signer = _LazyCookieSigner("message")

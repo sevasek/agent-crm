@@ -36,6 +36,14 @@ def _drag(page, deal_id, stage):
     page.mouse.down()
     page.mouse.move(card["x"] + 30, card["y"] + 20, steps=4)
     page.mouse.move(target["x"] + 60, target["y"] + 60, steps=12)
+    # SortableJS checks what is under the pointer every 50 ms, if it has moved.
+    landed = page.locator(f'#pipeline-col-{stage} [data-deal-id="{deal_id}"]')
+    for nudge in range(20):
+        if landed.count():
+            break
+        page.mouse.move(target["x"] + 60 + nudge % 2, target["y"] + 60)
+        page.wait_for_timeout(60)
+    assert landed.count() == 1
     page.mouse.up()
 
 
@@ -69,7 +77,7 @@ def test_expired_token_is_an_error_on_the_board(page, deal):
     page.goto("/crm/pipeline")
     page.evaluate("document.querySelectorAll('[name=csrf_token]').forEach(i => i.value = 'old')")
     _select(page, deal).select_option("contacted")
-    expect(page.get_by_role("alert").locator(".message")).to_contain_text("expired")
+    expect(page.get_by_role("alert").locator(".message")).to_contain_text("Reload the page")
     expect(_select(page, deal)).to_have_value("qualified")
 
 
@@ -163,3 +171,175 @@ def test_everything_works_without_javascript(page, base_url, deal):  # noqa: F81
     plain.get_by_role("button", name="Undo").click()
     assert get_deal(deal)["stage"] == "qualified"
     context.close()
+
+
+# ---- A second action before the first one is answered
+
+class Gate:
+    """Holds requests, so a test decides when each one is answered."""
+
+    def __init__(self, page, pattern=r"/(stage|call-outcome|remove)$"):
+        self.page, self.routes = page, []
+        page.route(re.compile(pattern), self.routes.append)
+
+    def answer(self, index, **fulfill):
+        for _ in range(100):
+            if len(self.routes) > index:
+                break
+            self.page.wait_for_timeout(30)
+        assert len(self.routes) > index, f"request {index + 1} was never sent"
+        route = self.routes[index]
+        route.fulfill(**fulfill) if fulfill else route.continue_()
+        self.page.wait_for_timeout(200)
+
+
+@pytest.fixture()
+def other(deal):
+    return deal + 1
+
+
+@pytest.mark.parametrize("move", ["select", "drag"])
+def test_question_is_asked_after_an_earlier_move_redrew_the_card(page, deal, other, move):
+    page.goto("/crm/pipeline")
+    gate = Gate(page)
+    if move == "drag":
+        _drag(page, deal, "lost")
+        _drag(page, other, "lost")
+    else:
+        _select(page, deal).select_option("lost")
+        _select(page, other).select_option("lost")
+    dialog = page.get_by_role("dialog")
+    gate.answer(0)
+    for index, (name, deal_id) in enumerate((("Jane Doe", deal), ("Bo Li", other))):
+        if index:
+            gate.answer(2)
+        expect(dialog.get_by_role("heading")).to_contain_text(name)
+        dialog.get_by_label("Lost reason").select_option("Not a fit")
+        dialog.get_by_role("button", name="Mark lost").click()
+        gate.answer(index * 2 + 1)
+        expect(page.get_by_role("status")).to_contain_text(f"Moved {name}")
+        assert get_deal(deal_id)["active"] == 0
+    expect(page.locator(".pipeline-card")).to_have_count(0)
+
+
+def test_failure_after_an_earlier_move_redrew_the_card_is_shown(page, deal, other):
+    page.goto("/crm/pipeline")
+    gate = Gate(page)
+    _select(page, deal).select_option("contacted")
+    _drag(page, other, "contacted")
+    gate.answer(0)
+    gate.answer(1, status=500, body="no")
+    expect(page.get_by_role("alert").locator(".message")).to_contain_text("may not have been saved")
+    expect(page.get_by_role("status")).to_contain_text("Moved Jane Doe")  # both are told
+    expect(_column(page, "contacted")).to_have_count(1)
+    expect(_select(page, other)).to_have_value("qualified")
+    # The card still works, and the failed drop's position is not sent again.
+    _select(page, other).select_option("contacted")
+    gate.answer(2)
+    assert "position=" not in gate.routes[2].request.post_data
+    expect(_column(page, "contacted")).to_have_count(2)
+
+
+def test_two_quick_moves_of_one_card_both_count(page, deal):
+    page.goto("/crm/pipeline")
+    gate = Gate(page)
+    _select(page, deal).select_option("contacted")
+    _select(page, deal).select_option("proposal")
+    gate.answer(0)
+    gate.answer(1)
+    expect(_select(page, deal)).to_have_value("proposal")
+    assert get_deal(deal)["stage"] == "proposal"
+
+
+def test_call_outcome_and_its_note_survive_a_redrawn_list(page, deal, other):
+    page.goto("/actions/calls")
+    gate = Gate(page)
+    page.locator("tr", has_text="Jane Doe").get_by_role("button", name="Warm").click()
+    row = page.locator("tr", has_text="Bo Li")
+    row.get_by_label("Call note").fill("Signed today")
+    row.get_by_role("button", name="Won").click()
+    gate.answer(0)
+    gate.answer(1)
+    dialog = page.get_by_role("dialog")
+    expect(dialog.get_by_role("heading")).to_contain_text("Bo Li")
+    page.keyboard.press("Escape")
+    expect(row.get_by_label("Call note")).to_have_value("Signed today")
+    row.get_by_role("button", name="Won").click()
+    gate.answer(2)
+    dialog.get_by_role("button", name="Mark won").click()
+    gate.answer(3)
+    expect(page.get_by_role("status")).to_contain_text("Logged Won for Bo Li")
+    expect(row).to_have_count(0)
+    assert any("Signed today" in a["body"] for a in list_activities_for_deal(other))
+
+
+def test_second_question_waits_and_cancelling_puts_each_card_back(page, deal, other):
+    page.goto("/crm/pipeline")
+    gate = Gate(page)
+    _drag(page, deal, "lost")
+    _drag(page, other, "won")
+    dialog = page.get_by_role("dialog")
+    # Whatever was sent is answered now, before the first question is.
+    page.wait_for_timeout(300)
+    sent = len(gate.routes)
+    for index in range(sent):
+        gate.answer(index)
+    expect(dialog.get_by_role("heading")).to_contain_text("Jane Doe")
+    page.keyboard.press("Escape")
+    if sent == 1:
+        gate.answer(1)
+    expect(dialog.get_by_role("heading")).to_contain_text("Bo Li")
+    page.keyboard.press("Escape")
+    expect(_column(page, "qualified")).to_have_count(2)
+    expect(_select(page, deal)).to_have_value("qualified")
+    expect(_select(page, other)).to_have_value("qualified")
+
+
+def test_tag_removal_after_a_redraw_takes_the_right_pill(page, deal):
+    apply_deal_tags(deal, add=["red", "blue"])
+    page.goto("/crm/pipeline")
+    gate = Gate(page)
+    _select(page, deal).select_option("contacted")
+    page.get_by_label("Remove tag blue").click()
+    gate.answer(0)
+    gate.answer(1)
+    expect(page.get_by_label("Remove tag blue")).to_have_count(0)
+    expect(page.get_by_label("Remove tag red")).to_have_count(1)
+    assert sorted(tags_for_deal(deal)) == ["red", "vip"]
+
+
+def test_partner_page_sends_every_move_before_it_reloads(page, deal):
+    partner = get_deal(deal)["partner_id"]
+    second = create_deal(partner, create_service("Audit", "audit"), stage="qualified")
+    page.goto(f"/contacts/partners/{partner}")
+    gate = Gate(page)
+    _select(page, deal).select_option("contacted")
+    _select(page, second).select_option("lost")
+    gate.answer(0)
+    gate.answer(1)
+    page.get_by_role("dialog").get_by_text("Cancel").click()
+    expect(page.locator(f'.deal-card:has([aria-label="Stage for deal #{deal}"]) .pill').nth(1)).to_have_text(
+        re.compile("contacted", re.I))
+    expect(_select(page, second)).to_have_value("qualified")
+    assert get_deal(deal)["stage"] == "contacted"
+
+
+def test_unsent_moves_hold_the_page_open(page, deal, other):
+    page.goto("/crm/pipeline")
+    Gate(page)
+    _select(page, deal).select_option("contacted")
+    _select(page, other).select_option("contacted")
+    asked = []
+    page.on("dialog", lambda d: (asked.append(d.type), d.accept()))
+    page.goto("/crm/deals")
+    assert asked == ["beforeunload"]
+
+
+def test_dismiss_stays_beside_the_text_on_a_phone(page, deal):
+    page.set_viewport_size({"width": 390, "height": 844})
+    page.goto("/crm/pipeline")
+    _select(page, deal).select_option("contacted")
+    text = page.locator(".message-text").bounding_box()
+    dismiss = page.get_by_label("Dismiss message").bounding_box()
+    assert dismiss["x"] >= text["x"] + text["width"]
+    assert dismiss["y"] < text["y"] + 24

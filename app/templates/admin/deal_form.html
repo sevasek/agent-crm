@@ -6,7 +6,7 @@
 <form method="post" action="{{ '/crm/deals/' ~ deal.id ~ '/edit' if deal else '/crm/deals/new' }}">
     <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
     {% if deal %}
-    <p class="muted">{% if deal.card_title %}<strong>{{ deal.card_title }}</strong> · {% endif %}{% if partner %}<a href="/contacts/partners/{{ partner.id }}">{{ partner.name }}</a>{% if company %} at <a href="/contacts/partners/{{ company.id }}">{{ company.name }}</a>{% endif %}{% else %}No partner{% endif %} · <span class="pill">{{ deal.stage|stage_label }}</span>
+    <p class="muted">{% if deal.card_title %}<strong>{{ deal.card_title }}</strong> · {% endif %}{% if partner %}<a href="/contacts/partners/{{ partner.id }}">{{ partner.name }}</a>{% if company %} at <a href="/contacts/partners/{{ company.id }}">{{ company.name }}</a>{% endif %}{% else %}No partner{% endif %} · <span class="pill pill-stage">{{ deal.stage|stage_label }}</span>
         — stage changes on the partner page.
     </p>
     {% set selected_service = form_service_id if form_service_id is not none else (service.id if service else none) %}
@@ -122,7 +122,7 @@
         <ul>
             {% for c in child_deals %}
             <li><a href="/crm/deals/{{ c.id }}/edit">#{{ c.id }} — {{ c.service_name }}</a>
-                <span class="pill">{{ c.stage|stage_label }}</span></li>
+                <span class="pill pill-stage">{{ c.stage|stage_label }}</span></li>
             {% endfor %}
         </ul>
     </div>

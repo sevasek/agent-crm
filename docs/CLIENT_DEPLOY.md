@@ -65,8 +65,9 @@ Starting the process creates the database if it does not exist yet.
 The catalogue is empty apart from the starter pipeline (New, Contacted,
 Qualified, Nurture, Proposal, Won, Lost). Those rows are editable. Do not
 run `scripts/seed_services.py` unless you want three example services.
-Offers default to currency USD; pass the client's ISO 4217 currency code
-when creating an offer in a different currency.
+An offer created through the API defaults to currency USD; pass the client's
+ISO 4217 currency code for a different one. An offer added in the web UI starts
+in the signed-in user's currency (Settings → Currency), so set that first.
 
 ## TLS
 

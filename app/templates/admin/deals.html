@@ -32,7 +32,7 @@
         <td>{% if d.partner_id %}<a href="/contacts/partners/{{ d.partner_id }}">{{ d.partner_name }}</a>{% else %}<span class="muted">—</span>{% endif %}</td>
         <td>{% if d.card_title %}<strong>{{ d.card_title }}</strong> · {% endif %}{{ d.service_name }}{% if d.parent_deal_id %}<div class="muted">follow-on of #{{ d.parent_deal_id }}</div>{% endif %}</td>
         <td>{% set record = d %}{% include "admin/_record_badges.html" %}</td>
-        <td><span class="pill">{{ d.stage|stage_label }}</span></td>
+        <td><span class="pill pill-stage">{{ d.stage|stage_label }}</span></td>
         <td>
             {% for tag in d.tags %}
             {% set tag_deal_id = d.id %}{% set tag_on = current_tag == tag %}{% set tag_href = "/crm/deals?tag=" ~ tag ~ ("&stage=" ~ current_stage if current_stage else "") %}{% include "admin/_deal_tag.html" %}

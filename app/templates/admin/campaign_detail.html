@@ -61,7 +61,7 @@
 {% if results.by_stage is mapping and results.by_stage.value %}
 <p>
     {% for key, count in results.by_stage.value.items() %}
-    <span class="pill" title="{{ results.by_stage|hover }}">{{ key|stage_label }} {{ count }}</span>
+    <span class="pill pill-stage" title="{{ results.by_stage|hover }}">{{ key|stage_label }} {{ count }}</span>
     {% endfor %}
 </p>
 {% endif %}
@@ -269,7 +269,7 @@
             {% endif %}
         </td>
         <td>{% set record = deal %}{% include "admin/_record_badges.html" %}</td>
-        <td><span class="pill">{{ deal.stage|stage_label }}</span></td>
+        <td><span class="pill pill-stage">{{ deal.stage|stage_label }}</span></td>
         <td>{{ deal.outcome }}</td>
         <td class="num">{% if deal.value_estimate %}{{ deal.value_estimate|money }}{% endif %}</td>
         <td>

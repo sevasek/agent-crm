@@ -148,7 +148,7 @@ as `vX.Y.Z` and `latest`, as documented in the README.
   list, partner, deal, campaign, call and automation pages, and stage changes
   on a timeline. Stored history and the API keep the stage key. `{stage}` in
   an automation's task title or brief is now the label too; existing tasks
-  keep their text (#277).
+  keep their text. Stage pills show the label exactly as typed (#277).
 - Amounts use Settings → Currency, with thousands separators (`€25,000`), and
   are right-aligned in tables. Forms name the currency's code. An offer added
   in the web UI starts in that currency, and a price anchor filled from the

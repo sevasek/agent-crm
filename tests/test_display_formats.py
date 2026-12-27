@@ -303,3 +303,15 @@ def test_offer_with_no_currency_is_usd_on_screen_and_when_saved(crm):
     with get_db() as db:
         row = db.execute("SELECT price, currency FROM offers WHERE id = ?", (offer["id"],)).fetchone()
     assert (row["price"], row["currency"]) == (400, "USD")
+
+
+@pytest.mark.parametrize("page", ["deals", "deal", "person", "company", "campaign", "calls"])
+def test_stage_pills_keep_the_label_as_typed(crm, page):
+    """.pill capitalises raw values such as "opportunity"; a label is shown as typed."""
+    pipeline_stages.update_stage("qualified", label="Discovery call")
+    html = crm["get"](PAGES[page].format(**crm))
+    pills = re.findall(r'<span class="([^"]*)"[^>]*>Discovery call', html)
+    assert pills and all("pill-stage" in classes.split() for classes in pills)
+    css = crm["get"]("/static/style.css")
+    assert re.search(r"\.pill-stage \{ text-transform: none; \}", css)
+    assert css.index(".pill-stage {") > css.index(".pill {")

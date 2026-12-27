@@ -489,6 +489,8 @@ main > article > form > button.btn-secondary:last-child { margin-bottom: var(--p
     display: inline-block; padding: 0.2rem 0.65rem; border-radius: 999px;
     background: var(--bg-alt); font-size: 0.8rem; line-height: 1.3; text-transform: capitalize;
 }
+/* A stage's label is shown as typed; .pill capitalises raw values. */
+.pill-stage { text-transform: none; }
 .pill-tag {
     text-transform: none;
     font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;

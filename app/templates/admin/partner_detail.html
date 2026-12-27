@@ -118,7 +118,7 @@
         <td><a href="/contacts/partners/{{ c.id }}">{{ c.name }}</a></td><td>{{ c.title or "" }}</td><td>{{ c.email or "" }}</td>
         <td>
             {% for d in people_deals.get(c.id, []) %}
-            <a href="/crm/deals/{{ d.id }}/edit">{% if d.card_title %}{{ d.card_title }} · {% endif %}{{ d.service_name }}</a> <span class="pill">{{ d.stage|stage_label }}</span>{% if not loop.last %} · {% endif %}
+            <a href="/crm/deals/{{ d.id }}/edit">{% if d.card_title %}{{ d.card_title }} · {% endif %}{{ d.service_name }}</a> <span class="pill pill-stage">{{ d.stage|stage_label }}</span>{% if not loop.last %} · {% endif %}
             {% else %}<span class="muted">—</span>{% endfor %}
         </td>
     </tr>
@@ -144,7 +144,7 @@
     <tr>
         <td><a href="/crm/leads/{{ l.id }}">{{ l.company_name or l.contact_name or l.name or ("Lead #" ~ l.id) }}</a></td>
         <td>{{ l.service_name or "" }}</td>
-        <td><span class="pill">{{ l.stage|stage_label }}</span></td>
+        <td><span class="pill pill-stage">{{ l.stage|stage_label }}</span></td>
         <td>{{ l.next_action or "" }}{% if l.next_action_date %} <span class="muted">{{ l.next_action_date|day }}</span>{% endif %}</td>
     </tr>
     {% endfor %}
@@ -154,7 +154,7 @@
 <h2>Deals</h2>
 {% for d in deals %}
 <div class="deal-card">
-    <strong>{% if d.card_title %}{{ d.card_title }} · {% endif %}{{ d.service_name }}</strong> — {% set record = d %}{% include "admin/_record_badges.html" %} <span class="pill">{{ d.stage|stage_label }}</span>
+    <strong>{% if d.card_title %}{{ d.card_title }} · {% endif %}{{ d.service_name }}</strong> — {% set record = d %}{% include "admin/_record_badges.html" %} <span class="pill pill-stage">{{ d.stage|stage_label }}</span>
     {% if d.value_estimate %}· {{ d.value_estimate|money }}{% endif %}
     {% if d.offer_name %}· {{ d.offer_name }}{% endif %}
     {% if d.owner_key %}· owner {{ d.owner_key }}{% endif %}

@@ -21,7 +21,7 @@ def test_new_partner_form_hides_company_only_fields(logged_in_client):
     resp = logged_in_client.get("/contacts/partners/new")
     assert resp.status_code == 200
     html = resp.text
-    assert "This is a company" in html
+    assert "Company, not a person" in html
     assert 'id="is_company"' in html
     assert "js-person-only" in html
     assert "js-company-only" in html

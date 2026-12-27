@@ -6,7 +6,7 @@
 <form method="post" action="{{ '/contacts/partners/' ~ partner.id ~ '/edit' if partner else '/contacts/partners/new' }}">
     <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
     <div class="form-row">
-        <label><input type="checkbox" id="is_company" name="is_company" value="1" {% if partner and partner.is_company %}checked{% endif %}> This is a {{ org_words(request).lower }}</label>
+        <label><input type="checkbox" id="is_company" name="is_company" value="1" {% if partner and partner.is_company %}checked{% endif %}> {{ org_words(request).singular }}, not a person</label>
     </div>
     <div class="form-row">
         <label for="name">Name</label>

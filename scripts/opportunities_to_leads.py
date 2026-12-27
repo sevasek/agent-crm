@@ -19,9 +19,9 @@ from app.services.deals import get_deal, list_deals
 from app.services.partners import get_partner
 from app.services import pipeline_stages
 
-# migrate_008 introduced the lead columns this script reads; a v8+ database
-# is read-compatible even once SCHEMA_VERSION moves past 8.
-NEEDS_SCHEMA = 8
+# migrate_019 added deal_fields and deals.custom_fields, which list_deals reads;
+# a v19+ database is read-compatible even once SCHEMA_VERSION moves past 19.
+NEEDS_SCHEMA = 19
 
 USAGE = (
     "Usage: python scripts/opportunities_to_leads.py --stage KEY [--stage KEY ...] "
@@ -125,13 +125,13 @@ def main(argv=None) -> int:
         init_db()
     else:
         # A dry run must be read-only: migrating here would upgrade a live
-        # schema-8 database as a side effect of just looking at it.
+        # older database as a side effect of just looking at it.
         with get_db() as db:
             version = get_user_version(db)
         if version < NEEDS_SCHEMA:
             print(
                 f"database is schema v{version}, needs v{NEEDS_SCHEMA}+ with "
-                "the lead columns. Run the app once to migrate first "
+                "the deal fields table. Run the app once to migrate first "
                 "(dry-run never migrates).",
                 file=sys.stderr,
             )

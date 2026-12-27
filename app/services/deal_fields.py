@@ -291,7 +291,9 @@ def validate_values(values, service_id, *, existing=None, check_required=True):
     """Check values against the definitions for this service.
 
     `values` maps field key -> raw value; a None or empty value clears the
-    field. Returns (merged values, error). The error is `code:field_key`,
+    field. A required field can't be cleared once it has a value; one that
+    was never filled in is only an error with `check_required` (on create).
+    Returns (merged values, error). The error is `code:field_key`,
     for example `invalid_choice:room` or `required:date_of_birth`.
 
     A stored value may always be sent back unchanged, even when its choice
@@ -318,7 +320,7 @@ def validate_values(values, service_id, *, existing=None, check_required=True):
         if cleaned is not None and cleaned != stored and not applies_to(field, service_id):
             return None, f"field_not_for_service:{key}"
         if cleaned is None:
-            if field["required"] and applies_to(field, service_id):
+            if stored is not None and field["required"] and applies_to(field, service_id):
                 return None, f"required:{key}"
             merged.pop(key, None)
         else:

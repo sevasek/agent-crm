@@ -7,6 +7,9 @@ from app.services import api_keys, deal_fields
 from app.services.auth import create_user, generate_csrf_token
 from app.services.catalog import create_service
 from app.services.deals import create_deal, get_deal, get_open_deal_for_partner_service, list_deals
+from app.services.client_import import import_client
+from app.services.lead_records import convert_lead, create_lead, merge_leads
+from app.services.leads import ingest_lead
 from app.services.partners import create_partner
 from app.services.workspace import org_label, set_org_label
 
@@ -166,6 +169,98 @@ def test_unchanged_values_stay_valid_after_a_choice_is_removed_or_the_service_ch
     # A value the deal does not have is still checked.
     assert deal_fields.validate_values(
         {"room": "Attic"}, preschool, existing=existing, check_required=False)[1] == "invalid_choice:room"
+
+
+def _title_setup():
+    service = create_service("Preschool", "preschool")
+    deal_fields.define_field(label="First name", type="text", is_title=True)
+    return service
+
+
+def _set_title(deal_id, title):
+    deal_fields.save_values(deal_id, {"first_name": title})
+
+
+def test_ingest_rerun_after_the_deal_is_titled_makes_no_second_deal(db):
+    _title_setup()
+    payload = {"type": "opportunity", "name": "Hannah Whitfield", "email": "h@example.com",
+               "service_slug": "preschool"}
+    first = ingest_lead(payload)
+    _set_title(first["deal_id"], "Olivia")
+    again = ingest_lead({**payload, "goals": "Start in May"})
+    assert (again["status"], again["deal_id"]) == ("duplicate_open_deal", first["deal_id"])
+    assert get_deal(first["deal_id"])["goals"] == "Start in May"
+    assert len(list_deals()) == 1
+
+
+def test_client_import_rerun_after_the_deal_is_titled_makes_no_second_deal(db):
+    _title_setup()
+    record = {"name": "Hannah Whitfield", "email": "h@example.com", "service_slug": "preschool"}
+    first = import_client(record)
+    assert first["deal"] == "created"
+    _set_title(first["deal_id"], "Olivia")
+    again = import_client(record)
+    assert (again["deal"], again["deal_id"]) == ("duplicate_open_deal", first["deal_id"])
+    assert len(list_deals()) == 1
+
+
+@pytest.mark.parametrize("linked", [False, True])
+def test_converting_an_untitled_lead_beside_a_titled_deal_is_a_conflict(db, linked):
+    """`linked`: the lead already points at the partner, so it must not count as its own duplicate."""
+    service = _title_setup()
+    partner = create_partner("Hannah Whitfield", email="h@example.com")
+    deal_id = create_deal(partner, service, custom_fields={"first_name": "Olivia"})
+    lead, _ = create_lead(contact_name="Hannah Whitfield", email="h@example.com", service_slug="preschool",
+                          partner_id=partner if linked else None)
+
+    def convert():
+        return convert_lead(lead["id"], partner_action="link", partner_id=partner)
+
+    assert convert() == ({"deal_id": deal_id}, "duplicate_open_opportunity")
+    _set_title(lead["id"], "olivia")
+    assert convert()[1] == "duplicate_open_opportunity"
+    _set_title(lead["id"], "Leo")
+    result, error = convert()
+    assert error is None and result["opportunity"]["card_title"] == "Leo"
+
+
+def test_api_create_without_a_title_finds_the_titled_deal(client, keys):
+    service = _title_setup()
+    partner = create_partner("Hannah Whitfield")
+    deal_id = create_deal(partner, service, custom_fields={"first_name": "Olivia"})
+    resp = client.post("/api/v1/deals", headers=keys["write"],
+                       json={"partner_id": partner, "service_id": service})
+    assert resp.status_code == 200
+    assert resp.json()["status"] == "duplicate_open_deal" and resp.json()["deal"]["id"] == deal_id
+
+
+def test_untitled_lookup_prefers_an_untitled_deal_then_the_oldest(db):
+    service = _title_setup()
+    partner = create_partner("Hannah Whitfield")
+    olivia = create_deal(partner, service, custom_fields={"first_name": "Olivia"})
+    create_deal(partner, service, custom_fields={"first_name": "Leo"})
+    assert get_open_deal_for_partner_service(partner, service)["id"] == olivia
+    assert get_open_deal_for_partner_service(partner, service, title="Ada") is None
+    untitled = create_deal(partner, service)
+    assert get_open_deal_for_partner_service(partner, service)["id"] == untitled
+
+
+def test_title_match_ignores_case_beyond_ascii(db):
+    service = _title_setup()
+    partner = create_partner("Hannah Whitfield")
+    deal_id = create_deal(partner, service, custom_fields={"first_name": "Élodie"})
+    assert get_open_deal_for_partner_service(partner, service, title=" élodie ")["id"] == deal_id
+
+
+def test_merge_leads_fills_missing_custom_fields_only(db):
+    _family_setup()
+    target, _ = create_lead(company_name="Whitfield", email="a@example.com")
+    source, _ = create_lead(company_name="Whitfield", email="b@example.com")
+    deal_fields.save_values(target["id"], {"first_name": "Olivia"})
+    deal_fields.save_values(source["id"], {"first_name": "Liv", "fee": 120, "days": ["Mon"]})
+    _result, error = merge_leads(target["id"], [source["id"]])
+    assert error is None
+    assert get_deal(target["id"])["custom_fields"] == {"first_name": "Olivia", "fee": 120, "days": ["Mon"]}
 
 
 # ---------- REST ----------
@@ -374,6 +469,21 @@ def test_new_deal_form_requires_required_fields(logged_in_client, db):
     assert list_deals(partner_id=partner) == []
 
 
+def test_edit_form_saves_a_deal_whose_required_field_was_never_filled(logged_in_client, db):
+    partner, preschool, _oshc = _family_setup()
+    deal_id = create_deal(partner, preschool)
+
+    def save(**fields):
+        return logged_in_client.post(f"/crm/deals/{deal_id}/edit", data={
+            **fields, "csrf_token": _csrf(logged_in_client)}, follow_redirects=False).status_code
+
+    assert save(cf_date_of_birth="", goals="Start in May") == 303
+    assert get_deal(deal_id)["goals"] == "Start in May"
+    assert save(cf_date_of_birth="2022-08-14") == 303
+    assert save(cf_date_of_birth="") == 400
+    assert get_deal(deal_id)["custom_fields"] == {"date_of_birth": "2022-08-14"}
+
+
 # ---------- organisation label ----------
 
 def test_org_label_defaults_and_derives_plural(db):
@@ -392,7 +502,8 @@ def test_workspace_setting_changes_contact_wording(logged_in_client, db):
     # The plural was left as it was, so it follows the new label.
     assert org_label() == {"singular": "Family", "plural": "Families"}
     html = logged_in_client.get("/contacts/partners/new").text
-    assert "This is a family" in html and "Family (if this is a person)" in html
+    assert "Family, not a person" in html and "Family (if this is a person)" in html
+    assert "people and families you've confirmed" in logged_in_client.get("/contacts/partners").text
     resp = logged_in_client.post("/settings/workspace", data={
         "org_label_singular": "Clan", "csrf_token": "bad"}, follow_redirects=False)
     assert resp.status_code == 303 and org_label()["singular"] == "Family"

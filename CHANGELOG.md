@@ -121,7 +121,8 @@ as `vX.Y.Z` and `latest`, as documented in the README.
 - The open-deal duplicate check (`POST /api/v1/deals`, lead ingest, client
   import, lead convert) compares the card title when a title field is
   defined, so one partner can have several open deals for a service, one
-  per title. Without a title field nothing changes (#205).
+  per title. A record sent without a title, as ingest and import do, still
+  matches any open deal. Without a title field nothing changes (#205).
 - `POST /api/v1/leads` now has a documented request and response model in
   OpenAPI. Behaviour is unchanged (#236).
 - `scripts/inject_leads.py --http` reads its key from `CRM_KEY`, and the

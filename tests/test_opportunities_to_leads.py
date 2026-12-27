@@ -89,6 +89,19 @@ def test_dry_run_cli_aborts_on_unmigrated_schema(db, capsys):
     assert "never migrates" in capsys.readouterr().err
 
 
+def test_dry_run_cli_aborts_before_deal_fields_exist(db, capsys):
+    """list_deals reads the tables and column migration 19 adds."""
+    import scripts.opportunities_to_leads as script
+
+    with db.get_db() as conn:
+        conn.execute("DROP TABLE deal_fields")
+        conn.execute("ALTER TABLE deals DROP COLUMN custom_fields")
+        conn.execute("PRAGMA user_version = 18")
+        conn.commit()
+    assert script.main(["--stage", "new"]) == 1
+    assert "never migrates" in capsys.readouterr().err
+
+
 def test_apply_writes_one_system_activity(db):
     _pid, _sid, deal_id = _setup(db, name="Once Only")
     convert_opportunity_to_lead(deal_id)

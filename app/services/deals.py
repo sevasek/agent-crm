@@ -400,37 +400,45 @@ def get_deal(deal_id: int):
     return deal
 
 
-def get_open_deal_for_partner_service(partner_id: int, service_id: int, title=None):
-    """Most recent open deal this partner already has for this service, if any —
-    used by the lead-ingestion API to avoid piling up duplicate deals when an ETL job
-    re-submits the same lead on a later run.
+def get_open_deal_for_partner_service(partner_id: int, service_id: int, title=None, exclude_id=None):
+    """The open deal a new record for this partner and service would duplicate, or None.
+    Ingest, client import, lead convert and the API's create all use it.
 
     Open is active = 1 and the stage is not is_won.
 
-    When the install defines a card title field, deals with a different
-    title are not duplicates (two children of one family on the same
-    waitlist). `title` is compared trimmed and case-insensitively; an empty
-    title only matches deals that have none.
+    When the install defines a card title field and the new record has a
+    `title`, only a deal with the same title (trimmed, any case) is a
+    duplicate, so two children of one family can be on the same waitlist.
+    A record with no title can't be told apart from the open deals, so any of
+    them is a duplicate: the newest untitled one, else the oldest titled one,
+    so that a repeated ingest keeps finding the same deal as siblings are added.
+
+    `exclude_id` is a record to ignore, such as the lead being converted.
     """
     won = pipeline_stages.won_stage_keys()
     title_def = deal_fields.title_field()
+    query = "SELECT * FROM deals WHERE partner_id = ? AND service_id = ? AND active = 1"
+    params = [partner_id, service_id]
+    if exclude_id is not None:
+        query += " AND id != ?"
+        params.append(exclude_id)
+    if won:
+        query += f" AND stage NOT IN ({','.join('?' * len(won))})"
+        params.extend(won)
+    query += " ORDER BY created_at DESC, id DESC"
     with get_db() as db:
-        query = """SELECT * FROM deals
-            WHERE partner_id = ? AND service_id = ? AND active = 1"""
-        params = [partner_id, service_id]
-        if title_def:
-            query += (" AND lower(trim(coalesce(json_extract(custom_fields, ?), '')))"
-                      " = lower(trim(?))")
-            params.extend([deal_fields.json_path(title_def["key"]), title or ""])
-        if won:
-            placeholders = ",".join("?" * len(won))
-            query += f" AND stage NOT IN ({placeholders})"
-            params.extend(won)
-        query += " ORDER BY created_at DESC LIMIT 1"
-        row = db.execute(query, params).fetchone()
-        if not row:
-            return None
-        deal = dict(row)
+        rows = [dict(r) for r in db.execute(query, params).fetchall()]
+    if title_def:
+        def title_key(value):
+            return str(value or "").strip().casefold()
+
+        titles = {r["id"]: title_key(deal_fields.load_values(r).get(title_def["key"])) for r in rows}
+        wanted = title_key(title)
+        same = [r for r in rows if titles[r["id"]] == wanted]
+        rows = same or ([] if wanted else sorted(rows, key=lambda r: r["id"]))
+    if not rows:
+        return None
+    deal = rows[0]
     deal["tags"] = tags_for_deal(deal["id"])
     deal_fields.attach_custom_fields([deal])
     return deal

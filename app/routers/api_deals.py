@@ -306,7 +306,7 @@ def read_deal(deal_id: DbInt, activity_limit: Annotated[int, Query(ge=0, le=100)
 def create_deal_endpoint(body: DealCreate):
     """Create an opportunity. If the partner already has an open deal for that service, returns it with status `duplicate_open_deal` (200).
 
-    When the install has a card title field (`is_title` in `GET /deal-fields`), only an open deal with the same title is a duplicate, so one partner can have several open deals for a service. Only open deals are checked: repeating the call after the deal is won creates a second deal."""
+    When the install has a card title field (`is_title` in `GET /deal-fields`), an open deal with a different title is not a duplicate, so one partner can have several open deals for a service. Without a title in the request, any open deal for that service is a duplicate. Only open deals are checked: repeating the call after the deal is won creates a second deal."""
     partner = get_partner(body.partner_id)
     if not partner:
         return _error("partner_not_found", message="No partner with that id.")

@@ -24,6 +24,7 @@
         {{- nav_link("/crm/campaigns", "Campaigns") }}
         {{- nav_link("/settings", "Settings", ("/definitions/",), "right") }}
         <form class="topnav-logout" method="post" action="/auth/logout"><input type="hidden" name="csrf_token" value="{{ csrf_token | default(request.state.csrf_token) }}"><button type="submit">Logout</button></form>
+        {% include "_search_box.html" %}
     </nav>
     {% if path.startswith(("/settings", "/definitions/")) %}
     <nav class="subnav" aria-label="Settings">

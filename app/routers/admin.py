@@ -55,6 +55,7 @@ from app.services import offers as offers_service
 from app.services import icp as icp_service
 from app.services import stage_automations
 from app.services import api_keys as api_keys_service
+from app.services.search import MAX_QUERY, search_all
 
 router = APIRouter(prefix="", tags=["admin"])
 # Deals/Pipeline/Leads live under /crm; Services/Stages/Automations/
@@ -371,6 +372,18 @@ def org_words(request):
 
 
 templates.env.globals["org_words"] = org_words
+
+
+templates.env.globals["search_max"] = MAX_QUERY
+
+
+# ==================== Search ====================
+@router.get("/search", response_class=HTMLResponse)
+async def search_page(request: Request, q: str = "", kind: str = "", user=Depends(require_login)):
+    """The results page. The bar's live results are its `.search-results`."""
+    return templates.TemplateResponse(request, "admin/search.html", {
+        "request": request, "user": user, "search": search_all(q, kind),
+    })
 
 
 _PARTNER_SORT_COLUMNS = ("name", "type", "company", "email", "phone", "tags")

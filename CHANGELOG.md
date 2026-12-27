@@ -27,6 +27,10 @@ as `vX.Y.Z` and `latest`, as documented in the README.
 
 ### Added
 
+- A search box in the bar on every page, for partners, leads, deals and
+  campaigns: name, company, email, phone, deal card title. `/` or Ctrl+K
+  (Cmd+K on a Mac) goes to it, results show while typing, and without
+  JavaScript it opens a results page, `/search` (#281).
 - Definitions → Deal fields: custom fields on deals (migration 19,
   `deal_fields` plus `deals.custom_fields`). Types: text, long text,
   number, date, yes/no, choice, multi-choice. A field can apply to every
@@ -118,6 +122,11 @@ as `vX.Y.Z` and `latest`, as documented in the README.
 
 ### Changed
 
+- The Partners and Leads searches, and `q` / `query` in
+  `GET /api/v1/partners` and `/leads`, use the same rule as the new search:
+  every word must match, in any field and any case (accented letters too),
+  phone numbers match however they are written, and `%` and `_` are plain
+  characters. Partners are also found by their company's name (#281).
 - One navigation bar on every page (Calls, Leads, Pipeline, Contacts,
   Campaigns, Settings) replaces the Apps page; `/apps` redirects to the
   landing page. The Definitions pages keep their addresses and sit in a second

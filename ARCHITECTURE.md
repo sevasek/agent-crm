@@ -35,6 +35,7 @@ One process, one sqlite database. No queue, no second service.
 | `services/api_keys.py` | Per-user API keys and their scope (`read` < `write` < `admin`) |
 | `scripts/crm.py` | `crm` CLI: stdlib-only client that builds its commands from `GET /api/v1/openapi.json` and calls `/api/v1` (no endpoint list of its own; `docs/CLI.md`) |
 | `app/services/*` | All business rules: partners, deals, leads, stages, campaigns, scoring |
+| `app/services/search.py`, `matching.py` | The bar's search (`/search`), and the one matching rule it shares with the partner and lead lists |
 | `app/database.py` | Schema and numbered migrations (`PRAGMA user_version`) |
 
 ## 3. What may depend on what

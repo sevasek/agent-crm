@@ -2,7 +2,7 @@
     <h2>{{ col.stage.label }} <span class="muted">({{ col.deals|length }})</span></h2>
     <div class="pipeline-card-list">
     {% for d in col.deals %}
-    <div class="pipeline-card{% if not d.active %} pipeline-card-lost{% endif %}" data-deal-id="{{ d.id }}">
+    <div class="pipeline-card{% if not d.active %} pipeline-card-lost{% endif %}" data-deal-id="{{ d.id }}" data-record="{{ d.card_title or d.partner_name or d.company_name or d.name or ('deal #' ~ d.id) }}">
         {% if d.card_title %}
         <a class="pipeline-card-title" href="/crm/deals/{{ d.id }}/edit">{{ d.card_title }}</a>
         {% set record = d %}{% include "admin/_record_badges.html" %}

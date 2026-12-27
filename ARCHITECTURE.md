@@ -70,6 +70,8 @@ Existing exceptions are tracked in #223: `services/deal_tags.py` imports from
   stage needs no extra markup. A refused htmx request is always a 4xx.
   `app.js` sends htmx POSTs one at a time, with each question answered before
   the next goes out, because a response can redraw the element another came from.
+  A repeat of a waiting request is ignored. One that can no longer be sent, or that
+  fails, always shows an error, and the page is then not reloaded.
 - **Bot/script call:** `X-API-Key` → `api.py` (IP allowlist → key + scope
   check → rate limit → body cap) → service → sqlite → JSON.
 - **CLI call:** `crm <resource> <action>` → `GET /api/v1/openapi.json` (cached, read key) to

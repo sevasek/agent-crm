@@ -153,8 +153,9 @@ document.addEventListener("keydown", function (event) {
         announce(message, level === "error" ? "alert" : "status");
     }
 
-    var first = region.querySelector(".message");
-    if (first) announce(first, first.parentElement.getAttribute("role"));
+    Array.prototype.map.call(region.querySelectorAll(".message"), function (message) {
+        return [message, message.parentElement.getAttribute("role")];
+    }).forEach(function (pair) { announce(pair[0], pair[1]); });
 
     // The server's HX-Trigger header (app/routers/messages.py).
     document.addEventListener("crm:message", function (event) {
@@ -182,18 +183,35 @@ document.addEventListener("keydown", function (event) {
     var asking = null;    // the job whose question is open
     var sending = false;  // our own htmx.ajax call, not a new action
     var goTo = "";        // HX-Redirect, followed once every job is done
+    var stay = false;     // a job failed since the queue was last empty: stay, so it can be read
 
     document.addEventListener("htmx:confirm", function (event) {
         if (sending || event.detail.verb !== "post") return;
         event.preventDefault();
         if (!current && !asking && !jobs.length) fresh = true;
-        jobs.push({
+        var job = {
             elt: event.detail.elt,
             path: event.detail.path,
             values: Object.assign({}, window.htmx.values(event.detail.elt, "post"))
-        });
+        };
+        if (repeats(job)) return;
+        jobs.push(job);
         next();
     });
+
+    // A double-click. One call has one outcome, whichever button came second.
+    // Moving a deal away and back again is not a repeat, so a stage is only
+    // compared with the last one asked for.
+    function repeats(job) {
+        var same = [asking || current].concat(jobs).filter(function (other) {
+            return other && other.path === job.path;
+        });
+        if (/\/call-outcome$/.test(job.path)) return same.length > 0;
+        if (job.elt.tagName === "SELECT") same = same.slice(-1);
+        return same.some(function (other) {
+            return JSON.stringify(other.values) === JSON.stringify(job.values);
+        });
+    }
 
     // The job's element as it is on the page now, or null. Its hidden fields
     // tell apart forms that post to the same URL, such as a deal's tags.
@@ -216,9 +234,10 @@ document.addEventListener("keydown", function (event) {
         if (current || asking) return;
         var job = jobs.shift();
         if (!job) {
-            var url = goTo;
+            if (goTo && stay) show("Your other changes were saved. Reload the page to see them.", "success");
+            else if (goTo) window.location.href = goTo;
             goTo = "";
-            if (url) window.location.href = url;
+            stay = false;
             return;
         }
         var elt = findElement(job);
@@ -227,7 +246,8 @@ document.addEventListener("keydown", function (event) {
             elt = findElement(job);
         }
         if (!elt) {
-            submitPage(job);
+            notSent(job);
+            next();
             return;
         }
         job.elt = elt;
@@ -243,25 +263,20 @@ document.addEventListener("keydown", function (event) {
         sent.then(done, done);
     }
 
-    // Nothing on the page can send it any more, so post it as a plain form.
-    function submitPage(job) {
-        var form = document.createElement("form");
-        form.method = "post";
-        form.action = job.path;
-        Object.keys(job.values).forEach(function (name) {
-            var input = document.createElement("input");
-            input.type = "hidden";
-            input.name = name;
-            input.value = job.values[name];
-            form.appendChild(input);
-        });
-        document.body.appendChild(form);
-        form.submit();
+    function notSent(job) {
+        stay = true;
+        putBack(job.elt);
+        var record = job.elt.closest("[data-record]");
+        show("The change to " + (record ? record.getAttribute("data-record") : "deal #" + job.path.match(/\d+/))
+            + " was not saved, because the page changed before it was sent. Try again."
+            + (job.values.note ? " Your note was: " + job.values.note : ""), "error");
     }
 
     window.addEventListener("beforeunload", function (event) {
         if (jobs.length) event.preventDefault();  // not sent yet
     });
+    // The person left anyway. Back can bring this same page to life again.
+    window.addEventListener("pagehide", function () { jobs.splice(0).forEach(notSent); });
 
     document.addEventListener("htmx:beforeOnLoad", function (event) {
         var url = event.detail.xhr.getResponseHeader("HX-Redirect");
@@ -289,7 +304,8 @@ document.addEventListener("keydown", function (event) {
             ? "The server had a problem, so that may not have been saved. Reload the page to check."
             : "The server refused that, so nothing was saved. Reload the page and try again.");
     });
-    ["htmx:sendError", "htmx:timeout"].forEach(function (name) {
+    // sendAbort: the browser gave up on the request, as when the person presses Stop.
+    ["htmx:sendError", "htmx:timeout", "htmx:sendAbort"].forEach(function (name) {
         document.addEventListener(name, function (event) {
             failed(event, "The server did not answer, so that may not have been saved. "
                 + "Check your connection, then reload the page.");
@@ -298,7 +314,7 @@ document.addEventListener("keydown", function (event) {
     // An empty text means the server's own message is already shown.
     function failed(event, text) {
         putBack(event.detail.requestConfig.elt);
-        goTo = "";  // stay, so the error can be read
+        stay = true;
         if (text) show(text, "error");
     }
     // Without a limit, one stuck request would hold up the rest for good.

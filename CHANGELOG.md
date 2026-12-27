@@ -190,6 +190,7 @@ as `vX.Y.Z` and `latest`, as documented in the README.
 - A stage move, call outcome or tag removal that fails now shows why, and a
   moved card goes back to its place. A refused move is a 4xx for htmx, not a
   200, and an expired form or a signed-out session is an error, not silence (#274).
+- A double-click on a call outcome logs one call, also when a question follows.
 - Forms on the page shown after a password change work (#212).
 - An empty note, or a new offer without a name on the call page, comes back with
   what was typed and an error beside the field.

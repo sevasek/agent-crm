@@ -18,6 +18,7 @@ from app.routers import (
     api_partners, api_tasks,
 )
 from app.routers.auth import get_current_user, session_cookie_name
+from app.routers.messages import deliver_message, load_message
 from app.services.auth import generate_csrf_token, maybe_bootstrap_admin, should_use_secure_cookies
 from app.services.client_ip import warn_if_non_ip_trusted_proxies
 from app.services.security_headers import CONTENT_SECURITY_POLICY
@@ -222,6 +223,7 @@ def create_app() -> FastAPI:
             os.getenv("SECRET_KEY", "dev-secret-change-in-prod") == "dev-secret-change-in-prod"
         )
         request.state.cookies_insecure = not should_use_secure_cookies()
+        load_message(request)
         if _cross_site_cookie_request(request):
             response = Response("Cross-origin request blocked", status_code=403)
         else:
@@ -235,6 +237,7 @@ def create_app() -> FastAPI:
                     response = JSONResponse({"error": "server_error"}, status_code=500)
                 else:
                     response = Response("Internal Server Error", status_code=500)
+        deliver_message(request, response)
         response.headers["X-Content-Type-Options"] = "nosniff"
         response.headers["X-Frame-Options"] = "DENY"
         # Not no-referrer: that makes browsers send "Origin: null" on form POSTs,

@@ -154,7 +154,7 @@
         <label for="convert_stage">Stage</label>
         <select id="convert_stage" name="stage">
             <option value="">Default stage</option>
-            {% for s in stages %}
+            {% for s in stages if not s.is_lost %}
             <option value="{{ s.key }}">{{ s.label }}</option>
             {% endfor %}
         </select>

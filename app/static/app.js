@@ -109,6 +109,100 @@ document.addEventListener("keydown", function (event) {
     event.preventDefault();
 });
 
+// Messages, failed requests, and the question before Won and Lost. None of
+// this depends on a page's markup: it works for any htmx request, and any
+// request that sets a stage.
+(function () {
+    var region = document.getElementById("messages");
+    var dialog = document.getElementById("confirm-move");
+    if (!region || !dialog) return;
+
+    // Screen readers announce text added to a live region, not text that was
+    // there from the start, so the message goes in a moment later.
+    function announce(message, role) {
+        Array.prototype.forEach.call(region.children, function (box) { box.textContent = ""; });
+        var dismiss = message.querySelector(".message-dismiss");
+        dismiss.hidden = false;
+        dismiss.addEventListener("click", function () { message.remove(); });
+        window.clearTimeout(announce.timer);
+        announce.timer = window.setTimeout(function () {
+            region.querySelector("[role=" + role + "]").appendChild(message);
+        }, 50);
+    }
+
+    function show(text, level, undo) {
+        var message = document.getElementById("message-template").content.cloneNode(true).querySelector(".message");
+        message.className = "message message-" + level;
+        message.querySelector(".message-text").textContent = text;
+        var form = message.querySelector(".message-undo");
+        if (undo) form.elements.token.value = undo; else form.remove();
+        announce(message, level === "error" ? "alert" : "status");
+    }
+
+    var first = region.querySelector(".message");
+    if (first) announce(first, first.parentElement.getAttribute("role"));
+
+    // The server's HX-Trigger header (app/routers/messages.py).
+    document.addEventListener("crm:message", function (event) {
+        show(event.detail.text, event.detail.level, event.detail.undo);
+    });
+
+    // Show what is really saved: the select's old value, and a dragged card
+    // back in its column (the drag code listens for crm:put-back).
+    function putBack(elt) {
+        if (elt.tagName === "SELECT") {
+            Array.prototype.forEach.call(elt.options, function (option) {
+                option.selected = option.defaultSelected;
+            });
+        }
+        elt.dispatchEvent(new CustomEvent("crm:put-back", { bubbles: true }));
+    }
+
+    var asking = null;  // the element whose request is waiting for an answer
+
+    document.addEventListener("htmx:responseError", function (event) {
+        var xhr = event.detail.xhr;
+        var elt = event.detail.requestConfig.elt;  // detail.elt is the swap target
+        if (xhr.getResponseHeader("X-Confirm-Move")) {
+            asking = elt;
+            dialog.firstElementChild.innerHTML = xhr.responseText;
+            dialog.showModal();
+            return;
+        }
+        putBack(elt);
+        if (xhr.getResponseHeader("HX-Trigger")) return;  // the server said why
+        show(xhr.status >= 500
+            ? "The server had a problem, so that may not have been saved. Reload the page to check."
+            : "The server refused that, so nothing was saved. Reload the page and try again.", "error");
+    });
+    document.addEventListener("htmx:sendError", function (event) {
+        putBack(event.detail.requestConfig.elt);
+        show("The server did not answer, so that may not have been saved. "
+            + "Check your connection, then reload the page.", "error");
+    });
+
+    dialog.addEventListener("submit", function (event) {
+        event.preventDefault();
+        var elt = asking;
+        var form = event.target;
+        var values = {};
+        new FormData(form).forEach(function (value, name) { values[name] = value; });
+        asking = null;
+        dialog.close();
+        window.htmx.ajax("POST", form.getAttribute("action"), { source: elt, values: values });
+    });
+    dialog.addEventListener("click", function (event) {
+        if (!event.target.closest("[data-cancel]")) return;
+        event.preventDefault();
+        dialog.close();
+    });
+    // Cancel and Escape both end here.
+    dialog.addEventListener("close", function () {
+        if (asking) putBack(asking);
+        asking = null;
+    });
+})();
+
 // Pipeline kanban: SortableJS drop → the same hx-post the stage <select>
 // already uses (htmx-ext-sortable style). delayOnTouchOnly keeps board
 // scrolling from stealing every mobile gesture.
@@ -131,6 +225,7 @@ document.addEventListener("keydown", function (event) {
         if (!form || !select) return;
         var stage = destStage(evt.to);
         if (!stage) return;
+        if (!card.cameFrom) card.cameFrom = { stage: destStage(evt.from), index: evt.oldIndex };
         var pos = form.querySelector("input[name=position]");
         if (!pos) {
             pos = document.createElement("input");
@@ -146,6 +241,21 @@ document.addEventListener("keydown", function (event) {
             form.submit();
         }
     }
+
+    // The move did not happen. Look the column up again: another card's move
+    // may have redrawn it, with this card already in it.
+    document.addEventListener("crm:put-back", function (event) {
+        var card = event.target.closest(".pipeline-card");
+        if (!card || !card.cameFrom) return;
+        var from = card.cameFrom;
+        delete card.cameFrom;
+        var column = document.getElementById("pipeline-col-" + from.stage);
+        var list = column && column.querySelector(".pipeline-card-list");
+        if (!list) return;
+        card.remove();
+        if (list.querySelector('[data-deal-id="' + card.getAttribute("data-deal-id") + '"]')) return;
+        list.insertBefore(card, list.children[from.index] || null);
+    });
 
     function bindLists() {
         if (typeof Sortable === "undefined") return;

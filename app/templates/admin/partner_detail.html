@@ -182,11 +182,14 @@
     <p><a class="btn btn-secondary" href="/crm/deals/{{ d.id }}/edit">Edit deal</a></p>
     <form class="stage-form" method="post" action="/crm/deals/{{ d.id }}/stage">
         <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-        <select name="stage" aria-label="Stage for deal #{{ d.id }}" data-autosubmit>
+        <select name="stage" aria-label="Stage for deal #{{ d.id }}"
+                hx-post="/crm/deals/{{ d.id }}/stage" hx-include="closest form" hx-swap="none" hx-trigger="change"
+                data-autosubmit>
             {% for s in stages %}
             <option value="{{ s.key }}" {% if d.stage == s.key %}selected{% endif %}>{{ s.label }}</option>
             {% endfor %}
         </select>
+        <noscript><button type="submit">Move</button></noscript>
     </form>
 </div>
 {% else %}

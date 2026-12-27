@@ -1,0 +1,340 @@
+"""What the web app says after an action, and the question before Won and Lost."""
+import html
+import json
+import re
+
+import httpx
+import pytest
+
+from app.database import get_db
+from app.routers.auth import cookie_signer
+from app.routers.messages import message_signer
+from app.services import pipeline_stages
+from app.services.activities import list_activities_for_deal
+from app.services.auth import generate_csrf_token
+from app.services.catalog import create_service
+from app.services.deals import create_deal, get_deal, list_deals, mark_lost, update_deal_fields
+from app.services.lead_records import create_lead, get_lead
+from app.services.lost_reasons import create_lost_reason, get_lost_reason, update_lost_reason
+from app.services.partners import create_partner
+from app.services.stage_automations import create_automation
+
+HX = {"HX-Request": "true"}
+
+
+def _deal(stage="qualified", name="Jane Doe"):
+    slug = name.lower().replace(" ", "-")
+    pid = create_partner(name, email=f"{slug}@example.com", phone="555-0100")
+    return create_deal(pid, create_service("Consulting", f"consulting-{slug}"), stage=stage)
+
+
+def _post(client, url, headers=None, csrf=None, **data):
+    data["csrf_token"] = csrf or generate_csrf_token(client.cookies.get("session"))
+    return client.post(url, data=data, headers=headers, follow_redirects=False)
+
+
+def _hx_message(resp):
+    return json.loads(resp.headers["HX-Trigger"])["crm:message"]
+
+
+def _cookie_message(resp):
+    return message_signer.loads(resp.cookies["message"])
+
+
+def _reason_name(deal):
+    return get_lost_reason(deal["lost_reason_id"])["name"]
+
+
+@pytest.fixture()
+def webhook(monkeypatch):
+    """Deal-won webhook on; returns the list of calls made to it."""
+    calls = []
+    monkeypatch.setenv("DEAL_WON_WEBHOOK_URL", "http://hook.invalid/won")
+    monkeypatch.setattr(httpx, "post", lambda *a, **k: calls.append(k["json"]) or httpx.Response(
+        200, request=httpx.Request("POST", a[0])))
+    return calls
+
+
+# ---- Messages
+
+def test_message_shows_once_after_a_redirect_and_is_escaped(logged_in_client, db):
+    resp = _post(logged_in_client, "/contacts/partners/new", name="<b>Zed</b>")
+    page = logged_in_client.get(resp.headers["location"]).text
+    region = page.split('<div role="status">')[1].split('<div role="alert">')[0]
+    assert "Created &lt;b&gt;Zed&lt;/b&gt;." in region
+    assert "Created" not in logged_in_client.get(resp.headers["location"]).text
+
+
+def test_a_message_that_the_server_did_not_sign_is_ignored(logged_in_client, db):
+    other_purpose = cookie_signer.dumps({"text": "Forged text", "level": "error", "undo": None})
+    for value in ("Forged text", other_purpose):
+        logged_in_client.cookies.set("message", value)
+        assert "Forged text" not in logged_in_client.get("/crm/deals?message=Forged+text").text
+
+
+def test_htmx_message_header_carries_any_name(logged_in_client, db):
+    deal_id = _deal(name="Zoë “Ω” Ng")
+    resp = _post(logged_in_client, f"/crm/deals/{deal_id}/stage", HX, stage="contacted", next="pipeline")
+    assert _hx_message(resp)["text"] == "Moved Zoë “Ω” Ng (Consulting) to Contacted."
+    assert "message" not in resp.cookies
+
+
+def test_every_form_says_so_when_its_token_has_expired(logged_in_client, db):
+    """Covers routes added later too. call-tel is a background beacon with no page."""
+    fields = {"stage": "new", "tag": "x", "direction": "up", "currency": "USD"}
+    checked = 0
+    for path, ops in logged_in_client.app.openapi()["paths"].items():
+        if "post" not in ops or path.startswith(("/api/", "/auth/login")) or path.endswith("call-tel"):
+            continue
+        url = re.sub(r"\{[^}]*\}", "1", path)
+        logged_in_client.cookies.delete("message")
+        resp = _post(logged_in_client, url, csrf="expired", **fields)
+        if resp.status_code == 303:
+            assert _cookie_message(resp)["level"] == "error", path
+        else:
+            assert resp.status_code in (400, 403), path
+        if path != "/auth/logout":
+            hx = _post(logged_in_client, url, HX, csrf="expired", **fields)
+            assert hx.status_code == 403 and "expired" in _hx_message(hx)["text"], path
+        checked += 1
+    assert checked > 40
+
+
+def test_signed_out_htmx_request_is_refused_not_redirected(client, db):
+    """htmx follows a redirect, so the login page used to count as success."""
+    deal_id = _deal()
+    resp = client.post(f"/crm/deals/{deal_id}/tags/remove", data={"tag": "x", "csrf_token": "x"},
+                       headers=HX, follow_redirects=False)
+    assert resp.status_code == 401
+    assert "signed out" in _hx_message(resp)["text"]
+
+
+def test_forms_work_straight_after_a_password_change(logged_in_client, db):
+    """#212: the page used to come back with tokens for the old session."""
+    page = _post(logged_in_client, "/settings/password",
+                 current_password="password123", new_password="new-password-1")
+    page = logged_in_client.get(page.headers["location"]).text
+    assert "Password changed" in page
+    token = re.search(r'action="/settings/regional">\s*<input[^>]*value="([^"]+)"', page).group(1)
+    resp = _post(logged_in_client, "/settings/regional", csrf=token, currency="AUD")
+    assert _cookie_message(resp)["text"] == "Saved the currency AUD."
+
+
+# ---- Refused moves
+
+def test_refused_moves_are_4xx_for_htmx_and_a_message_for_a_form(logged_in_client, db):
+    lost = _deal()
+    mark_lost(lost, lost_reason="Not a fit")
+    lead, _ = create_lead(company_name="Lead Cafe", email="lead@example.com")
+    for deal_id, stage, status in (
+        (lost, "contacted", 409), (lead["id"], "contacted", 409),
+        (9999, "contacted", 404), (_deal(name="Open One"), "no-such-stage", 400),
+    ):
+        url = f"/crm/deals/{deal_id}/stage"
+        resp = _post(logged_in_client, url, HX, stage=stage, next="pipeline")
+        assert resp.status_code == status
+        assert _hx_message(resp)["level"] == "error"
+        resp = _post(logged_in_client, url, stage=stage, next="pipeline")
+        assert resp.status_code == 303
+        assert _cookie_message(resp)["level"] == "error"
+
+
+# ---- Won and Lost
+
+LOST_WAYS = [
+    ("/crm/deals/{}/stage", {"stage": "lost", "next": "pipeline", "position": "0"}),
+    ("/crm/deals/{}/stage", {"stage": "lost"}),
+    ("/actions/deals/{}/call-outcome", {"outcome": "not_interested"}),
+    ("/actions/deals/{}/call-outcome", {"outcome": "not_interested", "next": "call_view"}),
+]
+
+
+@pytest.mark.parametrize("headers", [None, HX])
+@pytest.mark.parametrize("url,data", LOST_WAYS)
+def test_lost_needs_a_reason_and_stores_the_chosen_one(logged_in_client, db, url, data, headers):
+    create_lost_reason("Moved <away>")
+    deal_id = _deal()
+    url = url.format(deal_id)
+    before = list_activities_for_deal(deal_id)
+    for bad in ({}, {"lost_reason": "Not a real reason"}):
+        resp = _post(logged_in_client, url, headers, **data, **bad)
+        assert resp.status_code == 409
+        assert get_deal(deal_id)["active"] == 1
+        assert get_deal(deal_id)["stage"] == "qualified"
+        assert list_activities_for_deal(deal_id) == before
+    assert ("X-Confirm-Move" in resp.headers) == bool(headers)
+    assert ("<html" in resp.text) != bool(headers)
+
+    # Answer with exactly what the question's own form would send.
+    form = resp.text.split("<h", 1)[1] if headers else resp.text.split('id="confirm-move-title"')[1]
+    sent = {html.unescape(k): html.unescape(v) for k, v in re.findall(
+        r'<input type="hidden" name="([^"]+)" value="([^"]*)"', form)}
+    token = sent.pop("csrf_token")
+    assert '<option value="Moved &lt;away&gt;">' in form
+    resp = _post(logged_in_client, url, headers, csrf=token,
+                 **{**sent, "lost_reason": "Moved <away>", "note": "Went elsewhere"})
+    assert resp.status_code in (200, 303)
+    deal = get_deal(deal_id)
+    assert deal["active"] == 0
+    assert _reason_name(deal) == "Moved <away>"
+    assert deal["lost_note"] == "Went elsewhere"
+
+
+def test_inactive_reason_is_not_accepted(logged_in_client, db):
+    reason, _ = create_lost_reason("Retired")
+    update_lost_reason(reason["id"], active=False)
+    deal_id = _deal()
+    resp = _post(logged_in_client, f"/crm/deals/{deal_id}/stage", HX, stage="lost", lost_reason="Retired")
+    assert resp.status_code == 409
+    assert "Retired" not in resp.text
+    assert get_deal(deal_id)["active"] == 1
+
+
+@pytest.mark.parametrize("url,data", [
+    ("/crm/deals/{}/stage", {"stage": "won", "next": "pipeline"}),
+    ("/actions/deals/{}/call-outcome", {"outcome": "won"}),
+])
+def test_won_asks_before_the_webhook_or_automations_run(logged_in_client, db, webhook, url, data):
+    create_automation("Onboard", "won", actions=[
+        {"type": "delegated_task", "title": "Send contract", "owner": "agent"}])
+    deal_id = _deal()
+    for headers in (None, HX):
+        resp = _post(logged_in_client, url.format(deal_id), headers, **data)
+        assert resp.status_code == 409
+        assert get_deal(deal_id)["stage"] == "qualified"
+    assert webhook == []
+    resp = _post(logged_in_client, url.format(deal_id), HX, confirm="won", **data)
+    assert resp.status_code == 200
+    assert get_deal(deal_id)["stage"] == "won"
+    assert len(webhook) == 1
+    assert _hx_message(resp)["undo"] is None
+
+
+@pytest.mark.parametrize("outcome", ["no_answer", "interested", "meeting_scheduled"])
+def test_other_outcomes_stay_one_tap_and_say_what_was_logged(logged_in_client, db, outcome):
+    deal_id = _deal()
+    resp = _post(logged_in_client, f"/actions/deals/{deal_id}/call-outcome", HX, outcome=outcome)
+    assert resp.status_code == 200
+    message = _hx_message(resp)
+    assert "Jane Doe" in message["text"]
+    assert bool(message["undo"]) == (outcome != "no_answer")
+
+
+def test_call_outcome_cannot_move_a_lost_deal(logged_in_client, db, webhook):
+    deal_id = _deal()
+    mark_lost(deal_id, lost_reason="Not a fit")
+    resp = _post(logged_in_client, f"/actions/deals/{deal_id}/call-outcome", HX, outcome="won", confirm="won")
+    assert resp.status_code == 409
+    assert get_deal(deal_id)["stage"] == "qualified"
+    assert webhook == []
+
+
+def test_a_lead_is_not_converted_straight_to_lost(logged_in_client, db):
+    create_service("Consulting", "consulting")
+    lead, _ = create_lead(company_name="Lead Cafe", email="lead@example.com", service_slug="consulting")
+    page = logged_in_client.get(f"/crm/leads/{lead['id']}").text
+    choices = page.split('id="convert_stage"')[1].split("</select>")[0]
+    assert 'value="won"' in choices and 'value="lost"' not in choices
+    resp = _post(logged_in_client, f"/crm/leads/{lead['id']}/convert", stage="lost")
+    assert resp.status_code == 400
+    assert get_lead(lead["id"])["type"] == "lead"
+
+
+# ---- Undo
+
+def _state(deal_id):
+    deal = get_deal(deal_id)
+    return {k: deal[k] for k in (
+        "stage", "closed_at", "active", "lost_reason_id", "lost_note", "board_position")}
+
+
+def _undo(client, token, **kw):
+    return _post(client, "/crm/deals/undo", token=token, **kw)
+
+
+@pytest.mark.parametrize("url,data", [
+    ("/crm/deals/{}/stage", {"stage": "contacted", "position": "0"}),
+    ("/crm/deals/{}/stage", {"stage": "lost", "lost_reason": "Not a fit", "note": "No"}),
+    ("/crm/deals/{}/stage", {"stage": "won", "confirm": "won"}),
+    ("/actions/deals/{}/call-outcome", {"outcome": "interested", "note": "Call in May"}),
+    ("/actions/deals/{}/call-outcome", {"outcome": "not_interested", "lost_reason": "Not a fit"}),
+])
+def test_undo_restores_everything_the_move_changed(logged_in_client, db, url, data):
+    first, deal_id, last = _deal(name="First"), _deal(), _deal(name="Last")
+    before, log = _state(deal_id), [a["id"] for a in list_activities_for_deal(deal_id)]
+    resp = _post(logged_in_client, url.format(deal_id), HX, next="pipeline", **data)
+    assert resp.status_code == 200
+    assert _state(deal_id) != before
+
+    resp = _undo(logged_in_client, _hx_message(resp)["undo"], headers={
+        "Referer": "http://testserver/crm/pipeline?tag=a"})
+    assert resp.headers["location"] == "/crm/pipeline?tag=a"
+    assert _cookie_message(resp)["level"] == "success"
+    assert _state(deal_id) == before
+    assert [d["id"] for d in list_deals(stage="qualified", order="board")] == [first, deal_id, last]
+    # The move's own entries are gone from the counts, but quoted in one line.
+    new = [a for a in list_activities_for_deal(deal_id) if a["id"] not in log]
+    assert len(new) == 1
+    assert new[0]["type"] == "system" and new[0]["body"].startswith("Undone: ")
+    assert data.get("note", "") in new[0]["body"]
+
+
+def test_undo_refuses_once_the_deal_has_changed(logged_in_client, db):
+    deal_id = _deal()
+    resp = _post(logged_in_client, f"/crm/deals/{deal_id}/stage", HX, stage="contacted", next="pipeline")
+    token = _hx_message(resp)["undo"]
+    update_deal_fields(deal_id, next_action="Ring back")
+    resp = _undo(logged_in_client, token)
+    assert _cookie_message(resp)["level"] == "error"
+    assert get_deal(deal_id)["stage"] == "contacted"
+
+
+def test_undo_works_once_and_only_with_a_signed_token(logged_in_client, db):
+    deal_id = _deal()
+    resp = _post(logged_in_client, f"/crm/deals/{deal_id}/stage", HX, stage="contacted", next="pipeline")
+    token = _hx_message(resp)["undo"]
+    assert _cookie_message(_undo(logged_in_client, token + "x"))["level"] == "error"
+    assert get_deal(deal_id)["stage"] == "contacted"
+    assert _cookie_message(_undo(logged_in_client, token))["level"] == "success"
+    assert _cookie_message(_undo(logged_in_client, token))["level"] == "error"
+    assert get_deal(deal_id)["stage"] == "qualified"
+
+
+def test_no_undo_when_something_outside_the_deal_ran(logged_in_client, db, monkeypatch):
+    create_automation("Prep", "proposal", actions=[
+        {"type": "delegated_task", "title": "Write proposal", "owner": "agent"}])
+    resp = _post(logged_in_client, f"/crm/deals/{_deal()}/stage", HX, stage="proposal", next="pipeline")
+    assert _hx_message(resp)["undo"] is None
+
+    # A webhook that failed may still have arrived, so that counts too.
+    monkeypatch.setenv("NURTURE_WEBHOOK_URL", "http://hook.invalid/nurture")
+    resp = _post(logged_in_client, f"/crm/deals/{_deal(name='Bo')}/stage", HX, stage="nurture", next="pipeline")
+    assert _hx_message(resp)["undo"] is None
+
+
+def test_back_from_a_form_error_page_goes_somewhere_that_opens(logged_in_client, db):
+    """A form error is rendered at the POST's own URL, which has no GET page."""
+    deal_id = _deal()
+    partner = get_deal(deal_id)["partner_id"]
+    resp = _post(logged_in_client, f"/crm/deals/{deal_id}/stage",
+                 {"Referer": f"http://testserver/contacts/partners/{partner}/metrics"}, stage="contacted")
+    assert resp.headers["location"] == f"/contacts/partners/{partner}"
+
+
+def test_api_still_moves_to_lost_and_won_without_a_question(client, db):
+    from tests.conftest import seed_key
+
+    seed_key("k-write")
+    assert pipeline_stages.get_stage("lost")["is_lost"]
+    for name, stage in (("Lo", "lost"), ("Wo", "won")):
+        deal_id = _deal(name=name)
+        resp = client.put(f"/api/v1/deals/{deal_id}/stage", json={"stage": stage},
+                          headers={"X-API-Key": "k-write"})
+        assert resp.status_code == 200
+    deal_id = _deal(name="Cal")
+    resp = client.post(f"/api/v1/deals/{deal_id}/call-outcome", json={"outcome": "not_interested"},
+                       headers={"X-API-Key": "k-write"})
+    assert resp.status_code == 200
+    assert _reason_name(get_deal(deal_id)) == "Not a fit"
+    with get_db() as conn:
+        assert conn.execute("SELECT COUNT(*) FROM deals WHERE active = 0").fetchone()[0] == 2

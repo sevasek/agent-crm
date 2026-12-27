@@ -2677,6 +2677,7 @@ _DEAL_FIELD_FORM_ERRORS = {
     "too_many_choices": f"At most {deal_fields_service.MAX_CHOICES} choices.",
     "invalid_service": "Pick services that exist, or none for all services.",
     "title_must_be_text": "Only a text field can be the card title.",
+    "title_archived": "An archived field can't be the card title. Restore it first.",
     "invalid_position": "Order must be a whole number.",
     "not_found": "That field no longer exists.",
 }

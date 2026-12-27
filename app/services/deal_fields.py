@@ -103,7 +103,7 @@ def _clean_choices(raw):
     if raw is None:
         return [], None
     if isinstance(raw, str):
-        raw = [part for line in raw.splitlines() for part in line.split(",")]
+        raw = raw.split("\n")  # one per line; a choice may contain commas
     if not isinstance(raw, list):
         return None, "invalid_choices"
     out, seen = [], set()
@@ -193,6 +193,8 @@ def define_field(key=None, *, label=None, type=None, choices=None, service_ids=N
         title = _as_flag(is_title)
         if title and field_type != "text":
             return None, "title_must_be_text"
+        if title and (_as_flag(archived) if archived is not None else existing and existing["archived"]):
+            return None, "title_archived"
         updates["is_title"] = int(title)
     if position is not None:
         try:
@@ -270,7 +272,10 @@ def _coerce(field, raw):
         match = by_lower.get(raw.strip().lower())
         return (match, None) if match else (None, "invalid_choice")
     # multi_choice
-    items = raw.split(",") if isinstance(raw, str) else raw
+    if isinstance(raw, str):
+        items = [raw] if raw.strip().lower() in by_lower else raw.split(",")
+    else:
+        items = raw
     if not isinstance(items, list):
         return None, "invalid_value"
     out = []

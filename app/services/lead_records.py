@@ -684,7 +684,7 @@ def convert_lead(
     title_def = deal_fields.title_field()
     lead_title = deal_fields.load_values(lead).get(title_def["key"]) if title_def else None
     other = get_open_deal_for_partner_service(
-        partner["id"], service["id"], title=lead_title, exclude_id=lead_id,
+        partner["id"], service["id"], title=lead_title, converting_id=lead_id,
     )
     if other:
         return {"deal_id": other["id"]}, "duplicate_open_opportunity"

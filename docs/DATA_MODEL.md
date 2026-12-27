@@ -201,11 +201,11 @@ Custom deal fields an install defines (Definitions → Deal fields, or `/api/v1/
 | `key` | TEXT PRIMARY KEY | Lowercase letters, digits and underscores, starting with a letter (max 40). Made from the label. |
 | `label` | TEXT NOT NULL | |
 | `type` | TEXT NOT NULL | `text`, `long_text`, `number`, `date`, `yes_no`, `choice`, `multi_choice`. Fixed once created. |
-| `choices` | TEXT NOT NULL DEFAULT '[]' | JSON list, for the choice types. Values are matched case-insensitively and stored as the defined spelling. |
+| `choices` | TEXT NOT NULL DEFAULT '[]' | JSON list, for the choice types. A choice may contain commas; the form takes one per line. Values are matched case-insensitively and stored as the defined spelling. |
 | `service_ids` | TEXT | JSON list of service ids the field applies to. NULL = every service. |
 | `required` | INTEGER | Required on create for the services it applies to, and can't be cleared once it has a value. A deal made before the field was required can still be edited without it. |
 | `show_on_card` | INTEGER | Shown as `Label: value` on the pipeline card. |
-| `is_title` | INTEGER | At most one active text field. Its value names the card, and the open-deal duplicate check compares it: one partner can have several open deals for a service when their titles differ (see [Lead ingest](#lead-ingest)). |
+| `is_title` | INTEGER | At most one text field, never an archived one. Its value names the card, and the open-deal duplicate check compares it: one partner can have several open deals for a service when their titles differ (see [Lead ingest](#lead-ingest)). |
 | `position` | INTEGER | Display order. |
 | `archived` | INTEGER | Hidden from forms and the catalog; stored values stay. |
 | `created_at`, `updated_at` | TEXT | ISO timestamps. |
@@ -736,8 +736,14 @@ have an open deal for this service? When a card title field is defined
   one is chosen, else the oldest titled one. Ingest and client import never send
   a title, so a re-run finds the deal it made even after someone gives it a title.
 
-Without a title field, the newest open deal is the duplicate. The New deal form
-does not run this check.
+When a lead is converted with a title field defined, only opportunities count,
+so two leads for one partner and service never block each other.
+
+Without a title field, the newest open record is the duplicate, leads included.
+A lead being converted never blocks itself, so it converts when it is the
+newest.
+
+The New deal form does not run this check.
 
 `scripts/import_clients.py` does **not** inherit this default. It still
 creates a partner and an opportunity. `--type lead` is opt-in.

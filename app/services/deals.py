@@ -400,7 +400,7 @@ def get_deal(deal_id: int):
     return deal
 
 
-def get_open_deal_for_partner_service(partner_id: int, service_id: int, title=None, exclude_id=None):
+def get_open_deal_for_partner_service(partner_id: int, service_id: int, title=None, converting_id=None):
     """The open deal a new record for this partner and service would duplicate, or None.
     Ingest, client import, lead convert and the API's create all use it.
 
@@ -413,15 +413,18 @@ def get_open_deal_for_partner_service(partner_id: int, service_id: int, title=No
     them is a duplicate: the newest untitled one, else the oldest titled one,
     so that a repeated ingest keeps finding the same deal as siblings are added.
 
-    `exclude_id` is a record to ignore, such as the lead being converted.
+    `converting_id` is the lead being converted, which never blocks itself.
+    With a title field, other leads don't block it either, only
+    opportunities; without one, the newest open record decides, as it does
+    for every other caller.
     """
     won = pipeline_stages.won_stage_keys()
     title_def = deal_fields.title_field()
     query = "SELECT * FROM deals WHERE partner_id = ? AND service_id = ? AND active = 1"
     params = [partner_id, service_id]
-    if exclude_id is not None:
-        query += " AND id != ?"
-        params.append(exclude_id)
+    if converting_id is not None and title_def:
+        query += " AND id != ? AND type != 'lead'"
+        params.append(converting_id)
     if won:
         query += f" AND stage NOT IN ({','.join('?' * len(won))})"
         params.extend(won)
@@ -436,7 +439,7 @@ def get_open_deal_for_partner_service(partner_id: int, service_id: int, title=No
         wanted = title_key(title)
         same = [r for r in rows if titles[r["id"]] == wanted]
         rows = same or ([] if wanted else sorted(rows, key=lambda r: r["id"]))
-    if not rows:
+    if not rows or rows[0]["id"] == converting_id:
         return None
     deal = rows[0]
     deal["tags"] = tags_for_deal(deal["id"])

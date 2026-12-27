@@ -122,7 +122,8 @@ as `vX.Y.Z` and `latest`, as documented in the README.
   import, lead convert) compares the card title when a title field is
   defined, so one partner can have several open deals for a service, one
   per title. A record sent without a title, as ingest and import do, still
-  matches any open deal. Without a title field nothing changes (#205).
+  matches any open deal. Converting a lead is then blocked only by an open
+  opportunity, not by another lead. Without a title field nothing changes (#205).
 - `POST /api/v1/leads` now has a documented request and response model in
   OpenAPI. Behaviour is unchanged (#236).
 - `scripts/inject_leads.py --http` reads its key from `CRM_KEY`, and the

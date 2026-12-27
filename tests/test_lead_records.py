@@ -304,6 +304,44 @@ def test_find_duplicates_strong_weak_and_denylist(db):
     assert any(h["kind"] == "partner" and h["id"] == pid and h["strength"] == "strong" for h in hits)
 
 
+def _linked_leads_and_deal(db, *order):
+    """Records for one partner and service, created oldest first: "lead" or "deal". Returns (partner id, ids)."""
+    partner = create_partner("Jane", email="jane@example.com")
+    service = create_service("Audit", "audit")
+    ids = []
+    for day, kind in enumerate(order, start=1):
+        if kind == "lead":
+            ids.append(create_lead(contact_name="Jane", partner_id=partner, service_slug="audit")[0]["id"])
+        else:
+            ids.append(create_deal(partner, service))
+        with db.get_db() as conn:
+            conn.execute("UPDATE deals SET created_at = ? WHERE id = ?", (f"2026-01-0{day}T09:00:00", ids[-1]))
+            conn.commit()
+    return partner, ids
+
+
+def _convert(partner, lead_id):
+    result, error = convert_lead(lead_id, partner_action="link", partner_id=partner)
+    return error, (result or {}).get("deal_id")
+
+
+def test_convert_is_blocked_only_by_a_newer_record(db):
+    """Without a card title field, only the newest open record counts, and a lead never blocks itself."""
+    partner, (older, newer) = _linked_leads_and_deal(db, "lead", "lead")
+    assert _convert(partner, older) == ("duplicate_open_opportunity", newer)
+    assert _convert(partner, newer) == (None, None)
+
+
+def test_convert_lead_newer_than_an_open_deal_succeeds(db):
+    partner, (_deal, lead) = _linked_leads_and_deal(db, "deal", "lead")
+    assert _convert(partner, lead) == (None, None)
+
+
+def test_convert_lead_older_than_an_open_deal_is_a_conflict(db):
+    partner, (lead, deal) = _linked_leads_and_deal(db, "lead", "deal")
+    assert _convert(partner, lead) == ("duplicate_open_opportunity", deal)
+
+
 def test_merge_leads_and_cannot_restore(db):
     target, _error = create_lead(company_name="Riverstone Dental", email="a@h.example")
     source, _error = create_lead(company_name="Riverstone Dental", phone="0400111222", website="https://h.example")

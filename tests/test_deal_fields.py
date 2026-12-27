@@ -1,6 +1,9 @@
 """Custom deal fields (Definitions -> Deal fields), the card title, title-aware
 duplicate checks (several open deals per partner + service), and the
 configurable organisation label."""
+import html
+import re
+
 import pytest
 
 from app.services import api_keys, deal_fields
@@ -73,6 +76,23 @@ def test_archiving_a_field_hides_it_and_keeps_values(db):
     assert "first_name" not in {f["key"] for f in deal_fields.list_fields()}
     assert deal_fields.title_field() is None
     assert get_deal(deal_id)["custom_fields"]["first_name"] == "Olivia"
+
+
+def test_an_archived_field_cannot_become_the_card_title_unless_restored(db):
+    deal_fields.define_field(label="First name", type="text", is_title=True)
+    deal_fields.define_field(label="Nickname", type="text")
+    deal_fields.define_field("nickname", archived=True)
+    assert deal_fields.define_field("nickname", is_title=True) == (None, "title_archived")
+    assert deal_fields.define_field("nickname", is_title=True, archived=True) == (None, "title_archived")
+    assert deal_fields.title_field()["key"] == "first_name"
+    assert deal_fields.define_field("nickname", is_title=True, archived=False)[1] is None
+    assert deal_fields.title_field()["key"] == "nickname"
+
+
+def test_multi_choice_text_value_may_be_a_choice_with_a_comma(db):
+    deal_fields.define_field(label="Contact", type="multi_choice", choices=["Smith, John", "Rosa"])
+    for raw, stored in (("smith, john", ["Smith, John"]), ("Rosa", ["Rosa"])):
+        assert deal_fields.validate_values({"contact": raw}, None) == ({"contact": stored}, None)
 
 
 # ---------- values ----------
@@ -222,6 +242,17 @@ def test_converting_an_untitled_lead_beside_a_titled_deal_is_a_conflict(db, link
     _set_title(lead["id"], "Leo")
     result, error = convert()
     assert error is None and result["opportunity"]["card_title"] == "Leo"
+
+
+def test_with_a_title_field_two_leads_do_not_block_each_other(db):
+    """Only an opportunity is a conflict: converting the first lead makes one, which then blocks the second."""
+    _title_setup()
+    partner = create_partner("Hannah Whitfield", email="h@example.com")
+    first, second = (create_lead(contact_name="Hannah Whitfield", partner_id=partner,
+                                 service_slug="preschool")[0]["id"] for _ in range(2))
+    assert convert_lead(first, partner_action="link", partner_id=partner)[1] is None
+    assert convert_lead(second, partner_action="link", partner_id=partner) == (
+        {"deal_id": first}, "duplicate_open_opportunity")
 
 
 def test_api_create_without_a_title_finds_the_titled_deal(client, keys):
@@ -425,6 +456,19 @@ def test_definitions_page_adds_edits_and_archives(logged_in_client, db):
     assert deal_fields.get_field("room")["archived"]
     page = logged_in_client.get("/definitions/deal-fields")
     assert page.status_code == 200 and "archived" in page.text
+
+
+def test_editing_only_the_label_keeps_choices_with_commas(logged_in_client, db):
+    choices = ["Smith, John", "Rosa"]
+    deal_fields.define_field(label="Contact", type="choice", choices=choices)
+    page = logged_in_client.get("/definitions/deal-fields?edit=contact").text
+    posted = html.unescape(re.search(r'<textarea id="choices"[^>]*>(.*?)</textarea>', page, re.S).group(1))
+    resp = logged_in_client.post("/definitions/deal-fields/save", data={
+        "key": "contact", "label": "Main contact", "choices": posted.replace("\n", "\r\n"),
+        "csrf_token": _csrf(logged_in_client)}, follow_redirects=False)
+    assert resp.status_code == 303
+    field = deal_fields.get_field("contact")
+    assert (field["label"], field["choices"]) == ("Main contact", choices)
 
 
 def test_definitions_page_needs_csrf_and_shows_errors(logged_in_client, db):

@@ -818,6 +818,7 @@ _DEAL_FIELD_MESSAGES = {
     "too_many_choices": f"at most {deal_fields_service.MAX_CHOICES} choices",
     "invalid_service": "service_ids must be existing service ids",
     "title_must_be_text": "only a text field can be the card title",
+    "title_archived": "an archived field cannot be the card title; send archived=false with it to restore the field",
 }
 
 

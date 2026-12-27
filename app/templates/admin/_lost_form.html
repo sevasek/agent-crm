@@ -1,0 +1,22 @@
+{# Mark a deal or lead (`record`) lost, or change its reason. `lost_form` is a
+   refused submission to show again. #}
+{% set reason = lost_form.lost_reason if lost_form else (record.lost_reason.name if record.lost_reason) %}
+<h2>{{ "Mark lost" if record.active else "Change lost reason" }}</h2>
+<form method="post" action="{{ record_url }}/lost">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <div class="form-row">
+        <label for="lost_reason">Lost reason</label>
+        <select id="lost_reason" name="lost_reason"{{ invalid_attrs("lost_reason") }} required>
+            <option value="">— select —</option>
+            {% for r in lost_reasons %}
+            <option value="{{ r.name }}"{% if r.name == reason %} selected{% endif %}>{{ r.name }}{% if r.is_disqualification %} (disqualification){% endif %}{% if r.triggers_nurture %} (starts nurture){% endif %}</option>
+            {% endfor %}
+        </select>
+    </div>
+    <div class="form-row">
+        <label for="lost_note">Note</label>
+        <textarea id="lost_note" name="note">{{ lost_form.note if lost_form }}</textarea>
+    </div>
+    {% if not record.active %}<p class="muted">Changing the reason keeps the date this {{ "lead" if record.type == "lead" else "deal" }} closed.</p>{% endif %}
+    <button type="submit">{{ "Mark lost" if record.active else "Update lost reason" }}</button>
+</form>

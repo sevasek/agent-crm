@@ -1,0 +1,12 @@
+{% extends "admin/_definition_form.html" %}
+{% block fields %}
+    <div class="form-row">
+        <label for="name">Name</label>
+        <input type="text" id="name" name="name"{{ invalid_attrs("name") }} value="{{ form.name }}" required>
+    </div>
+    <div class="form-row">
+        <label><input type="checkbox" name="triggers_nurture" {% if form.triggers_nurture %}checked{% endif %}> Triggers nurture</label>
+        <label><input type="checkbox" name="is_disqualification" {% if form.is_disqualification %}checked{% endif %}> Disqualification</label>
+        <label><input type="checkbox" name="active" {% if form.active %}checked{% endif %}> Active (offered when marking a deal lost)</label>
+    </div>
+{% endblock %}

@@ -1,0 +1,78 @@
+{% extends "admin/_definition_form.html" %}
+{% block before %}
+{% for warning in item.warnings if item %}<p class="error">{{ warning }}</p>{% endfor %}
+{% endblock %}
+{% block fields %}
+    <div class="form-row">
+        <label for="name">Name</label>
+        <input type="text" id="name" name="name"{{ invalid_attrs("name") }} value="{{ form.name }}" required>
+    </div>
+    <div class="form-row">
+        <label for="stage_key">When a deal enters</label>
+        <select id="stage_key" name="stage_key"{{ invalid_attrs("stage_key") }} required>
+            {% for s in stages %}
+            <option value="{{ s.key }}"{% if s.key == form.stage_key %} selected{% endif %}>{{ s.label }}</option>
+            {% endfor %}
+            {% if form.stage_key and form.stage_key not in stages | map(attribute="key") %}
+            <option value="{{ form.stage_key }}" selected>{{ form.stage_key }} (missing)</option>
+            {% endif %}
+        </select>
+    </div>
+    {# One that was deleted stays selected, so saving can't widen the rule to every deal. #}
+    {% for field, label, any, rows in (("service_id", "Only for service", "Any service", services), ("offer_id", "Only for offer", "Any offer", offers)) %}
+    <div class="form-row">
+        <label for="{{ field }}">{{ label }}</label>
+        <select id="{{ field }}" name="{{ field }}"{{ invalid_attrs(field) }}>
+            <option value="">{{ any }}</option>
+            {% for row in rows %}
+            <option value="{{ row.id }}"{% if row.id|string == form[field]|string %} selected{% endif %}>{{ row.name }}</option>
+            {% endfor %}
+            {% if form[field] and form[field]|string not in rows | map(attribute="id") | map("string") %}
+            <option value="{{ form[field] }}" selected>#{{ form[field] }} (missing)</option>
+            {% endif %}
+        </select>
+    </div>
+    {% endfor %}
+    <div class="form-row">
+        <label><input type="checkbox" name="enabled" {% if form.enabled %}checked{% endif %}> Enabled</label>
+    </div>
+    <h2>Delegated task</h2>
+    <p class="muted">Leave the title blank to skip the task. Owner is a slug such as agent or your own team's slug.</p>
+    <div class="form-row">
+        <label for="task_title">Title</label>
+        <input type="text" id="task_title" name="task_title"{{ invalid_attrs("task_title") }} value="{{ form.task_title }}">
+    </div>
+    <div class="form-row">
+        <label for="task_owner">Owner</label>
+        <input type="text" id="task_owner" name="task_owner"{{ invalid_attrs("task_owner") }} value="{{ form.task_owner }}" placeholder="agent">
+    </div>
+    <div class="form-row">
+        <label for="task_brief">Brief</label>
+        <textarea id="task_brief" name="task_brief" rows="3">{{ form.task_brief }}</textarea>
+    </div>
+    <div class="form-row">
+        <label for="task_due_in_days">Due in days</label>
+        <input type="number" id="task_due_in_days" name="task_due_in_days"{{ invalid_attrs("task_due_in_days") }} min="0" max="3650" value="{{ form.task_due_in_days }}">
+    </div>
+    <h2>Child deals</h2>
+    <fieldset>
+        <legend>Services to open on the same partner</legend>
+        {% for s in services %}
+        <label><input type="checkbox" name="child_service_ids" value="{{ s.id }}"{% if s.id in child_service_ids %} checked{% endif %}> {{ s.name }}</label>
+        {% else %}
+        <p class="muted">Add a service first.</p>
+        {% endfor %}
+    </fieldset>
+{% endblock %}
+{% block after %}
+<h2>{{ "Disable" if item.enabled else "Enable" }} or delete</h2>
+<form method="post" action="{{ item_url }}/enabled">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <input type="hidden" name="enabled" value="{{ '0' if item.enabled else '1' }}">
+    <button type="submit" class="btn-secondary">{{ "Disable" if item.enabled else "Enable" }}</button>
+</form>
+<form method="post" action="{{ item_url }}/delete">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <button type="submit" class="btn-secondary" data-confirm="Delete the automation {{ item.name }}?">Delete</button>
+</form>
+{% endblock %}

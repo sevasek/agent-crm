@@ -4,98 +4,24 @@
 {% block content %}
 <h1>ICP fit criteria</h1>
 <p class="muted">ICP fit criteria are the rules this CRM uses to score how well a lead or deal matches the customer you want. <a href="{{ help_url('icp') }}" target="_blank" rel="noopener">Learn more ↗</a></p>
-<p class="muted">A weighted criterion that contributes to a lead's fit score. For a tag, choose <strong>Company has tag</strong> or <strong>Lead or deal has tag</strong>, operator <strong>has this tag</strong>, and the tag slug (for example <code>google-ads</code> or <code>campaign:spring</code>). Company means the linked company partner, or the parent company when the linked partner is a person. One rule per tag; the weights add up with every other matching rule.</p>
-<p class="muted">For a company metric, choose <strong>Company metric</strong>, a numeric operator, the metric slug (for example <code>google-rating</code> or <code>google-review-count</code>), and the number to compare. Leave Period blank to test the latest snapshot. Set Period to a number of days to test the change over that window (latest value minus the reading from the start of the window). The same company link is used: a person scores on the parent company's snapshots.</p>
-{% if error %}<p class="error">{{ error }}</p>{% endif %}
+<a class="btn" href="/definitions/icp/new">+ New fit rule</a>
 <div class="table-scroll">
-<table class="wide-form-table">
-    <tr>
-        <th>Label</th><th>Field</th><th>Operator</th><th>Value</th><th>Metric</th><th>Period (days)</th><th>Weight</th><th>Active</th><th></th>
-    </tr>
+<table class="definition-table">
+    <tr><th>Rule</th><th>Field</th><th>Operator</th><th>Value</th><th>Metric</th><th>Weight</th><th>Active</th><th></th></tr>
     {% for c in criteria %}
-    <form id="icp-edit-{{ c.id }}" method="post" action="/definitions/icp/{{ c.id }}/edit"></form>
     <tr>
-        <td><input type="text" name="label" value="{{ c.label or '' }}" form="icp-edit-{{ c.id }}" aria-label="Label" placeholder="e.g. Enterprise-sized"></td>
-        <td>
-            <select name="field" form="icp-edit-{{ c.id }}" aria-label="Field">
-                {% for key, name in fields.items() %}
-                <option value="{{ key }}" {% if c.field == key %}selected{% endif %}>{{ name }}</option>
-                {% endfor %}
-            </select>
-        </td>
-        <td>
-            <select name="operator" form="icp-edit-{{ c.id }}" aria-label="Operator">
-                {% for key, name in operators.items() %}
-                <option value="{{ key }}" {% if c.operator == key %}selected{% endif %}>{{ name }}</option>
-                {% endfor %}
-            </select>
-        </td>
-        <td><input type="text" name="value" value="{{ c.value or '' }}" form="icp-edit-{{ c.id }}" aria-label="Value" placeholder="tag slug, number, or text"></td>
-        <td><input type="text" name="metric_key" value="{{ c.metric_key or '' }}" form="icp-edit-{{ c.id }}" aria-label="Metric key" placeholder="google-rating"></td>
-        <td><input type="number" name="period_days" value="{{ c.period_days or '' }}" form="icp-edit-{{ c.id }}" style="width:5rem;" aria-label="Period in days" min="1" placeholder="90"></td>
-        <td><input type="number" name="weight" value="{{ c.weight }}" form="icp-edit-{{ c.id }}" style="width:5rem;" aria-label="Weight"></td>
-        <td><input type="checkbox" name="active" form="icp-edit-{{ c.id }}" aria-label="Active" {% if c.active %}checked{% endif %}></td>
-        <td>
-            <input type="hidden" name="csrf_token" value="{{ csrf_token }}" form="icp-edit-{{ c.id }}">
-            <button type="submit" form="icp-edit-{{ c.id }}">Save</button>
-        </td>
+        <td class="wrap">{{ c|icp_label }}</td>
+        <td>{{ fields.get(c.field, c.field) }}</td>
+        <td>{{ operators.get(c.operator, c.operator) }}</td>
+        <td>{{ c.value or "—" }}</td>
+        <td>{{ c.metric_key or "—" }}{% if c.period_days %}, change over {{ c.period_days }} days{% endif %}</td>
+        <td>{{ c.weight }}</td>
+        <td>{{ "yes" if c.active else "no" }}</td>
+        <td><a href="/definitions/icp/{{ c.id }}/edit" aria-label="Edit {{ c|icp_label }}">Edit</a></td>
     </tr>
     {% else %}
-    <tr><td colspan="9" class="muted">No criteria yet — add one below. Until you do, no fit score shows on the call view.</td></tr>
+    <tr><td colspan="8" class="muted">No fit rules yet. Until you add one, no fit score shows on the call view.</td></tr>
     {% endfor %}
 </table>
 </div>
-
-<h2>Add a criterion</h2>
-<form method="post" action="/definitions/icp/new">
-    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-    <div class="form-row">
-        <label for="label">Label</label>
-        <input type="text" id="label" name="label" placeholder="e.g. Has an email on file">
-    </div>
-    <div class="form-row">
-        <label for="field">Field</label>
-        <select id="field" name="field">
-            {% for key, name in fields.items() %}
-            <option value="{{ key }}">{{ name }}</option>
-            {% endfor %}
-        </select>
-    </div>
-    <div class="form-row">
-        <label for="operator">Operator</label>
-        <select id="operator" name="operator">
-            {% for key, name in operators.items() %}
-            <option value="{{ key }}">{{ name }}</option>
-            {% endfor %}
-        </select>
-    </div>
-    <div class="form-row">
-        <label for="value">Value</label>
-        <input type="text" id="value" name="value" placeholder="e.g. google-ads, 4.5, 20, true, or retail">
-    </div>
-    <div class="form-row">
-        <label for="metric_key">Metric key</label>
-        <input type="text" id="metric_key" name="metric_key" placeholder="google-rating — company metric only">
-    </div>
-    <div class="form-row">
-        <label for="period_days">Period (days)</label>
-        <input type="number" id="period_days" name="period_days" min="1" placeholder="90" style="width:5rem;">
-    </div>
-    <div class="form-row">
-        <label for="weight">Weight</label>
-        <input type="number" id="weight" name="weight" value="1" style="width:5rem;">
-    </div>
-    <div class="form-row">
-        <label><input type="checkbox" name="active" checked> Active</label>
-    </div>
-    <button type="submit">Add criterion</button>
-</form>
-
-<h2>Delete a criterion</h2>
-{% for c in criteria %}
-<form method="post" action="/definitions/icp/{{ c.id }}/delete" style="display:inline;">
-    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-    <button type="submit" class="btn-secondary" data-confirm="Delete this criterion?">Delete: {{ c.label or fields.get(c.field, c.field) }} ({{ operators.get(c.operator, c.operator) }})</button>
-</form>
-{% endfor %}
 {% endblock %}

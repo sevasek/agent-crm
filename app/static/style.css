@@ -332,9 +332,9 @@ a.pill-tag:hover, .pill-tag-on { background: var(--structure-strong); color: var
 }
 [data-theme="dark"] .pill-tag.pill-tag-color { background: var(--tag-bg-dark); color: var(--tag-fg-dark); }
 .tag-remove-form { display: inline; margin: 0; }
-/* Definitions -> Tags: rename/merge/delete controls in a table cell. */
+/* Definitions -> Tags: the buttons that confirm a merge. */
 .tag-row-form { display: flex; gap: 0.25rem; align-items: center; margin: 0; }
-.tag-row-form input, .tag-row-form button, .tag-row-form .btn { margin: 0; }
+.tag-row-form button, .tag-row-form .btn { margin: 0; }
 .tag-remove {
     /* Opts out of the shared --control-height. 24x24 hit area (WCAG 2.2
        target size); the visible circle is drawn smaller. Negative margins
@@ -402,6 +402,9 @@ a.pill-tag:hover, .pill-tag-on { background: var(--structure-strong); color: var
 /* Narrower than a normal .btn-secondary (single-glyph arrows), but the
    vertical padding is left alone so the height still matches. */
 .stage-move-form button { padding-left: 0.5rem; padding-right: 0.5rem; }
+/* The same row by mouse or touch. Shown by app.js. */
+.drag-handle { padding: 0.5rem; cursor: grab; touch-action: none; }
+#stage-rows .sortable-ghost { opacity: 0.4; }
 
 .call-outcome-form { display: flex; flex-wrap: wrap; gap: 0.3rem; align-items: center; min-width: 16rem; }
 .call-outcome-form input[type=text] { width: auto; flex: 1 1 8rem; min-width: 6rem; }
@@ -449,10 +452,11 @@ code { background: var(--structure); padding: 0.1rem 0.4rem; border-radius: 3px;
 .api-key-value code { flex: 1; word-break: break-all; padding: 0.4rem 0.6rem; }
 
 .table-scroll { overflow-x: auto; }
-.wide-form-table td input[type=text], .wide-form-table td select { min-width: 8rem; }
-.wide-form-table td input[type=number] { min-width: 4rem; }
-.wide-form-table td.num input[type=number] { min-width: 6.5rem; }
-.wide-form-table td input[name=currency] { min-width: 5.5rem; }
+/* Definitions: the cells that hold sentences get the room, and the rest stay on one line. */
+.definition-table td, .definition-table th { white-space: nowrap; }
+.definition-table td.wrap { white-space: normal; min-width: 14rem; overflow-wrap: anywhere; }
+.expired-values dt { font-weight: 600; }
+.expired-values dd { margin: 0 0 0.75rem; white-space: pre-wrap; overflow-wrap: anywhere; }
 .call-view-outcome-form { flex-direction: column; align-items: stretch; }
 .call-view-outcome-form button, .call-view-outcome-form input[type=text] { width: 100%; }
 

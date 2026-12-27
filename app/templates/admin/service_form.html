@@ -1,15 +1,10 @@
-{% extends "base.html" %}
-{% block title %}{{ "Edit service" if service else "New service" }} — crm{% endblock %}
-{% block content %}
-<h1>{{ "Edit service" if service else "New service" }}</h1>
-{% if error %}<p class="error" id="form-error" role="alert">{{ error }}</p>{% endif %}
-<form method="post" action="{{ '/definitions/services/' ~ service.id ~ '/edit' if service else '/definitions/services/new' }}">
-    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+{% extends "admin/_definition_form.html" %}
+{% block fields %}
     <div class="form-row">
         <label for="name">Name</label>
         <input type="text" id="name" name="name"{{ invalid_attrs("name") }} value="{{ form.name }}" required>
     </div>
-    {% if not service %}
+    {% if not item %}
     <div class="form-row">
         <label for="slug">Slug</label>
         <input type="text" id="slug" name="slug"{{ invalid_attrs("slug") }} placeholder="e.g. consulting" required value="{{ form.slug }}">
@@ -25,11 +20,9 @@
                value="{{ form.nurture_list_slug }}"
                placeholder="e.g. automation-interest">
     </div>
-    {% if service %}
+    {% if item %}
     <div class="form-row">
-        <label><input type="checkbox" name="active" value="1" {% if form.active %}checked{% endif %}> Active</label>
+        <label><input type="checkbox" name="active" {% if form.active %}checked{% endif %}> Active</label>
     </div>
     {% endif %}
-    <button type="submit">Save</button>
-</form>
 {% endblock %}

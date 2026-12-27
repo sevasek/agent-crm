@@ -435,7 +435,7 @@ def test_api_filters_deals_by_custom_field(client, keys):
 
 def test_definitions_page_adds_edits_and_archives(logged_in_client, db):
     preschool = create_service("Preschool", "preschool")
-    resp = logged_in_client.post("/definitions/deal-fields/save", data={
+    resp = logged_in_client.post("/definitions/deal-fields/new", data={
         "label": "Room", "type": "choice", "choices": "Neville\nRosa",
         "service_ids": str(preschool), "show_on_card": "1",
         "csrf_token": _csrf(logged_in_client),
@@ -443,8 +443,8 @@ def test_definitions_page_adds_edits_and_archives(logged_in_client, db):
     assert resp.status_code == 303
     field = deal_fields.get_field("room")
     assert field["choices"] == ["Neville", "Rosa"] and field["service_ids"] == [preschool]
-    resp = logged_in_client.post("/definitions/deal-fields/save", data={
-        "key": "room", "label": "Room", "choices": "Neville\nRosa\nWattle",
+    resp = logged_in_client.post("/definitions/deal-fields/room/edit", data={
+        "label": "Room", "choices": "Neville\nRosa\nWattle",
         "csrf_token": _csrf(logged_in_client),
     }, follow_redirects=False)
     assert resp.status_code == 303
@@ -461,10 +461,10 @@ def test_definitions_page_adds_edits_and_archives(logged_in_client, db):
 def test_editing_only_the_label_keeps_choices_with_commas(logged_in_client, db):
     choices = ["Smith, John", "Rosa"]
     deal_fields.define_field(label="Contact", type="choice", choices=choices)
-    page = logged_in_client.get("/definitions/deal-fields?edit=contact").text
+    page = logged_in_client.get("/definitions/deal-fields/contact/edit").text
     posted = html.unescape(re.search(r'<textarea id="choices"[^>]*>(.*?)</textarea>', page, re.S).group(1))
-    resp = logged_in_client.post("/definitions/deal-fields/save", data={
-        "key": "contact", "label": "Main contact", "choices": posted.replace("\n", "\r\n"),
+    resp = logged_in_client.post("/definitions/deal-fields/contact/edit", data={
+        "label": "Main contact", "choices": posted.replace("\n", "\r\n"),
         "csrf_token": _csrf(logged_in_client)}, follow_redirects=False)
     assert resp.status_code == 303
     field = deal_fields.get_field("contact")
@@ -472,10 +472,10 @@ def test_editing_only_the_label_keeps_choices_with_commas(logged_in_client, db):
 
 
 def test_definitions_page_needs_csrf_and_shows_errors(logged_in_client, db):
-    resp = logged_in_client.post("/definitions/deal-fields/save", data={
+    resp = logged_in_client.post("/definitions/deal-fields/new", data={
         "label": "Room", "type": "choice", "csrf_token": "bad"}, follow_redirects=False)
-    assert resp.status_code == 303 and deal_fields.get_field("room") is None
-    resp = logged_in_client.post("/definitions/deal-fields/save", data={
+    assert resp.status_code == 403 and deal_fields.get_field("room") is None
+    resp = logged_in_client.post("/definitions/deal-fields/new", data={
         "label": "Room", "type": "choice", "choices": "", "csrf_token": _csrf(logged_in_client)})
     assert resp.status_code == 400 and "at least one choice" in resp.text
 
@@ -550,4 +550,4 @@ def test_workspace_setting_changes_contact_wording(logged_in_client, db):
     assert "people and families you've confirmed" in logged_in_client.get("/contacts/partners").text
     resp = logged_in_client.post("/settings/workspace", data={
         "org_label_singular": "Clan", "csrf_token": "bad"}, follow_redirects=False)
-    assert resp.status_code == 303 and org_label()["singular"] == "Family"
+    assert resp.status_code == 403 and org_label()["singular"] == "Family"

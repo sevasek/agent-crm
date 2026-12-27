@@ -101,13 +101,14 @@ def _static_get_paths(app):
 
 
 def test_buttons_are_uniform_on_every_page(page, logged_in_client):
-    # A saved automation is a card with its own Save, Disable and Delete forms.
-    _, error = create_automation("Follow up", "won", actions=[
+    # Its edit page has Save, Cancel, Disable and Delete.
+    saved, error = create_automation("Follow up", "won", actions=[
         {"type": "delegated_task", "title": "Call", "owner": "agent"}])
     assert error is None
     measured = set()
     problems = []
-    for path in _static_get_paths(logged_in_client.app):
+    edit = f"/definitions/automations/{saved['id']}/edit"
+    for path in [*_static_get_paths(logged_in_client.app), edit]:
         resp = page.goto(path)
         assert resp.status == 200, f"{path}: {resp.status}"
         ctrls = page.evaluate(MEASURE_JS, OPT_OUT)
@@ -124,7 +125,7 @@ def test_buttons_are_uniform_on_every_page(page, logged_in_client):
                         f'{path}: "{c["label"]}" {key} {c[key]:.1f} != '
                         f'{group[0][key]:.1f} of "{group[0]["label"]}"')
     # Guards against passing because nothing was rendered or logged in.
-    assert {"/settings", "/definitions/stages", "/definitions/automations"} <= measured
+    assert {"/settings", "/definitions/stages", edit} <= measured
     assert not problems, "\n".join(problems)
 
 
@@ -235,7 +236,7 @@ def test_a_field_with_an_error_stands_out(page, scheme):
 @pytest.mark.parametrize("scheme", ["light", "dark"])
 def test_ticked_boxes_are_visible(page, scheme):
     page.emulate_media(color_scheme=scheme, reduced_motion="reduce")
-    page.goto("/definitions/icp")
+    page.goto("/definitions/icp/new")
     box = page.locator("input[type=checkbox]:checked").last
     for invalid in (False, True):
         if invalid:
@@ -258,7 +259,7 @@ def test_a_browser_without_light_dark_stays_readable_in_dark_mode(page):
 
     page.route("**/static/style.css", old_browser)
     page.emulate_media(color_scheme="dark", reduced_motion="reduce")
-    for path in ("/crm/deals/new", "/definitions/icp", "/crm/pipeline"):
+    for path in ("/crm/deals/new", "/definitions/icp/new", "/crm/pipeline"):
         page.goto(path)
         for item in page.eval_on_selector_all(
                 "h1, p, th, label, main a, nav a, button, input:not([type=hidden], [type=checkbox]), select", CONTRAST_JS):

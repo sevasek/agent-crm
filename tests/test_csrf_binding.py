@@ -3,6 +3,7 @@ state-changing requests must be same-origin (defense-in-depth)."""
 
 from app.services.auth import create_user, generate_csrf_token, validate_csrf_token
 from app.routers.auth import cookie_signer
+from app.services.partners import list_partners
 
 
 def test_token_minted_logged_out_is_rejected_against_a_logged_in_session(client):
@@ -16,8 +17,8 @@ def test_token_minted_logged_out_is_rejected_against_a_logged_in_session(client)
     resp = client.post("/contacts/partners/new", data={
         "name": "Forged Partner", "csrf_token": logged_out_token,
     }, follow_redirects=False)
-    assert resp.status_code == 303
-    assert resp.headers["location"] == "/contacts/partners/new"  # re-shown, not saved
+    assert resp.status_code == 403  # asks the person first; nothing is saved
+    assert list_partners() == []
 
 
 def test_token_minted_for_one_session_is_rejected_for_another(client):

@@ -1,0 +1,17 @@
+{% extends "base.html" %}
+{# The page to add or edit one definition (a service, stage, offer, ...). Each
+   <kind>_form.html fills `fields`, and puts what else can be done with a saved
+   one, such as deleting it, in `after`. #}
+{% block title %}{{ "Edit" if item else "New" }} {{ noun }} — crm{% endblock %}
+{% block content %}
+<h1>{{ "Edit" if item else "New" }} {{ noun }}</h1>
+{% if error %}<p class="error" id="form-error" role="alert">{{ error }}</p>{% endif %}
+{% block before %}{% endblock %}
+<form method="post" action="{{ item_url ~ '/edit' if item else list_url ~ '/new' }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    {% block fields %}{% endblock %}
+    <button type="submit">Save</button>
+    <a class="btn btn-secondary" href="{{ list_url }}">Cancel</a>
+</form>
+{% if item %}{% block after %}{% endblock %}{% endif %}
+{% endblock %}

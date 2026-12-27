@@ -98,11 +98,12 @@ def test_every_form_says_so_when_its_token_has_expired(logged_in_client, db):
             continue
         url = re.sub(r"\{[^}]*\}", "1", path)
         logged_in_client.cookies.delete("message")
-        resp = _post(logged_in_client, url, csrf="expired", **fields)
-        if resp.status_code == 303:
+        password = {"new_password": "x"} if path == "/settings/password" else {}
+        resp = _post(logged_in_client, url, csrf="expired", **fields, **password)
+        if path in ("/auth/logout", "/settings/password"):  # nothing typed, or a password
             assert _cookie_message(resp)["level"] == "error", path
         else:
-            assert resp.status_code in (400, 403), path
+            assert resp.status_code == 403 and "nothing was saved" in resp.text, path
         if path != "/auth/logout":
             hx = _post(logged_in_client, url, HX, csrf="expired", **fields)
             assert hx.status_code == 403 and "expired" in _hx_message(hx)["text"], path

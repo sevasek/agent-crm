@@ -73,19 +73,55 @@ and styles only (vendored Pico, htmx, and Tom Select under `/static/vendor/`).
 Do not add a CDN `<script>` or `<link>`, and do not strip the CSP header at
 the proxy.
 
-## Manual deploy
+## Deploying with scripts/cd.sh
 
-The live instance is deployed by hand. The host and SSH user are in the
-operator's private notes, not in this repo. When the target commit changes the
-schema (`SCHEMA_VERSION` in `app/database.py`), run the
-[migration dry run](#migration-dry-run) first.
+`scripts/cd.sh` deploys the operator's live instance from a laptop over SSH.
+The GitHub Actions deploy workflow is off. The server's address is not in this
+repo: put it in `~/.secrets/agent-crm/sevasek/deploy.env` (mode 600), without
+quotes:
+
+```env
+DEPLOY_HOST=
+DEPLOY_USER=
+DEPLOY_PATH=
+```
+
+`DEPLOY_HOST` can be a `Host` alias from `~/.ssh/config`, which is also where the
+key belongs. The host key must already be known. `DEPLOY_USER` must be able to run
+`docker` and write to the checkout at `DEPLOY_PATH`.
+
+| Command | What it does |
+|---|---|
+| `scripts/cd.sh` | Dry run. Shows the commits and files between live and the head of `main`. If `SCHEMA_VERSION` differs, also runs the [migration dry run](#migration-dry-run) on the server. |
+| `scripts/cd.sh --apply <sha>` | Backs up the database, checks out that commit, builds, restarts, and waits for the containers to be healthy. |
+| `scripts/cd.sh --status` | Shows the live commit, the rollback target and the container state. |
+| `scripts/cd.sh --rollback` | Backs up, then redeploys the version that was live before the last deploy. One step back only. |
+
+- If the backup or the build fails, the running containers are not touched and
+  the checkout goes back to the live commit.
+- If the migration dry run fails, `--apply` is refused. When every difference it
+  lists is intended (a migration that drops a table, say), add
+  `--accept-migration-changes`.
+- Older code refuses to open a database with a newer schema, so `--rollback`
+  after a migration stops and says so. `--rollback --restore-db` also restores
+  the backup `--apply` took at its start, before the build. **Every change made
+  after that backup is lost from the live database**, including any made while
+  the new version was building. Before restoring, it stops the app and takes a
+  second backup, prints its path, and restores nothing if that backup fails.
+- Applying the commit that is already live rebuilds and restarts it, and keeps the
+  recorded rollback target.
+- The live version is the commit checked out on the server. A deploy never prunes
+  backups.
+
+### By hand
+
+The same steps on the server, if the script can't be used:
 
 ```bash
-ssh <deploy-host>
-cd /opt/agent-crm
+cd <deploy path>
 git fetch
 scripts/migration-dryrun.sh <sha>   # schema changes only; must print PASS
-git checkout <sha>
+git checkout --detach <sha>
 docker compose -f docker-compose.yml -f docker-compose.prod.yml \
   -f docker-compose.traefik.yml up -d --build
 ```

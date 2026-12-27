@@ -22,16 +22,6 @@ def _campaign_with_deals():
     return campaign, untouched, worked
 
 
-def _mcp(client, name, arguments):
-    resp = client.post("/mcp", json={
-        "jsonrpc": "2.0", "id": 1, "method": "tools/call",
-        "params": {"name": name, "arguments": arguments},
-    }, headers={"X-API-Key": "test-mcp-key", "Accept": "application/json",
-                "Content-Type": "application/json"})
-    result = resp.json()["result"]
-    return result["structuredContent"], result["isError"]
-
-
 def test_untouched_ignores_records_with_human_activity(db):
     campaign, untouched, worked = _campaign_with_deals()
     assert [d["id"] for d in untouched_open_deals("spring")] == [untouched]
@@ -95,19 +85,3 @@ def test_archive_rejects_bad_csrf(logged_in_client):
     campaign, *_ = _campaign_with_deals()
     logged_in_client.post(f"/crm/campaigns/{campaign['id']}/archive", data={"csrf_token": "nope"})
     assert get_campaign(campaign["id"])["status"] == "active"
-
-
-def test_mcp_archive_and_list(logged_in_client, monkeypatch):
-    monkeypatch.setenv("CRM_MCP_API_KEY", "test-mcp-key")
-    campaign, untouched, worked = _campaign_with_deals()
-    payload, is_error = _mcp(logged_in_client, "archive_campaign",
-                             {"slug": "spring", "close_untouched": True})
-    assert not is_error
-    assert payload["campaign"]["status"] == "archived"
-    assert payload["closed_deal_ids"] == [untouched]
-    listed, _ = _mcp(logged_in_client, "list_campaigns", {})
-    assert listed["count"] == 0
-    listed, _ = _mcp(logged_in_client, "list_campaigns", {"include_archived": True})
-    assert [c["slug"] for c in listed["campaigns"]] == ["spring"]
-    payload, _ = _mcp(logged_in_client, "archive_campaign", {"slug": "spring", "unarchive": True})
-    assert payload["campaign"]["status"] == "paused"

@@ -231,7 +231,7 @@ def test_login_keeps_encoded_query_in_return_to(client):
     from app.services.auth import generate_csrf_token
 
     create_user("next2@example.com", "Next", "password123")
-    next_url = "/oauth/authorize?redirect_uri=https%3A%2F%2Fgrok.com%2Fcb&state=a%5Cb"
+    next_url = "/crm/pipeline?redirect_uri=https%3A%2F%2Fgrok.com%2Fcb&state=a%5Cb"
     resp = client.post("/auth/login", data={
         "email": "next2@example.com", "password": "password123",
         "csrf_token": generate_csrf_token(), "next": next_url,

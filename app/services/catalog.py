@@ -103,7 +103,7 @@ def update_service(service_id: int, **fields):
 
 
 def update_catalog_service(service_id: int, **fields):
-    """Validated catalog update for MCP. Returns (service_dict, error_code)."""
+    """Validated catalog update. Returns (service_dict, error_code)."""
     service = get_service(service_id)
     if not service:
         return None, "not_found"

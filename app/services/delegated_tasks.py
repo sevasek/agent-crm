@@ -1,10 +1,10 @@
-"""Deal-scoped delegated tasks — a sales agent hands work to another agent or a human via MCP.
+"""Deal-scoped delegated tasks — a sales agent hands work to another agent or a human via the API.
 
 Not a project manager. One row is one piece of deal-scoped work (a reminder,
 a send, a follow-up). Completing it writes the deal timeline so the operator
 sees the result. The default-owner agent (DELEGATE_DEFAULT_OWNER, "agent" by
 default) is notified by webhook (when configured) and can also poll
-list_delegated_tasks(owner=<default owner>, status=delegated).
+GET /api/v1/delegated-tasks?owner=<default owner>&status=delegated.
 """
 import logging
 import os
@@ -273,7 +273,7 @@ def create_task(deal_id: int, title: str, *, brief="", owner=None, status=None,
     if status_key is None:
         status_key = DEFAULT_STATUS if owner_key == default_owner() else "proposed"
     due = _clean_due_date(due_date)
-    created_by_key = clean_task_owner(created_by) or sanitize_text(str(created_by or "mcp"), max_len=40).lower() or "mcp"
+    created_by_key = clean_task_owner(created_by) or sanitize_text(str(created_by or "api"), max_len=40).lower() or "api"
     brief = sanitize_text(brief, max_len=4000, allow_newlines=True) or None
     result_notes = sanitize_text(result_notes, max_len=4000, allow_newlines=True) or None
 

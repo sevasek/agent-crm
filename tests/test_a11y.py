@@ -62,12 +62,6 @@ def test_login_error_is_announced(client):
     assert 'class="error" role="alert"' in resp.text
 
 
-def test_mcp_authorize_error_is_announced(client):
-    resp = client.get("/oauth/authorize")
-    assert resp.status_code in (200, 400)
-    assert 'class="error" role="alert"' in resp.text
-
-
 def test_call_view_marks_calls_nav_current(logged_in_client, db):
     pid = create_partner("Jane Doe", email="jane@acme.example", phone="0400 111 222")
     sid = create_service("Consulting", "consulting")

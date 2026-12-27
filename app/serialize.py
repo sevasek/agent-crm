@@ -1,9 +1,32 @@
-"""Compact partner/deal/activity dicts for tool results — skip noise, keep ids."""
+"""Compact partner/deal/activity dicts for API and tool results — skip noise, keep ids."""
 
-from app.mcp.util import json_safe
+import math
+
 from app.services.deal_outcome import OUTCOME_DISQUALIFIED, deal_outcome
 from app.services.partners import SOCIAL_FIELDS, listed_social_links, primary_social_url
 from app.services.staleness import activity_display_body, annotate_deal
+
+
+def json_safe(value):
+    """sqlite Row / datetimes / bools → JSON-serializable. Never raises."""
+    if value is None or isinstance(value, (str, int, float, bool)):
+        if isinstance(value, float) and not math.isfinite(value):
+            return None
+        return value
+    if isinstance(value, dict):
+        return {str(k): json_safe(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [json_safe(v) for v in value]
+    try:
+        return str(value)
+    except Exception:
+        return None
+
+
+def paginate(items, limit):
+    """(first `limit` items, whether more exist)."""
+    items = list(items)
+    return items[:limit], len(items) > limit
 
 
 _PARTNER_FIELDS = (

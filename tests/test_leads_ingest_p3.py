@@ -1,4 +1,5 @@
 """Ingest defaults to lead; type=opportunity keeps the partner-and-deal path."""
+from tests.conftest import seed_key
 from app.services.catalog import create_service
 from app.services.deals import get_deal, list_deals
 from app.services.lead_records import convert_lead, create_lead
@@ -148,7 +149,7 @@ def test_strong_match_on_opportunity_fills_deal_fields_only(db):
 
 
 def test_omitted_type_sets_deprecation_header(client, db, monkeypatch):
-    monkeypatch.setenv("CRM_API_KEY", "test-crm-api-key")
+    seed_key("test-crm-api-key", "write")
     _consulting(db)
     before = _partners_count()
     resp = client.post("/api/v1/leads", json={
@@ -168,7 +169,7 @@ def test_omitted_type_sets_deprecation_header(client, db, monkeypatch):
 
 
 def test_explicit_type_skips_deprecation_header(client, db, monkeypatch):
-    monkeypatch.setenv("CRM_API_KEY", "test-crm-api-key")
+    seed_key("test-crm-api-key", "write")
     resp = client.post("/api/v1/leads", json={
         "leads": [{
             "type": "lead",

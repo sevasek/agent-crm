@@ -1,6 +1,6 @@
 # agent-crm
 
-**A small CRM your AI agent can run.** It exposes an MCP endpoint so an agent
+**A small CRM your AI agent can run.** It exposes a REST API and a `crm` CLI so an agent
 can search contacts, run the call queue, log calls and move deals, without being
 able to delete anything or send email. A plain web app shows you everything it did.
 
@@ -11,7 +11,7 @@ able to delete anything or send email. A plain web app shows you everything it d
 
 FastAPI, sqlite, Jinja2, Docker. One container, one database file, no external services.
 
-> **Status: 1.0.** Breaking changes to the MCP tool set or schema are now
+> **Status: 1.0.** Breaking changes to the API or schema are now
 > called out in [`CHANGELOG.md`](CHANGELOG.md) under a major version bump.
 > Back up `data/crm.db` before upgrading.
 
@@ -42,32 +42,23 @@ Open http://localhost:8000 and log in.
 
 ## Connect an agent
 
-Generate a key, put it in `.env` as `CRM_MCP_API_KEY`, and recreate the container
-(a plain restart does not reload `.env`):
+Agents use the REST API (`/api/v1`; its schema is `GET /api/v1/openapi.json` with any key, since `/docs` is hidden in production) or the `crm` CLI,
+which wraps it. Create a key in **Account Settings → API keys** (`read`,
+`write` or `admin` scope), then:
 
 ```bash
-python -c "import secrets; print(secrets.token_hex(32))"
-docker compose up -d
+export CRM_URL=http://localhost:8000 CRM_KEY=<your key>
+python scripts/crm.py calls queue                      # today's call queue
+python scripts/crm.py partners list --q acme           # search before you create
+python scripts/crm.py deals set-stage 12 --stage won
+python scripts/crm.py deals list --json                # raw JSON for a script
 ```
 
-Then point any MCP client at `http://localhost:8000/mcp` (Streamable HTTP) with
-`Authorization: Bearer <key>`. Check it works:
-
-```bash
-curl -sS http://localhost:8000/mcp \
-  -H "Content-Type: application/json" -H "Accept: application/json" \
-  -H "Authorization: Bearer $CRM_MCP_API_KEY" \
-  -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}'
-```
-
-An agent can search contacts (`search_partners`), pull today's queue
-(`get_call_queue`), log what happened (`record_call_outcome`, `log_activity`),
-and move deals (`set_deal_stage`). It cannot delete records, send email, manage
-users, or reshape the pipeline. Tools tell the agent to search before it creates,
-and updates fill empty fields instead of overwriting yours.
-
-Hosted connectors that need OAuth 2.1 with PKCE can use `/oauth/authorize`.
-Full tool list, auth and limits: [`docs/MCP.md`](docs/MCP.md).
+Commands are generated from that schema, so every endpoint has one. Config,
+naming rules and workflows: [`docs/CLI.md`](docs/CLI.md). An agent can search
+contacts, pull the call queue, record call outcomes, log activities and move
+deals. Tell it to search before it creates; partner updates fill empty fields
+instead of overwriting yours.
 
 ## What's inside
 
@@ -100,8 +91,7 @@ docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --build
 Standing up a separate client (its own database, secrets, admin, and
 domain) is [`docs/CLIENT_DEPLOY.md`](docs/CLIENT_DEPLOY.md). The app binds
 to `127.0.0.1:${CRM_PORT:-8000}` (default 8000). Put a
-TLS-terminating reverse proxy in front and forward everything, including
-`/mcp` and `/oauth/*`. Working Caddy and nginx configs, header forwarding, and
+TLS-terminating reverse proxy in front and forward everything. Working Caddy and nginx configs, header forwarding, and
 `TRUSTED_PROXIES` notes are in [`docs/DEPLOY.md`](docs/DEPLOY.md). A host that
 already runs Traefik adds [`docker-compose.traefik.yml`](docker-compose.traefik.yml)
 on top of the prod file. In `.env`:
@@ -115,9 +105,8 @@ on top of the prod file. In `.env`:
 
 Security defaults: login uses expiring session cookies with CSRF protection;
 login and API endpoints are rate limited (failed auth is counted per IP;
-authenticated MCP/API traffic has a larger per-key bucket); the lead-ingest,
-stages and MCP keys are separate, and each endpoint refuses all requests until
-its key is set. Set `BOOTSTRAP_ADMIN_EMAIL` and `BOOTSTRAP_ADMIN_PASSWORD_FILE`
+authenticated API traffic has a larger per-key bucket); each endpoint refuses
+all requests until a key is created. Set `BOOTSTRAP_ADMIN_EMAIL` and `BOOTSTRAP_ADMIN_PASSWORD_FILE`
 (preferred; wins over `BOOTSTRAP_ADMIN_PASSWORD`) once to create the first
 admin without shell access — the file is not visible in `docker inspect`.
 That first password is one-time: it must be changed at first login (until
@@ -239,7 +228,10 @@ export BACKUP_DIR=instances/acme/backups
 
 ## Ingest leads
 
-`POST /api/v1/leads` with `X-API-Key: $CRM_API_KEY` (header only), or from the CLI.
+`POST /api/v1/leads` with `X-API-Key: <key>` (header only), or from the CLI.
+Create the key in **Account Settings → API keys** with the `write` scope.
+The old shared `CRM_API_KEY` env secret no longer works.
+`inject_leads.py --http URL` reads its key from `CRM_KEY`.
 Each item may set `"type": "lead"` (default) or `"type": "opportunity"`.
 Default ingest creates a **lead** and does not create a partner. Jobs that
 still need a partner and an opportunity must send `"type": "opportunity"`
@@ -248,6 +240,7 @@ or pass `--type opportunity`.
 ```bash
 python scripts/inject_leads.py --dry-run tests/fixtures/leads/example.json
 python scripts/inject_leads.py tests/fixtures/leads/example.json
+python scripts/crm.py leads ingest leads.json   # over the API, with CRM_URL / CRM_KEY
 python scripts/inject_leads.py --type opportunity tests/fixtures/leads/example.json
 ```
 
@@ -257,12 +250,25 @@ service. Field meanings and matching rules are in
 markdown files, see `scripts/import_clients.py` (still opportunity by
 default; `--type lead` is opt-in).
 
+## API
+
+`/api/v1` is the REST API. Send `X-API-Key: <key>` (header only), with a key
+from **Account Settings → API keys**: `read` for GET, `write` to change
+records, `admin` to change configuration. `GET /api/v1/openapi.json` (any key; `/openapi.json`
+and `/docs` are hidden in production) lists every endpoint and request body. Today it covers lead ingest, pipeline stages,
+partners and deals (including delete, with `?cascade=true` for erasure);
+errors are `{"error": "<code>"}`.
+
+```bash
+curl -H "X-API-Key: $KEY" "http://localhost:8000/api/v1/partners?q=jane"
+```
+
 ## Docs
 
 [`USING.md`](docs/USING.md) the screens, in plain language ·
 [`SCOPE.md`](docs/SCOPE.md) what's in and out ·
+[`ARCHITECTURE.md`](ARCHITECTURE.md) how the parts fit together ·
 [`DATA_MODEL.md`](docs/DATA_MODEL.md) entities, schema and ingest rules ·
-[`MCP.md`](docs/MCP.md) the agent interface ·
 [`CLIENT_DEPLOY.md`](docs/CLIENT_DEPLOY.md) new client instance on a VPS ·
 [`DEPLOY.md`](docs/DEPLOY.md) reverse proxy and TLS ·
 [`OFFBOARDING.md`](docs/OFFBOARDING.md) removing a cancelled customer's instance ·

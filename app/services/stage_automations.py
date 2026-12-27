@@ -2,7 +2,7 @@
 
 Nothing is seeded. A new database has an empty table, so a stage change
 does only what it always did until someone creates an automation in the
-admin UI or over MCP.
+admin UI or the API.
 
 An automation has a name the operator chooses, a stage, an optional
 service and/or offer scope, and one or two actions:
@@ -338,7 +338,7 @@ def get_automation_by_name(name: str):
         return None
     with get_db() as db:
         row = db.execute(
-            "SELECT id FROM stage_automations WHERE name = ?",
+            "SELECT id FROM stage_automations WHERE rtrim(name) = ?",
             (text,),
         ).fetchone()
     if not row:

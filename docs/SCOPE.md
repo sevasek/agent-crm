@@ -16,7 +16,7 @@ When a deal enters a stage, the CRM runs only the automations you saved: a task,
 - After a sale, another deal linked to the first, and tasks you hand to a person or an agent. Not invoices, and not a delivery tracker.
 - A call list ranked by a fixed formula, and a call page meant for a phone.
 - Light and dark colours that follow the device. There is no theme switch in the app.
-- A connection for an AI agent. The tool list is in [MCP: the agent interface](MCP.md).
+- A connection for an AI agent: a REST API and the [`crm` CLI](CLI.md).
 - Three optional notifications: nurture, a handed-off task, and a won deal. Leave the address blank and nothing is sent.
 
 ## Left out

@@ -152,8 +152,8 @@ def safe_return_to(value: str | None) -> str | None:
     """Return value if it is a same-origin relative path, else None.
 
     Only the path is checked for encoded slashes/backslashes: the query of a
-    legitimate return-to (the OAuth authorize URL) carries an encoded
-    redirect_uri such as https%3A%2F%2F...
+    legitimate return-to may carry an encoded URL in its query, such as
+    https%3A%2F%2F...
     """
     if not value or not value.startswith("/") or len(value) > 4096:
         return None

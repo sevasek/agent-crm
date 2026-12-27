@@ -1,3 +1,4 @@
+from tests.conftest import seed_key
 from app.services.catalog import create_service
 from app.services.deals import list_deals, get_deal
 from app.services.leads import ingest_lead as _ingest_lead, sanitize_lead_payload
@@ -168,7 +169,7 @@ def test_non_dict_lead_is_invalid_not_raised(db):
 
 
 def test_bad_item_does_not_sink_batch(client, monkeypatch):
-    monkeypatch.setenv("CRM_API_KEY", "test-crm-api-key")
+    seed_key("test-crm-api-key", "write")
     create_service("Consulting", "consulting")
 
     resp = client.post("/api/v1/leads", json={
@@ -213,7 +214,7 @@ def test_as_number_rejects_non_finite_and_out_of_range():
 
 
 def test_non_finite_team_size_does_not_sink_batch(client, monkeypatch):
-    monkeypatch.setenv("CRM_API_KEY", "test-crm-api-key")
+    seed_key("test-crm-api-key", "write")
     create_service("Consulting", "consulting")
     payload = (
         b'{"leads":['

@@ -11,24 +11,79 @@ as `vX.Y.Z` and `latest`, as documented in the README.
 
 ## [Unreleased]
 
+### Removed
+
+- MCP and the OAuth server (part of #220, closes #177): `POST /mcp`, `/oauth/*`,
+  `/.well-known/*`, the `CRM_MCP_API_KEY` setting, and `docs/MCP.md`. Use the
+  REST API or the `crm` CLI. Migration 18 drops the `mcp_oauth_clients` and
+  `mcp_oauth_used_codes` tables. Reverse proxies no longer need to forward
+  those paths.
+- `CRM_API_KEY` and `CRM_STAGES_API_KEY` no longer authenticate. `/api/v1`,
+  including `POST /api/v1/leads` and the stages routes, accepts only scoped
+  per-user keys. **Before upgrading**, switch every caller (n8n, scripts,
+  `inject_leads.py --http`) to a key from Account Settings: `write` for
+  ingest, `admin` for stages. Callers still sending the old secret get 401.
+  `inject_leads.py` no longer falls back to `CRM_API_KEY`; use `CRM_KEY`.
+
 ### Added
 
-- Definitions → Deal fields: custom fields on deals (migration 17,
+- Definitions → Deal fields: custom fields on deals (migration 19,
   `deal_fields` plus `deals.custom_fields`). Types: text, long text,
   number, date, yes/no, choice, multi-choice. A field can apply to every
   service or only some, be required, show on the pipeline card, or be the
   **card title**. Fields are archived, not deleted. The deal form shows
-  them under Details; MCP `create_deal` / `update_deal` take
-  `custom_fields`, `list_deals` filters on them, `list_catalog` lists them,
-  and new `define_deal_field` defines them. Deals return `custom_fields`
-  and `card_title`.
+  them under Details (#203).
 - Card titles: when a title field is set, the pipeline card, deals list
   and partner page name the deal by it (for example a child's first name),
   with the contact underneath.
 - Settings → Workspace: an organisation label (singular and plural) for
   company-type partners, such as Family / Families. It changes the
-  wording on the partner pages and is returned to agents by
-  `list_catalog` and `get_partner`. Default Company / Companies.
+  wording on the partner pages. Default Company / Companies (#204).
+- `GET /api/v1/openapi.json`: the `/api/v1` schema behind a `read` key, because
+  production hides `/openapi.json` (#251). The CLI reads it.
+- `crm` CLI (`scripts/crm.py`, stdlib only, #219): `crm <resource> <action>`
+  commands generated from `/openapi.json`, readable output or `--json`, config
+  from `CRM_URL` / `CRM_KEY` or `~/.config/crm/config.json`. See `docs/CLI.md`.
+- REST API for leads, activities and the call workflow under `/api/v1` (part of
+  #218): list, read, update, convert and merge leads, and find duplicates
+  (`/leads`, `/leads/duplicates`, `/leads/{id}`, `/leads/{id}/convert`,
+  `/leads/{id}/merge`); list and log activities (`/activities`); the call queue
+  (`/calls/queue`), `POST /deals/{id}/call-outcome` and due follow-ups
+  (`/followups`). Creating a lead stays `POST /api/v1/leads`; lost and restore
+  are the deal endpoints. `GET /leads` pages by `offset`, so
+  `list_leads` no longer caps `limit` at 50 itself.
+- REST API for partners and deals under `/api/v1`: search and read partners,
+  create and update them (empty fields only, unless `fill_empty_only` is
+  false), edit partner tags; list, read, create and update deals, set stage
+  and owner, bulk update, mark lost, restore. Per-user keys only: `read` for
+  GET, `write` for changes; the env keys are not accepted. Shared
+  helpers live in `app/routers/api_common.py`, and the conventions in
+  `ARCHITECTURE.md` (part of #218). OpenAPI declares the `X-API-Key` scheme,
+  response models and a shared error body for them.
+- REST API for campaigns, delegated tasks and partner metrics (part of #218):
+  `/api/v1/campaigns` (list, read with metrics and deals, create, update, rename
+  by `slug`, `archive`, `unarchive`), `/api/v1/delegated-tasks` (list, read, create,
+  update, `complete`; the task webhook fires as it does for the service) and
+  `/api/v1/partners/{id}/metrics` plus `POST /api/v1/partner-metrics` (append
+  1 to 50 snapshots, all or nothing). All need `write` to change, `read` to read.
+- Delete a partner or deal: `DELETE /api/v1/partners/{id}` and
+  `DELETE /api/v1/deals/{id}`. A delete that would orphan linked records is
+  refused with 409; `?cascade=true` removes the record's own dependents and
+  is the privacy-erasure path; it answers 200 with what was deleted, and other
+  partners' merged records are kept and listed by id. Rules in `docs/DATA_MODEL.md` (#209).
+- REST API for configuration under `/api/v1`, changes need an `admin` key
+  (part of #218): `GET /catalog`; list, create and update services, offers
+  (and delete), lost reasons, ICP criteria (and delete), stage automations (and
+  delete); list, define, update, rename (or merge) and delete tag definitions.
+  Refusals match the web UI: an offer in use, a duplicate name or a `campaign:` tag
+  is a 409 with a code.
+- API keys have a scope: `read`, `write` or `admin` (migration 17). Choose it
+  when creating a key in Account Settings. Lead ingest needs `write`;
+  `/api/v1/stages` changes need `admin`, so a per-user key can now configure
+  the pipeline; the stage GETs accept `read`. A valid key with too low a scope
+  gets 403 `insufficient_scope` (not 401) and its own rate-limit bucket, and
+  its `last_used_at` is not updated. Existing keys become `write` and keep
+  their lead-ingest access.
 
 - Definitions → Tags: a `tags` table (migration 16) gives each deal tag a
   description and an optional palette colour. The page lists every tag with
@@ -38,28 +93,48 @@ as `vX.Y.Z` and `latest`, as documented in the README.
   already on a deal and makes `missing:` tags yellow.
   `campaign:` tags can't be renamed or deleted there, because they are
   campaign membership; use the Campaigns page.
-- Applying a tag anywhere (deal and lead forms, lead ingest, MCP,
+- Applying a tag anywhere (deal and lead forms, lead ingest, the API,
   bulk updates, campaign slug renames) defines it if it is new. Tags are
   never rejected for lacking a definition.
 - A tag's pill uses its colour, with black text on every palette slot
   (at least 4.76:1 in light and dark), and shows its description on hover.
 - The Tags box on the deal and lead forms suggests defined tags for the
   tag being typed.
-- MCP: `list_tags` returns every defined tag with `description` and
-  `color`; new `define_tag` creates a tag or sets its description and colour.
-  Partner tags have no definitions and are unchanged.
 - Each deal tag pill (pipeline cards, deals list, partner page, leads list,
   call view) has an × button that removes that tag from the deal in place,
   without reloading the page (`POST /crm/deals/{id}/tags/remove`).
+- The new `/api/v1` resource routes (not the legacy `/api/v1/leads` and
+  `/api/v1/stages`) validate request bodies strictly: `5.0` or `"5"` in an
+  integer field, `1` in a boolean field and `true` in an integer field are
+  422. Integers beyond SQLite's 64-bit range are a 422, not a 500, and an
+  empty `?status=` or `?period=` filter means no filter (part of #218).
 
 ### Changed
 
-- The open-deal duplicate check (`create_deal`, lead ingest, client
+- The open-deal duplicate check (`POST /api/v1/deals`, lead ingest, client
   import, lead convert) compares the card title when a title field is
   defined, so one partner can have several open deals for a service, one
-  per title. Without a title field nothing changes.
-- MCP `list_tags` includes tags that are defined but on no deal yet
+  per title. Without a title field nothing changes (#205).
+- `POST /api/v1/leads` now has a documented request and response model in
+  OpenAPI. Behaviour is unchanged (#236).
+- `scripts/inject_leads.py --http` reads its key from `CRM_KEY`, and the
+  unset-key error says to create a write-scope key (#226). It also refuses redirects and `http` URLs
+  that are not local (#250).
+- Docs: agent guidance leads with the CLI and REST API.
+- `GET /api/v1/tags` includes tags that are defined but on no deal yet
   (`count` 0). It used to list only tags in use.
+- `/docs`, `/redoc` and `/openapi.json` are hidden when `SECURE_COOKIES` is on or
+  `BASE_URL` is set to anything but localhost, 127.0.0.1 or ::1, unless
+  `DISABLE_DOCS` says otherwise. Setting an API key env var no longer hides
+  them on its own.
+
+### Fixed
+
+- Tag descriptions are cleaned and capped at 300 characters in the UI and
+  REST. Descriptions already stored over 300 characters are not shortened.
+- Long names cut at a length limit no longer keep a trailing space, so a
+  repeated long offer name dedups. Offers, lost reasons and stage automations
+  already stored with a trailing space still match their name.
 
 ## [1.1.0] - 2026-11-23
 

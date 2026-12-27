@@ -5,20 +5,25 @@ from app.database import get_db
 from app.services.auth import sanitize_text
 
 KEY_PREFIX = "crm_"
+# Ordered: each scope includes the ones before it.
+SCOPES = ("read", "write", "admin")
 
 
 def _hash_key(plaintext: str) -> str:
     return hashlib.sha256(plaintext.encode("utf-8")).hexdigest()
 
 
-def create_api_key(user_id: int, label: str):
+def create_api_key(user_id: int, label: str, scope: str = "write"):
     """Create a key, returning (row_dict, plaintext). Plaintext is shown once."""
+    if scope not in SCOPES:
+        raise ValueError(f"unknown scope {scope!r}")
     plaintext = KEY_PREFIX + secrets.token_urlsafe(32)
     label = sanitize_text(label, max_len=100) or "Unlabeled key"
     with get_db() as db:
         db.execute(
-            "INSERT INTO api_keys (user_id, label, key_hash, key_prefix) VALUES (?, ?, ?, ?)",
-            (user_id, label, _hash_key(plaintext), plaintext[:12]),
+            "INSERT INTO api_keys (user_id, label, key_hash, key_prefix, scope)"
+            " VALUES (?, ?, ?, ?, ?)",
+            (user_id, label, _hash_key(plaintext), plaintext[:12], scope),
         )
         db.commit()
         key_id = db.execute("SELECT last_insert_rowid()").fetchone()[0]
@@ -43,18 +48,34 @@ def delete_api_key(user_id: int, key_id: int) -> bool:
         return cursor.rowcount > 0
 
 
-def verify_api_key(plaintext: str):
-    """Return the matching key row and mark it used, or None."""
+def find_api_key(plaintext: str):
+    """Return the matching key row without marking it used, or None."""
     if not plaintext:
         return None
     with get_db() as db:
         row = db.execute(
             "SELECT * FROM api_keys WHERE key_hash = ?", (_hash_key(plaintext),)
         ).fetchone()
-        if not row:
-            return None
-        db.execute(
-            "UPDATE api_keys SET last_used_at = CURRENT_TIMESTAMP WHERE id = ?", (row["id"],)
-        )
+        return dict(row) if row else None
+
+
+def mark_api_key_used(key_id: int) -> None:
+    with get_db() as db:
+        db.execute("UPDATE api_keys SET last_used_at = CURRENT_TIMESTAMP WHERE id = ?", (key_id,))
         db.commit()
-        return dict(db.execute("SELECT * FROM api_keys WHERE id = ?", (row["id"],)).fetchone())
+
+
+def verify_api_key(plaintext: str):
+    """Return the matching key row and mark it used, or None."""
+    row = find_api_key(plaintext)
+    if not row:
+        return None
+    mark_api_key_used(row["id"])
+    return find_api_key(plaintext)
+
+
+def scope_allows(granted: str, required: str) -> bool:
+    """True if a key with scope `granted` may do something needing `required`."""
+    if granted not in SCOPES or required not in SCOPES:
+        return False
+    return SCOPES.index(granted) >= SCOPES.index(required)

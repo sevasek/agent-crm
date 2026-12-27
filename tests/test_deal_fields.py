@@ -7,7 +7,6 @@ from app.services.catalog import create_service
 from app.services.deals import create_deal, get_deal, get_open_deal_for_partner_service, list_deals
 from app.services.partners import create_partner
 from app.services.workspace import org_label, set_org_label
-from tests.test_mcp_tools import _enable, call
 
 
 def _csrf(client):
@@ -105,23 +104,6 @@ def test_update_cannot_clear_a_required_field(db):
 
 # ---------- siblings / duplicate check ----------
 
-def test_siblings_get_separate_open_deals_for_one_service(client, db, monkeypatch):
-    _enable(monkeypatch)
-    partner, _preschool, _oshc = _family_setup()
-    base = {"partner_id": partner, "service_slug": "preschool"}
-    olivia, err = call(client, "create_deal", {**base, "custom_fields": {
-        "first_name": "Olivia", "date_of_birth": "2022-08-14"}})
-    assert not err and olivia["status"] == "created"
-    leo, err = call(client, "create_deal", {**base, "custom_fields": {
-        "first_name": "Leo", "date_of_birth": "2023-03-02"}})
-    assert not err and leo["status"] == "created"
-    again, err = call(client, "create_deal", {**base, "custom_fields": {
-        "first_name": " olivia ", "date_of_birth": "2022-08-14"}})
-    assert not err and again["status"] == "duplicate_open_deal"
-    assert again["deal"]["id"] == olivia["deal"]["id"]
-    assert {d["card_title"] for d in list_deals(partner_id=partner)} == {"Olivia", "Leo"}
-
-
 def test_without_a_title_field_one_open_deal_per_partner_service(db):
     service = create_service("Consulting", "consulting")
     partner = create_partner("Jane", email="jane@example.com")
@@ -137,59 +119,6 @@ def test_lead_title_column_is_not_the_card_title(db):
     deal = get_deal(deal_id)
     assert deal["card_title"] is None
     assert "title" in deal  # the existing contact-title column is untouched
-
-
-# ---------- MCP ----------
-
-def test_mcp_catalog_lists_fields_and_label(client, db, monkeypatch):
-    _enable(monkeypatch)
-    _family_setup()
-    set_org_label("Family")
-    out, err = call(client, "list_catalog")
-    assert not err
-    assert out["organisation_label"] == {"singular": "Family", "plural": "Families"}
-    room = next(f for f in out["deal_fields"] if f["key"] == "room")
-    assert room["choices"] == ["Neville", "Rosa"] and room["type"] == "choice"
-
-
-def test_mcp_define_deal_field(client, db, monkeypatch):
-    _enable(monkeypatch)
-    out, err = call(client, "define_deal_field", {"label": "Site", "type": "choice",
-                                                  "choices": ["Oatley", "Epping"]})
-    assert not err and out["field"]["key"] == "site"
-    out, err = call(client, "define_deal_field", {"key": "site", "type": "text"})
-    assert err and out["error"] == "type_locked"
-
-
-def test_mcp_update_merges_and_filters(client, db, monkeypatch):
-    _enable(monkeypatch)
-    partner, _preschool, _oshc = _family_setup()
-    created, _ = call(client, "create_deal", {
-        "partner_id": partner, "service_slug": "preschool",
-        "custom_fields": {"first_name": "Olivia", "date_of_birth": "2022-08-14", "days": ["Mon"]},
-    })
-    deal_id = created["deal"]["id"]
-    out, err = call(client, "update_deal", {"deal_id": deal_id, "custom_fields": {
-        "room": "Neville", "days": None}})
-    assert not err
-    assert out["deal"]["custom_fields"] == {
-        "first_name": "Olivia", "date_of_birth": "2022-08-14", "room": "Neville"}
-    out, err = call(client, "update_deal", {"deal_id": deal_id, "custom_fields": {"room": "Attic"}})
-    assert err and out["error"] == "invalid_choice"
-    found, _ = call(client, "list_deals", {"custom_fields": {"room": "neville"}})
-    assert [d["id"] for d in found["deals"]] == [deal_id]
-    none, _ = call(client, "list_deals", {"custom_fields": {"room": "Rosa"}})
-    assert none["deals"] == []
-    out, err = call(client, "list_deals", {"custom_fields": {"nope": "x"}})
-    assert err and out["error"] == "unknown_field"
-
-
-def test_mcp_create_requires_required_fields(client, db, monkeypatch):
-    _enable(monkeypatch)
-    partner, _preschool, _oshc = _family_setup()
-    out, err = call(client, "create_deal", {"partner_id": partner, "service_slug": "preschool",
-                                            "custom_fields": {"first_name": "Olivia"}})
-    assert err and out["error"] == "required"
 
 
 def test_multi_choice_filter_matches_one_selection(db):
@@ -292,11 +221,3 @@ def test_workspace_setting_changes_contact_wording(logged_in_client, db):
     resp = logged_in_client.post("/settings/workspace", data={
         "org_label_singular": "Clan", "csrf_token": "bad"}, follow_redirects=False)
     assert resp.status_code == 303 and org_label()["singular"] == "Family"
-
-
-def test_get_partner_returns_org_label(client, db, monkeypatch):
-    _enable(monkeypatch)
-    partner = create_partner("Whitfield family", is_company=True)
-    set_org_label("Family")
-    out, err = call(client, "get_partner", {"partner_id": partner})
-    assert not err and out["organisation_label"]["singular"] == "Family"

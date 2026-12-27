@@ -620,8 +620,13 @@ async def add_activity(
     type: str = Form("note"), body: str = Form(""),
     csrf_token: str = Form(...), user=Depends(require_login),
 ):
+    if not get_partner(partner_id):
+        return RedirectResponse("/contacts/partners", status_code=303)
     if validate_csrf_token(csrf_token, get_session_cookie(request)) and body.strip():
-        log_activity(partner_id, type, body)
+        try:
+            log_activity(partner_id, type, body)
+        except ValueError:
+            pass  # the partner went away between the check and the write
     return RedirectResponse(f"/contacts/partners/{partner_id}", status_code=303)
 
 
@@ -1538,7 +1543,7 @@ async def change_deal_stage(
     deal = get_deal(deal_id)
     old_stage = deal["stage"] if deal else None
     parsed_position = _safe_int(position) if str(position).strip() != "" else None
-    # Mirror the MCP guard: only active opportunities change stage over HTTP.
+    # Mirror the API guard: only active opportunities change stage over HTTP.
     # Leads must be converted first; lost records must be restored first.
     if (
         deal
@@ -1969,11 +1974,20 @@ async def workspace_settings_submit(
 @router.post("/settings/api-keys/new")
 async def create_api_key_submit(
     request: Request,
-    label: str = Form(""), csrf_token: str = Form(...), user=Depends(require_login),
+    label: str = Form(""), scope: str = Form("write"),
+    csrf_token: str = Form(...), user=Depends(require_login),
 ):
     if not validate_csrf_token(csrf_token, get_session_cookie(request)):
         return RedirectResponse("/settings", status_code=303)
-    _, new_key = api_keys_service.create_api_key(user["id"], label)
+    if scope not in api_keys_service.SCOPES:
+        return templates.TemplateResponse(request, "admin/settings.html", {
+            "request": request, "user": user,
+            "api_keys": api_keys_service.list_api_keys(user["id"]),
+            "csrf_token": generate_csrf_token(get_session_cookie(request)),
+            "currency_choices": offers_service.CURRENCY_CHOICES,
+            "api_key_error": "Unknown scope. Choose read, write or admin.",
+        }, status_code=400)
+    _, new_key = api_keys_service.create_api_key(user["id"], label, scope)
     # Rendered directly (not redirected) so the plaintext key can be shown
     # once — it's never recoverable after this response, since only its hash
     # is stored.
@@ -2741,7 +2755,7 @@ async def archive_deal_field_submit(
 
 # ==================== Campaigns ====================
 # Membership is the deal tag campaign:<slug>, not a column on deals.
-# Pages and MCP both read metrics_for_campaign so the numbers match.
+# Pages and the API both read metrics_for_campaign so the numbers match.
 
 PACE_LABELS = {"ahead": "Ahead", "on_track": "On track", "behind": "Behind"}
 CHANNEL_CHOICES = (("phone", "Phone"), ("email", "Email"), ("text", "Text"))

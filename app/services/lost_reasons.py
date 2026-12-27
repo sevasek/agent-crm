@@ -34,7 +34,7 @@ def get_lost_reason_by_name(name: str):
         return None
     with get_db() as db:
         row = db.execute(
-            "SELECT * FROM lost_reasons WHERE name = ?", (text,)
+            "SELECT * FROM lost_reasons WHERE rtrim(name) = ?", (text,)
         ).fetchone()
     return dict(row) if row else None
 
@@ -56,6 +56,8 @@ def create_lost_reason(
     cleaned = sanitize_text(name or "", max_len=80)
     if not cleaned:
         return None, "name_required"
+    if get_lost_reason_by_name(cleaned):  # also matches a legacy row stored with a trailing space
+        return None, "duplicate_name"
     now = _now()
     try:
         with get_db() as db:

@@ -1,3 +1,4 @@
+from tests.conftest import seed_key
 import pytest
 from fastapi.testclient import TestClient
 
@@ -38,13 +39,20 @@ def test_docs_disabled_when_secure_cookies_false_but_https_base_url(db, monkeypa
         _assert_docs_are_404(c)
 
 
-def test_docs_disabled_when_crm_api_key_set(db, monkeypatch):
-    monkeypatch.setenv("CRM_API_KEY", "not-empty")
+def test_docs_disabled_when_http_base_url_is_not_loopback(db, monkeypatch):
+    monkeypatch.delenv("SECURE_COOKIES", raising=False)
+    monkeypatch.setenv("BASE_URL", "http://crm.example.com")
+    from app.main import create_app
+    with TestClient(create_app()) as c:
+        _assert_docs_are_404(c)
+
+
+def test_docs_available_when_base_url_is_loopback(db, monkeypatch):
     monkeypatch.delenv("SECURE_COOKIES", raising=False)
     monkeypatch.setenv("BASE_URL", "http://localhost:8000")
     from app.main import create_app
     with TestClient(create_app()) as c:
-        _assert_docs_are_404(c)
+        assert c.get("/docs").status_code == 200
 
 
 def test_docs_disabled_when_disable_docs_true(db, monkeypatch):
@@ -265,7 +273,7 @@ def test_non_api_unhandled_exception_still_has_security_headers(db, monkeypatch)
 
 
 def test_api_unhandled_exception_returns_json_server_error(client, monkeypatch):
-    monkeypatch.setenv("CRM_API_KEY", "test-crm-api-key")
+    seed_key("test-crm-api-key", "write")
 
     def boom(*args, **kwargs):
         raise RuntimeError("secret traceback should not leak")
@@ -285,25 +293,9 @@ def test_api_unhandled_exception_returns_json_server_error(client, monkeypatch):
     assert "secret traceback" not in body
 
 
-def test_mcp_still_works_when_docs_disabled(client, monkeypatch):
-    monkeypatch.setenv("SECURE_COOKIES", "true")
-    monkeypatch.setenv("CRM_MCP_API_KEY", "test-mcp-key")
-    from fastapi.testclient import TestClient
-    from app.main import create_app
-    with TestClient(create_app()) as c:
-        assert c.get("/docs").status_code == 404
-        resp = c.post(
-            "/mcp",
-            json={"jsonrpc": "2.0", "id": 1, "method": "ping"},
-            headers={"X-API-Key": "test-mcp-key", "Accept": "application/json"},
-        )
-        assert resp.status_code == 200
-        assert resp.json()["result"] == {}
-
-
 def test_leads_route_still_works_when_docs_disabled(client, monkeypatch):
     monkeypatch.setenv("SECURE_COOKIES", "true")
-    monkeypatch.setenv("CRM_API_KEY", "test-crm-api-key")
+    seed_key("test-crm-api-key", "write")
     from fastapi.testclient import TestClient
     from app.main import create_app
     with TestClient(create_app()) as c:

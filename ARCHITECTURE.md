@@ -1,0 +1,162 @@
+# Architecture
+
+A map of how the CRM fits together. Where the code is: `app/` (routers,
+services, templates), `scripts/` (CLI jobs), `tests/`.
+
+## 1. What exists
+
+```
+Browser (operator) ─┐
+Scripts / bots ─────┼─→ FastAPI app ─→ services ─→ sqlite (one file)
+crm CLI (REST) ─────┘   (routers)      (app/services)   (app/database.py)
+                                     ↘ outbound webhooks (optional)
+scripts/*.py (cron, import) ─────────→ services ─→ sqlite
+```
+
+One process, one sqlite database. No queue, no second service.
+
+## 2. Who owns what
+
+| Component | Owns |
+|---|---|
+| `app/routers/admin.py`, templates | Operator web UI (HTML forms, CSRF) |
+| `app/routers/auth.py`, `services/auth.py` | Login, sessions, passwords, rate limits |
+| `app/routers/api.py` | `/api/v1` REST: lead ingest, pipeline stages |
+| `app/routers/api_common.py`, `api_<group>.py` | `/api/v1` shared auth/body/pagination helpers, and one router per resource group (partners, deals, ...) |
+| `app/serialize.py` | Compact JSON shapes for partners, deals and activities, shared by the REST routers |
+| `services/api_keys.py` | Per-user API keys and their scope (`read` < `write` < `admin`) |
+| `scripts/crm.py` | `crm` CLI: stdlib-only client that builds its commands from `GET /api/v1/openapi.json` and calls `/api/v1` (no endpoint list of its own; `docs/CLI.md`) |
+| `app/services/*` | All business rules: partners, deals, leads, stages, campaigns, scoring |
+| `app/database.py` | Schema and numbered migrations (`PRAGMA user_version`) |
+
+## 3. What may depend on what
+
+```
+routers / scripts → services → database
+crm CLI → /api/v1 (HTTP only; imports nothing from app/)
+```
+
+- ✕ Routers and scripts must not run SQL themselves for business
+  rules. They call a service, so every entry point behaves the same.
+- ✕ Services must not import routers or know about HTTP.
+- ✕ The UI must not call `/api/v1`; it calls services directly.
+
+Existing exceptions are tracked in #223: `services/deal_tags.py` imports from
+`routers/admin`, `services/client_ip.py` imports a starlette `Request`, and
+`scripts/opportunities_to_leads.py` writes `deals` with raw SQL.
+
+## 4. How data moves
+
+- **Operator action:** form POST → `admin.py` (session + CSRF check) →
+  service → sqlite → redirect/re-render.
+- **Bot/script call:** `X-API-Key` → `api.py` (IP allowlist → key + scope
+  check → rate limit → body cap) → service → sqlite → JSON.
+- **CLI call:** `crm <resource> <action>` → `GET /api/v1/openapi.json` (cached, read key) to
+  find the endpoint → `/api/v1` with `X-API-Key` (from `CRM_KEY`) → as a bot call.
+- **Side effects:** a stage change runs saved stage automations; nurture,
+  delegated-task and won-deal webhooks POST out when configured.
+
+## 5. What must stay true
+
+- Business logic has one owner: the service layer. A new entry point (REST
+  endpoint, CLI command) wraps a service, never re-implements one.
+- Every `/api/v1` route requires a key whose scope covers it: `read` for
+  lookups (including the stage GETs), `write` for changes, `admin` for
+  configuration such as changing stages.
+- Secrets stay server-side; API keys are stored only as hashes and are read
+  from headers only, never the query string.
+- Schema changes go through a new numbered migration with an upgrade test,
+  never by editing a shipped one.
+- The CRM holds data and plain formulas; judgement stays with the agent
+  (`docs/SCOPE.md`).
+- One operator, one login. No roles or per-user permissions beyond key scope.
+
+## 5a. REST conventions
+
+Every new `/api/v1` resource follows these. `app/routers/api_partners.py` is
+the model to copy.
+
+- **One file per resource group:** `app/routers/api_<group>.py` with
+  `router = api_router(tags=["<group>"])` from `api_common.py`, registered in
+  `app/main.py`. `api_router(config=True)` is for configuration resources.
+- **Auth is the `X-API-Key` header only,** a per-user key. `api_router` checks it
+  before the body is read: GET needs `read`; POST/PUT/PATCH/DELETE need `write`
+  on records (partners, deals, leads, activities, campaigns, tasks) or `admin`
+  on configuration (services, offers, lost reasons, ICP criteria, stage
+  automations, tag definitions, stages). The old `CRM_API_KEY` and
+  `CRM_STAGES_API_KEY` env keys are gone. An unknown key is `401
+  invalid_api_key`; a valid key with too low a scope is `403
+  insufficient_scope`.
+- **Rate limit, body cap (1 MiB) and JSON content-type check** are in
+  `api_router`'s gate. Do not repeat them in an endpoint.
+- **Shapes:** one record is `{"<singular>": {...}}`; a list is
+  `{"<plural>": [...], "has_more": bool}` taking `limit` (default 50, max 200)
+  and `offset` (`LimitQ`, `OffsetQ`, `slice_page`). `has_more` means "ask for
+  the next offset" and nothing else; a capped batch operation says
+  `truncated`. A small set that is not a page (a partner's tags) is
+  `{"tags": [...]}`.
+- **`status` only on create:** 201 `created`, or 200 `existing` /
+  `duplicate_open_deal` when it would duplicate. Updates and other changes
+  return just the record: the HTTP code says it worked.
+- **Status codes:** 201 on create, 200 on delete with
+  `{"deleted": {"id": N, ...}}` (partners and deals add counts and
+  `merge_sources_unlinked` / `merge_targets` lists; never 204), 404 `not_found`, 409 for a state conflict
+  (`blocking` holds counts), 411 `length_required` for a body with no
+  Content-Length, 422 for validation, 403 `insufficient_scope` / 401
+  `invalid_api_key` for auth (a valid key with too low a scope is 403, counted
+  in that key's own rate-limit bucket; an unknown key is 401). Unknown paths
+  and wrong methods under `/api/v1` are `{"error": "not_found"}` /
+  `{"error": "method_not_allowed"}`.
+- **Errors** are `{"error": "<code>"}` (`json_error`), optionally with
+  `message`. Pydantic validation errors become
+  `{"error": "validation_error", "details": [...]}`; malformed JSON is
+  `{"error": "invalid_json"}`; an unknown query parameter is a 422
+  `validation_error` (the gate checks it against the endpoint's declared
+  parameters). All of these are `ErrorOut` in OpenAPI.
+- **Request bodies are Pydantic models** that extend `ApiModel` (unknown fields
+  are a 422, NaN and Infinity are rejected), so `/openapi.json` documents them.
+  `null` is the only way to clear a nullable field (partner PATCH: only with
+  `fill_empty_only=false`, since the default never changes a non-empty field); declare a field without
+  `| None` (`name: str = None`) when null must be rejected. Use
+  `model_fields_set` to tell "sent null" from "not sent".
+- **Every endpoint declares `response_model=`** (subclass `Out` from
+  `api_common.py`; name the keys a client relies on, extras pass through) and
+  lists extra 2xx outcomes in `responses=`. `api_router` already adds the
+  `X-API-Key` security scheme and the shared `ErrorOut` responses
+  (401/403/404/409/411/413/415/422/429). `tests/test_api_common.py` fails if a
+  route lacks them, or if an `/api/v1` route bypasses `api_router`.
+- **Configuration resources** live in `app/routers/api_config.py`
+  (`api_router(config=True)`): `/catalog`, `/services`, `/offers`, `/lost-reasons`,
+  `/icp-criteria`, `/stage-automations`, `/tags`. Refusals the web UI makes are 409s
+  with a code (`offer_in_use`, `campaign_tag`, `exists`, `duplicate_name`). A tag has no
+  numeric id: it is addressed by slug, and its delete body is `{"deleted": {"deals": N}, "tag": slug}`.
+- **Endpoints are plain `def`** and call the service layer. No SQL in routers.
+  Reuse `app/serialize.py` for response shapes. `slice_page` loads the whole
+  list then slices (marked `ponytail:`); move to LIMIT/OFFSET in the service
+  when a table gets large.
+
+- **Leads** are deal rows with `type = 'lead'`. Create is the legacy
+  `POST /api/v1/leads` ingest (`app/routers/api.py`, scoped `write` key, with request and response models in OpenAPI); the
+  routes in `api_leads.py` are `GET /leads`, `GET /leads/duplicates`,
+  `GET|PATCH /leads/{id}`, `POST /leads/{id}/convert` and `POST /leads/{id}/merge`
+  (a lead's lost / restore are `POST /deals/{id}/lost` and `/restore`). A
+  convert conflict is a 409 with `blocking` (`candidates` or `deal_id`).
+  Dates (`next_action_date`, `expected_close`) are `IsoDate` (YYYY-MM-DD or `""`),
+  422 `invalid_date`. `PATCH` `tags: null` clears every tag.
+  `api_activities.py` holds `/activities` and the call workflow (`/calls/queue`,
+  `POST /deals/{id}/call-outcome`, `/followups`).
+
+- **Naming choices:** campaigns, delegated tasks and partner metrics are records
+  (`write`), not configuration. A state change that is not an edit is a POST
+  sub-resource (`/campaigns/{id}/archive`, `/delegated-tasks/{id}/complete`). Recording
+  metrics is `POST /partner-metrics` with a list, since a batch may span partners.
+
+## 6. When to stop
+
+Stop and ask before a change that would:
+
+- add a second datastore, process, queue or external dependency;
+- let an entry point bypass the service layer or the key-scope check;
+- add an auth mechanism other than session login and scoped API keys.
+
+Explain the conflict, show the impact, and propose the smallest change.

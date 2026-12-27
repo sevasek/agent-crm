@@ -1,12 +1,12 @@
-"""Campaign records, the metrics adapter, the pages, and the MCP tools."""
+"""Campaign records, the metrics adapter, the pages, and the campaign API."""
 from datetime import date
 
 from app.database import SCHEMA_VERSION, get_db, get_user_version, init_db, migrate_001, migrate_002
 from app.database import migrate_003, migrate_004, migrate_005, migrate_006, migrate_007
 from app.database import migrate_008, migrate_009, migrate_010, migrate_011
-from app.mcp.tools import TOOLS
+from app.services import api_keys
 from app.services.activities import log_activity
-from app.services.auth import generate_csrf_token
+from app.services.auth import create_user, generate_csrf_token
 from app.services.call_queue import list_todays_calls
 from app.services.campaign_metrics_adapter import metrics_for_campaign
 from app.services.campaigns import (
@@ -27,24 +27,9 @@ def _csrf(client):
     return generate_csrf_token(client.cookies.get("session"))
 
 
-def _enable(monkeypatch, key="test-mcp-key"):
-    monkeypatch.setenv("CRM_MCP_API_KEY", key)
-
-
-def _mcp(client, name, arguments=None, key="test-mcp-key"):
-    resp = client.post("/mcp", json={
-        "jsonrpc": "2.0",
-        "id": 1,
-        "method": "tools/call",
-        "params": {"name": name, "arguments": arguments or {}},
-    }, headers={
-        "X-API-Key": key,
-        "Accept": "application/json",
-        "Content-Type": "application/json",
-    })
-    assert resp.status_code == 200, resp.text
-    result = resp.json()["result"]
-    return result["structuredContent"], result["isError"]
+def _api_headers():
+    user_id = create_user("api@example.com", "Api", "password123")
+    return {"X-API-Key": api_keys.create_api_key(user_id, "read", "read")[1]}
 
 
 def _consulting_id():
@@ -232,8 +217,8 @@ def test_real_metrics_exclude_disqualified_and_fill_rates(db):
     assert quiet["periods"] is None
 
 
-def test_page_and_mcp_share_the_metrics_function(logged_in_client, db, monkeypatch):
-    _enable(monkeypatch)
+def test_page_and_api_share_the_metrics_function(logged_in_client, db, monkeypatch):
+    headers = _api_headers()
     _deal(tags=["campaign:shared"])
     campaign, _ = create_campaign("Shared", slug="shared", target_leads=10)
 
@@ -340,50 +325,20 @@ def test_page_and_mcp_share_the_metrics_function(logged_in_client, db, monkeypat
     assert "created in October" in page.text
     assert "2026-10" in page.text
     assert "Ahead" in page.text
-    payload, is_error = _mcp(logged_in_client, "get_campaign", {
-        "slug": "shared", "period": "month",
-    })
-    assert is_error is False
+    payload = logged_in_client.get(
+        f"/api/v1/campaigns/{campaign['id']}?period=month", headers=headers,
+    ).json()
     assert payload["metrics"]["results"]["deals"]["value"] == 7
     assert payload["metrics"]["targets"]["leads"]["required_rate"]["week"]["formula"] == "four tens"
     assert payload["deals"][0]["id"]
-    listed, _ = _mcp(logged_in_client, "list_campaigns", {})
+    listed = logged_in_client.get("/api/v1/campaigns", headers=headers).json()
     row = next(item for item in listed["campaigns"] if item["slug"] == "shared")
     assert row["win_loss"]["label"] == "3 : 1"
     assert row["pace"] == "ahead"
     assert "3 : 1" in page.text
 
 
-def test_mcp_create_update_and_unknown_period(client, db, monkeypatch):
-    _enable(monkeypatch)
-    names = [tool["name"] for tool in TOOLS]
-    for name in ("list_campaigns", "get_campaign", "create_campaign", "update_campaign"):
-        assert name in names
-    created, is_error = _mcp(client, "create_campaign", {
-        "name": "Spring Outreach",
-        "channel": "phone",
-        "target_leads": 5,
-    })
-    assert is_error is False
-    assert created["campaign"]["slug"] == "spring-outreach"
-    updated, is_error = _mcp(client, "update_campaign", {
-        "slug": "spring-outreach",
-        "new_slug": "spring-2026",
-        "audience": "Shops",
-    })
-    assert is_error is False
-    assert updated["campaign"]["slug"] == "spring-2026"
-    assert updated["campaign"]["audience"] == "Shops"
-    bad, is_error = _mcp(client, "get_campaign", {"slug": "spring-2026", "period": "day"})
-    assert is_error is True
-    assert bad["ok"] is False
-    assert bad["error"] == "invalid_period"
-    missing, _ = _mcp(client, "get_campaign", {})
-    assert missing["error"] == "id_required"
-
-
-def test_call_queue_filters_by_campaign_and_the_page_starts_there(logged_in_client, db, monkeypatch):
-    _enable(monkeypatch)
+def test_call_queue_filters_by_campaign_and_the_page_starts_there(logged_in_client, db):
     inside = _deal(tags=["campaign:queue"], phone="0400 200 001", stage="qualified")
     outside = _deal(tags=["referral"], phone="0400 200 002", stage="qualified")
     early = _deal(tags=["campaign:queue"], phone="0400 200 003", stage="new")
@@ -400,13 +355,6 @@ def test_call_queue_filters_by_campaign_and_the_page_starts_there(logged_in_clie
     assert f"/actions/deals/{outside}/call" not in page.text
     missing = logged_in_client.get("/actions/calls?campaign=missing")
     assert "No campaign with that slug." in missing.text
-
-    payload, is_error = _mcp(logged_in_client, "get_call_queue", {"campaign": "queue"})
-    assert is_error is False
-    assert payload["campaign"] == "queue"
-    assert [row["deal"]["id"] for row in payload["calls"]] == [inside]
-    unknown, _ = _mcp(logged_in_client, "get_call_queue", {"campaign_id": 999})
-    assert unknown["error"] == "not_found"
     assert campaign["id"]
 
 

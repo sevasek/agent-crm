@@ -2,7 +2,7 @@
 
 Every field in the database, plus the ingest rules and the two outbound notifications.
 Day-to-day use is [Using the CRM](USING.md). What the product includes is [Scope](SCOPE.md).
-The agent tools are [MCP: the agent interface](MCP.md).
+The REST API is described at `/openapi.json`; the command line is [The crm CLI](CLI.md).
 
 The tables are created in `app/database.py`.
 
@@ -35,7 +35,7 @@ Say **lead**, **opportunity**, or **deal record**. "Deal" on its own is ambiguou
 Other tables: `services` (catalogue), `campaigns`, `deal_tags`, `tags`, `partner_tags`,
 `partner_metric_snapshots`, `activities`,
 `pipeline_stages`, `offers`, `icp_criteria`, `delegated_tasks`,
-`stage_automations`, `users`, `api_keys`, OAuth tables, `app_install`.
+`stage_automations`, `users`, `api_keys`, `app_install`.
 
 ### Why one `partners` table
 
@@ -101,7 +101,7 @@ opportunity needs both.
 |---|---|---|
 | `id` | INTEGER PK | |
 | `partner_id` | INTEGER | FK to `partners(id)`. Required when `type = 'opportunity'`. Null on a research lead. |
-| `service_id` | INTEGER | FK to `services(id)`. Required when `type = 'opportunity'`. `update_deal` and `bulk_update_deals` (`set_service_id` / `set_service_slug` with `deal_ids`) can move it to another active service. |
+| `service_id` | INTEGER | FK to `services(id)`. Required when `type = 'opportunity'`. `PATCH /api/v1/deals/{id}` and `POST /api/v1/deals/bulk-update` (`set_service_id` / `set_service_slug` with `deal_ids`) can move it to another active service. |
 | `type` | TEXT NOT NULL DEFAULT 'opportunity' | `lead` or `opportunity`. |
 | `stage` | TEXT NOT NULL DEFAULT 'new' | A `pipeline_stages.key`. Meaningful on opportunities only. |
 | `source` | TEXT | Free text (referral, cold outreach, website, ...). Feeds the call score. |
@@ -129,7 +129,7 @@ opportunity needs both.
 | `lost_note` | TEXT | Free text for the loss. |
 | `merged_into_id` | INTEGER | FK to `deals(id)`. Set by `merge_leads` on the source. |
 | `board_position` | INTEGER NOT NULL DEFAULT 0 | 0-based order within `stage` on the pipeline board. Drag-and-drop and `set_deal_stage(..., position=)` rewrite the column; a stage change without a position appends. The deals list still sorts by `updated_at`. |
-| `custom_fields` | TEXT | Migration 17. JSON object of custom field values keyed by `deal_fields.key`. NULL when there are none. Read code adds `custom_fields` (a dict) and `card_title` (the title field's value) to every deal; `title` stays the lead contact column. |
+| `custom_fields` | TEXT | Migration 19. JSON object of custom field values keyed by `deal_fields.key`. NULL when there are none. Read code adds `custom_fields` (a dict) and `card_title` (the title field's value) to every deal; `title` stays the lead contact column. |
 
 `list_deals()` defaults to `type = 'opportunity'` and `include_lost = false`.
 Leads never appear in a pipeline stage column.
@@ -157,7 +157,7 @@ Membership is the tag, not a `campaign_id` column. A deal can be in more than on
 | `target_won_value` | REAL | Optional. |
 | `created_at`, `updated_at` | TEXT | ISO timestamps. |
 
-Results, win/loss, pacing, and the period breakdown are calculated, not stored. The page and the MCP tools call the same function. Disqualified deals are left out of win/loss when a deal's outcome is `disqualified`. Until that outcome exists, a lost deal counts as lost.
+Results, win/loss, pacing, and the period breakdown are calculated, not stored. The page and the API call the same function. Disqualified deals are left out of win/loss when a deal's outcome is `disqualified`. Until that outcome exists, a lost deal counts as lost.
 
 ### `deal_tags`
 
@@ -168,20 +168,20 @@ Labels on a deal. A campaign link is the tag `campaign:<slug>` (see `campaigns`)
 | `deal_id` | INTEGER NOT NULL | FK to `deals(id)`. With `tag`, the primary key. |
 | `tag` | TEXT NOT NULL | Lowercase slug of letters, digits, hyphens and colons. Examples: `campaign:example-2026-09`, `clinic`, `referral`. At most 80 characters. |
 
-`get_deal` and `list_deals` always include `tags`, an empty list when the deal has none. `list_deals` accepts `tags` (one or more). A deal must carry every listed tag, and the filter combines with stage, owner, service and parent. `list_tags` returns each defined tag (see `tags`) with a `count` of deals.
+`GET /api/v1/deals/{id}` and the deals list always include `tags`, an empty list when the deal has none. The list accepts `tag` (one or more). A deal must carry every listed tag, and the filter combines with stage, owner, service and parent. `GET /api/v1/tags` returns each defined tag (see `tags`) with a `count` of deals.
 
 Writes:
 
-- `create_deal` takes `tags` and sets them on the new row.
-- `update_deal` takes `tags` to replace the set (`[]` clears it). `add_tags` and `remove_tags` merge, and run after a replace when both are sent (`remove_tags` wins on overlap). Omitting all three leaves the set alone.
-- `update_deal` takes `service_id` or `service_slug` (not both) to move the deal onto an active service. If the current offer is tied to a different service, the call is rejected unless `offer_id` is an offer for the new service, or null to clear the offer. An offer with no service is kept when `offer_id` is omitted. The timeline gets `Service changed: {old slug} -> {new slug}`. Stage, tags, and next action are not changed unless those fields are also sent.
-- `bulk_update_deals` takes `add_tags` / `remove_tags` for the same selection it already uses (`deal_ids`, or `service_slug` plus optional stage and owner).
-- `bulk_update_deals` changes service for up to 50 open opportunities when `deal_ids` is passed with `set_service_id` or `set_service_slug` (not both), plus an optional `offer_id` under the same offer rule. `service_slug` only filters. A mismatch writes nothing; the batch is one transaction. Each deal whose service id changes gets the same timeline line.
-- Lead ingest (`POST /api/v1/leads` and MCP `ingest_leads`) takes an optional `tags` array. A re-run merges those tags onto the open deal. Leaving `tags` off the payload leaves the existing set alone. Entries that are not valid slugs are dropped so one bad label cannot fail the lead.
+- `POST /api/v1/deals` takes `tags` and sets them on the new row.
+- `PATCH /api/v1/deals/{id}` takes `tags` to replace the set (`[]` clears it). `add_tags` and `remove_tags` merge, and run after a replace when both are sent (`remove_tags` wins on overlap). Omitting all three leaves the set alone.
+- `PATCH /api/v1/deals/{id}` takes `service_id` or `service_slug` (not both) to move the deal onto an active service. If the current offer is tied to a different service, the call is rejected unless `offer_id` is an offer for the new service, or null to clear the offer. An offer with no service is kept when `offer_id` is omitted. The timeline gets `Service changed: {old slug} -> {new slug}`. Stage, tags, and next action are not changed unless those fields are also sent.
+- `POST /api/v1/deals/bulk-update` takes `add_tags` / `remove_tags` for the same selection it already uses (`deal_ids`, or `service_slug` plus optional stage and owner).
+- `POST /api/v1/deals/bulk-update` changes service for up to 50 open opportunities when `deal_ids` is passed with `set_service_id` or `set_service_slug` (not both), plus an optional `offer_id` under the same offer rule. `service_slug` only filters. A mismatch writes nothing; the batch is one transaction. Each deal whose service id changes gets the same timeline line.
+- Lead ingest (`POST /api/v1/leads`) takes an optional `tags` array. A re-run merges those tags onto the open deal. Leaving `tags` off the payload leaves the existing set alone. Entries that are not valid slugs are dropped so one bad label cannot fail the lead.
 
 ### `tags`
 
-The definition of each deal tag. Added in migration 16, which adds one row per distinct tag already in `deal_tags` and gives tags starting with `missing:` the `yellow` colour. Every write that puts a tag on a deal (forms, `apply_deal_tags`, lead ingest, MCP, bulk updates) adds a blank row with `INSERT OR IGNORE`, so a tag is never rejected for lacking a definition. Renaming a campaign slug renames its `campaign:` row. Partner tags are not covered.
+The definition of each deal tag. Added in migration 16, which adds one row per distinct tag already in `deal_tags` and gives tags starting with `missing:` the `yellow` colour. Every write that puts a tag on a deal (forms, `apply_deal_tags`, lead ingest, the API, bulk updates) adds a blank row with `INSERT OR IGNORE`, so a tag is never rejected for lacking a definition. Renaming a campaign slug renames its `campaign:` row. Partner tags are not covered.
 
 | Column | Type | Notes |
 |---|---|---|
@@ -194,7 +194,7 @@ Renaming a tag (Definitions → Tags) rewrites `deal_tags`. Renaming onto an exi
 
 ### `deal_fields`
 
-Custom deal fields an install defines (Definitions → Deal fields, MCP `define_deal_field`). Added in migration 17. Values are stored on `deals.custom_fields`. Fields are archived, never deleted.
+Custom deal fields an install defines (Definitions → Deal fields). Added in migration 19. Values are stored on `deals.custom_fields`. Fields are archived, never deleted.
 
 | Column | Type | Notes |
 |---|---|---|
@@ -212,7 +212,7 @@ Custom deal fields an install defines (Definitions → Deal fields, MCP `define_
 
 ### `workspace_settings`
 
-Instance-wide key/value settings (migration 17), as opposed to per-user ones on `users`. `org_label_singular` / `org_label_plural` set what a company-type partner is called on screen and in agent output (default Company / Companies). `partners.is_company` is unchanged.
+Instance-wide key/value settings (migration 19), as opposed to per-user ones on `users`. `org_label_singular` / `org_label_plural` set what a company-type partner is called on screen and in agent output (default Company / Companies). `partners.is_company` is unchanged.
 
 ### `partner_tags`
 
@@ -223,7 +223,7 @@ Labels on a partner. Independent of `deal_tags`: a company can be tagged `google
 | `partner_id` | INTEGER NOT NULL | FK to `partners(id)`. With `tag`, the primary key. |
 | `tag` | TEXT NOT NULL | The slug. Examples: `google-ads`, `meta-pixel`, `gtm`, `analytics`, `call-tracking`, `online-booking`. Those names are not special; any valid slug is stored the same way. |
 
-The partners list (`/contacts/partners?tag=`) and MCP `search_partners` (`tag` / `tags`) keep a partner only when it carries every listed tag. That filter uses the partner's own tags. It does not walk up to a parent company. `list_partner_tags` reads one partner's tags. `update_partner_tags` writes them: `tags` replaces (`[]` clears), then `add_tags`, then `remove_tags`. `get_partner` and `search_partners` include `tags` on each partner (and on the parent company, when that row is included). There is no separate HTTP API for partner tags; the admin partner form and MCP are the write paths, same as the rest of partner editing.
+The partners list (`/contacts/partners?tag=`) and the partners API (`tag`) keep a partner only when it carries every listed tag. That filter uses the partner's own tags. It does not walk up to a parent company. `GET /api/v1/partners/{id}/tags` reads one partner's tags. `PATCH /api/v1/partners/{id}/tags` writes them: `tags` replaces (`[]` clears), then `add_tags`, then `remove_tags`. The partner endpoints include `tags` on each partner (and on the parent company, when that row is included). The admin partner form is the other write path.
 
 An ICP `company_tag` rule does walk up: a company partner matches on its own tags, and a person partner matches on the parent company's tags. A person's own tags do not satisfy `company_tag`.
 
@@ -242,7 +242,7 @@ Timestamped intel about a partner. Added in migration 15. A row is one observati
 | `captured_at` | TEXT NOT NULL | When the reading was taken, UTC `YYYY-MM-DDTHH:MM:SS`. A date alone is stored as midnight UTC. |
 | `created_at` | TEXT NOT NULL | When the row was written. |
 
-`list_partner_metrics` returns this partner's own rows, newest first, optionally filtered by `metric_key` and an inclusive `captured_after` / `captured_before`. A date-only end covers that whole day. `record_partner_metric` appends one row. `record_partner_metrics` appends up to 50, all or nothing. `get_partner` includes `latest_metrics`, the newest row of each key.
+`GET /api/v1/partners/{id}/metrics` lists this partner's own rows, newest first, optionally filtered by `metric_key` and an inclusive `captured_after` / `captured_before`. A date-only end covers that whole day. `POST /api/v1/partner-metrics` appends one to 50 snapshots, all or nothing. The partner read includes `latest_metrics`, the newest row of each key.
 
 An ICP `company_metric` rule does walk up, the same way `company_tag` does. A company partner is scored on its own snapshots. A person partner is scored on the parent company's snapshots. A person's own snapshots do not satisfy the rule. Numeric rules use the newest snapshot of that key that has a number and whose `captured_at` is at or before the moment the score is calculated. A text-only row and a future-dated row are kept in the history and skipped by the comparison.
 
@@ -264,7 +264,7 @@ Seed names: "Not a fit", "No budget", "Not now" (`triggers_nurture = 1`),
 and "Disqualified" (`is_disqualification = 1`). The Disqualified row is
 inserted with `INSERT OR IGNORE` on its name, then the flag is set, so a
 reason already created by hand with that exact name is kept.
-Managed at `/definitions/lost-reasons` (and `/admin/lost-reasons`) and via MCP.
+Managed at `/definitions/lost-reasons` (and `/admin/lost-reasons`) and via `/api/v1/lost-reasons`.
 
 `mark_lost` on a deal that is already lost, with a different reason, updates
 `lost_reason_id` and logs an activity. `closed_at` stays. The same reason
@@ -302,8 +302,9 @@ The pipeline itself, in board-column order. `deals.stage` stores the `key`.
 
 Seeded once on first start, then just data. Edit it in `/admin/stages`, or with
 `GET / POST / PATCH / DELETE /api/v1/stages` and `POST /api/v1/stages/reorder`
-(gated by `CRM_STAGES_API_KEY`, deliberately separate from the ingest key
-because reshaping the pipeline has a larger blast radius than posting a lead).
+(the GETs take a `read`-scope key or higher, the rest an `admin`-scope key.
+A `write` key that can post leads cannot reshape the pipeline, because that
+has a larger blast radius).
 
 Default stages: `new` (default) → `contacted` → `qualified` (call-queue pool) →
 `nurture` (triggers nurture) → `proposal` → `won` / `lost`.
@@ -387,9 +388,8 @@ last 90 days. `lte` `0` matches when it did not grow.
 Migration 15 adds `partner_metric_snapshots` and the two nullable columns.
 Existing criteria stay valid with those columns null.
 
-MCP: `list_icp_criteria`, `create_icp_criterion`, `update_icp_criterion`,
-`delete_icp_criterion`. `list_catalog` includes `icp_fields` and `icp_operators`.
-`create_icp_criterion` and `update_icp_criterion` accept `metric_key` and
+API: `/api/v1/icp-criteria` (list, create, update, delete). `GET /api/v1/catalog`
+includes `icp_fields` and `icp_operators`. Create and update accept `metric_key` and
 `period_days`.
 
 ### `delegated_tasks`
@@ -411,12 +411,39 @@ project manager: a title, a brief, an owner and a status tied to a deal.
 | `webhook_notified_at`, `webhook_last_attempt_at`, `webhook_last_error` | TEXT | Webhook delivery state. |
 | `created_at`, `updated_at` | TEXT | |
 
-See [`MCP.md`](MCP.md) for the webhook behaviour.
+
+### Outbound webhooks
+
+Owners of delegated tasks are free-form slugs (letters, digits, hyphens). The
+**default owner** is `DELEGATE_DEFAULT_OWNER` (default `agent`). When a task is
+owned by the default owner and its status is `delegated`, the CRM POSTs to
+`TASK_WEBHOOK_URL` once, with `Authorization: Bearer $TASK_WEBHOOK_TOKEN` if a
+token is set. The payload includes `task_id`, so the receiver can acknowledge
+without creating duplicates. An unset URL means poll only
+(`GET /api/v1/delegated-tasks?owner=agent&status=delegated`). Every attempt
+records `last_attempt_at` and `last_error` (cleared on a 2xx), which the
+delegated-task endpoints return.
+
+**Nurture.** Moving an opportunity into a stage with the `triggers_nurture`
+role, or marking it lost with a reason that has `triggers_nurture`, POSTs
+`{email, name, list_slug, partner_id, deal_id}` to `NURTURE_WEBHOOK_URL`
+(Bearer `NURTURE_WEBHOOK_TOKEN` if set). When fired from mark-lost, the payload
+also has `type` and `lost_reason`. `partner_id` may be null; `email` and `name`
+then come from the lead. `list_slug` is the service's `nurture_list_slug`. A
+lead with no service logs a failure activity and does not POST. The CRM does
+not run drip sequences.
+
+**Deal won.** Moving a deal into a stage with the `is_won` role (from a stage
+that is not already won) POSTs `{deal_id, stage, partner_id, partner_name,
+partner_email, service_id, service_name, service_slug, value_estimate, offer}`
+to `DEAL_WON_WEBHOOK_URL` (Bearer `DEAL_WON_WEBHOOK_TOKEN` if set). An unset
+URL or a network failure is logged as a system activity and the stage change
+still succeeds. Invoice status is not written back into the CRM.
 
 ### `stage_automations` and `stage_automation_actions`
 
 Operator configuration. A new database has no rows. A stage change runs
-nothing extra until someone adds an automation in the admin UI or over MCP.
+nothing extra until someone adds an automation in the admin UI or the API.
 
 | Column | Type | Notes |
 |---|---|---|
@@ -448,6 +475,31 @@ plus `delegated_tasks` for hand-offs. Same partner; cycles are rejected. The
 admin deal form sets or clears the link and lists children; pipeline cards
 show "follow-on of #N" and a child count; `get_deal` returns `child_deals`.
 That is the post-sale model.
+
+### Deleting records
+
+`DELETE /api/v1/partners/{id}` and `DELETE /api/v1/deals/{id}` remove a row for good. There is no web UI button. This is also the privacy-erasure path. Take a backup first if you may need the data back.
+
+A delete that would orphan or silently change records you did not name is refused with `409` and `{"error": "<code>", "blocking": {<counts>}}`. Nothing is written on a refusal. The checks and the deletes run in one write transaction.
+
+| Delete | Refused when (`409`) | `cascade=true` removes |
+|---|---|---|
+| Deal record | `has_child_deals`: other deals have it as `parent_deal_id`. Always, even with cascade. `has_dependents`: it has any of the rows in the next column, or deals merged into it. | its `activities`, `delegated_tasks` and `deal_tags`, and deals merged into it that belong to the same partner (with their own dependents). |
+| Partner | `has_people`: a person partner has it as `parent_id`. Always, even with cascade. `has_child_deals`: a deal outside the partner's own has one of its deals as parent. `has_dependents`: it has any of the rows in the next column, or other partners' deals merged into its deals. | every deal record with `partner_id` = the partner (leads included) and their `activities`, `delegated_tasks` and `deal_tags`, plus the partner's own `activities`, `delegated_tasks`, `partner_tags` and `partner_metric_snapshots`. |
+
+Why: a company's people and a deal's children are other records with their own data. Delete or detach them first, so one call never erases someone you did not name. A new deal always has a "created" activity, so deleting a deal that has any history needs `cascade=true`.
+
+**Another partner's records are never deleted.** A deal that belongs to a different partner (or to none) and was merged into a deleted deal keeps its row. Only its `merged_into_id` is cleared. A merge copies the source's empty-field contact data (email, phone and so on) onto the target, so a record the deleted deal was merged into may still hold the erased person's data.
+
+A successful delete answers `200` with what was removed and the merge links (empty lists when there are none):
+
+```json
+{"deleted": {"id": 12, "deals": 1, "activities": 3}, "merge_sources_unlinked": [41], "merge_targets": [57]}
+```
+
+`merge_sources_unlinked` are other records that were merged into the deleted ones (now unlinked). `merge_targets` are records the deleted ones were merged into (they may hold copied contact fields). Review them and delete by id if the data must go.
+
+Not removed, so a privacy erasure must handle them separately: a lead with no `partner_id` that only shares the partner's email; service, offer, lost reason and tag definitions (configuration); webhook copies already sent (deal-won, delegated tasks, nurture); and database backups. Stage board order is compacted after a delete.
 
 ### Indexes
 
@@ -649,8 +701,9 @@ deal, moving between two `is_won` stages, or entering `is_lost` does not fire.
 
 ## Lead ingest
 
-**`POST /api/v1/leads`** takes up to 100 items per call (`X-API-Key:
-$CRM_API_KEY`, header only, fail-closed when unset, rate-limited, body capped).
+**`POST /api/v1/leads`** takes up to 100 items per call (`X-API-Key:` a
+`write`-scope key; header only, rate-limited,
+body capped).
 The CLI `scripts/inject_leads.py` runs the same logic in-process.
 
 Default `type` is **lead**. That creates a deal record only — no partner.
@@ -689,10 +742,4 @@ by default, `--apply` to write).
 
 **Why an API rather than direct database access:** the database is one sqlite
 file with a single-writer assumption. A second process touching it would break
-that, so integrations go through the API or MCP.
-
-## Agent interface
-
-`POST /mcp` is Streamable HTTP MCP over the same service functions as the admin
-UI. Auth is `CRM_MCP_API_KEY` (fail-closed, header only, separate from the
-ingest and stages keys) or an OAuth 2.1 access token. See [`MCP.md`](MCP.md).
+that, so integrations go through the API.

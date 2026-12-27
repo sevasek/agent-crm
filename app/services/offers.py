@@ -23,7 +23,7 @@ CURRENCY_CHOICES = (
 )
 
 # Seeded once when the offers table is empty AND the matching service exists
-# (see scripts/seed_services.py). Prices are placeholders; edit via MCP / admin.
+# (see scripts/seed_services.py). Prices are placeholders; edit via the API / admin.
 STARTER_OFFERS = (
     {
         "name": "Discovery Session",
@@ -109,20 +109,20 @@ def get_offer(offer_id):
 
 
 def find_offer(name: str, service_id=None):
-    name = (name or "").strip()
+    name = sanitize_text(name, max_len=120)  # the form create_offer stores
     if not name:
         return None
     with get_db() as db:
         if service_id:
             row = db.execute(
                 """SELECT * FROM offers
-                   WHERE lower(name) = lower(?) AND service_id = ?
+                   WHERE lower(rtrim(name)) = lower(?) AND service_id = ?
                    LIMIT 1""",
                 (name, service_id),
             ).fetchone()
         else:
             row = db.execute(
-                "SELECT * FROM offers WHERE lower(name) = lower(?) LIMIT 1",
+                "SELECT * FROM offers WHERE lower(rtrim(name)) = lower(?) LIMIT 1",
                 (name,),
             ).fetchone()
         return row_to_dict(row)

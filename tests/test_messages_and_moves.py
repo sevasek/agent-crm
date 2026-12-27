@@ -38,7 +38,7 @@ def _hx_message(resp):
 
 
 def _cookie_message(resp):
-    return message_signer.loads(resp.cookies["message"])
+    return message_signer.loads(resp.cookies["message"])[-1]
 
 
 def _reason_name(deal):
@@ -66,7 +66,7 @@ def test_message_shows_once_after_a_redirect_and_is_escaped(logged_in_client, db
 
 
 def test_a_message_that_the_server_did_not_sign_is_ignored(logged_in_client, db):
-    other_purpose = cookie_signer.dumps({"text": "Forged text", "level": "error", "undo": None})
+    other_purpose = cookie_signer.dumps([{"text": "Forged text", "level": "error", "undo": None}])
     for value in ("Forged text", other_purpose):
         logged_in_client.cookies.set("message", value)
         assert "Forged text" not in logged_in_client.get("/crm/deals?message=Forged+text").text
@@ -77,6 +77,16 @@ def test_htmx_message_header_carries_any_name(logged_in_client, db):
     resp = _post(logged_in_client, f"/crm/deals/{deal_id}/stage", HX, stage="contacted", next="pipeline")
     assert _hx_message(resp)["text"] == "Moved Zoë “Ω” Ng (Consulting) to Contacted."
     assert "message" not in resp.cookies
+
+
+def test_moves_sent_before_one_reload_keep_their_messages_within_the_cookie_limit(logged_in_client, db):
+    names = ["".join(chr(0x4E00 + n * 100 + i) for i in range(78)) for n in range(8)]
+    for name in names:
+        resp = _post(logged_in_client, f"/crm/deals/{_deal(name=name)}/stage", HX, stage="contacted")
+        assert "hx-redirect" in resp.headers
+        assert len(resp.headers["set-cookie"]) < 4096
+    page = logged_in_client.get("/crm/deals").text.split('<div id="messages">')[1].split('<div role="alert">')[0]
+    assert names[-1] in page and names[-2] in page  # the oldest make room
 
 
 def test_every_form_says_so_when_its_token_has_expired(logged_in_client, db):

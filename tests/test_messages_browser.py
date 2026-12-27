@@ -1,12 +1,14 @@
 """app.js in a real browser: failed requests, the Won/Lost dialog, Undo."""
 import re
+import shutil
+from pathlib import Path
 
 import pytest
 
 from app.services.activities import list_activities_for_deal
 from app.services.catalog import create_service
 from app.services.deal_tags import apply_deal_tags, tags_for_deal
-from app.services.deals import create_deal, get_deal
+from app.services.deals import create_deal, get_deal, mark_lost
 from app.services.partners import create_partner
 from tests.test_button_layout_browser import base_url, page, playwright_sync  # noqa: F401  (fixtures)
 
@@ -365,3 +367,164 @@ def test_dismiss_stays_beside_the_text_on_a_phone(page, deal):
     dismiss = page.get_by_label("Dismiss message").bounding_box()
     assert dismiss["x"] >= text["x"] + text["width"]
     assert dismiss["y"] < text["y"] + 24
+
+
+def _calls(deal_id):
+    return [a["body"] for a in list_activities_for_deal(deal_id) if a["type"] == "call"]
+
+
+@pytest.mark.parametrize("where", ["list", "page"])
+@pytest.mark.parametrize("outcome", ["No answer", "Warm", "Won", "Lost"])
+def test_double_click_logs_one_call(page, deal, outcome, where):
+    page.goto("/actions/calls" if where == "list" else f"/actions/deals/{deal}/call")
+    gate = Gate(page)
+    row = page.locator("tr", has_text="Jane Doe") if where == "list" else page
+    row.get_by_role("button", name=outcome, exact=True).dblclick()
+    gate.answer(0)
+    dialog = page.get_by_role("dialog")
+    if outcome in ("Won", "Lost"):
+        if outcome == "Lost":
+            dialog.get_by_label("Lost reason").select_option("Not a fit")
+        dialog.get_by_role("button", name=f"Mark {outcome.lower()}").click()
+        gate.answer(1)
+    expect(page.locator(".message")).to_contain_text(f"Logged {outcome} for Jane Doe")
+    page.wait_for_timeout(300)  # a second one would be sent now
+    assert len(gate.routes) == (2 if outcome in ("Won", "Lost") else 1)
+    expect(dialog).to_be_hidden()
+    expect(page.locator(".message")).to_have_count(1)
+    assert len(_calls(deal)) == 1
+
+
+def test_question_stays_away_after_a_double_click_and_cancel(page, deal):
+    page.goto(f"/actions/deals/{deal}/call")
+    gate = Gate(page)
+    page.get_by_role("button", name="Won", exact=True).dblclick()
+    gate.answer(0)
+    page.keyboard.press("Escape")
+    page.wait_for_timeout(300)
+    expect(page.get_by_role("dialog")).to_be_hidden()
+    assert len(gate.routes) == 1 and not _calls(deal)
+
+
+def test_moving_a_deal_away_and_back_is_not_a_repeat(page, deal):
+    page.goto("/crm/pipeline")
+    gate = Gate(page)
+    for stage in ("contacted", "proposal", "contacted"):
+        _select(page, deal).select_option(stage)
+    for index in range(3):
+        gate.answer(index)
+    expect(_column(page, "contacted")).to_have_count(1)
+    assert get_deal(deal)["stage"] == "contacted"
+
+
+@pytest.fixture()
+def two_deals_page(page, deal):
+    """A partner page, which reloads after a move, with two deals on it."""
+    partner = get_deal(deal)["partner_id"]
+    second = create_deal(partner, create_service("Audit", "audit"), stage="qualified")
+    page.goto(f"/contacts/partners/{partner}")
+    return page, deal, second
+
+
+@pytest.mark.parametrize("failing", [0, 1])
+def test_partner_page_keeps_an_error_when_the_other_move_works(two_deals_page, failing):
+    page, *deals = two_deals_page
+    gate = Gate(page)
+    for deal_id in deals:
+        _select(page, deal_id).select_option("contacted")
+    for index in (0, 1):
+        gate.answer(index, **({"status": 500} if index == failing else {}))
+    page.wait_for_timeout(500)
+    expect(page.get_by_role("alert").locator(".message")).to_contain_text("may not have been saved")
+    expect(page.get_by_role("status")).to_contain_text("other changes were saved")
+    expect(_select(page, deals[failing])).to_have_value("qualified")
+    expect(_select(page, deals[1 - failing])).to_have_value("contacted")
+    # The next move, with nothing failing, reloads the page as usual.
+    _select(page, deals[failing]).select_option("contacted")
+    gate.answer(2)
+    expect(page.get_by_role("alert").locator(".message")).to_have_count(0)
+    expect(page.locator(".pill-stage", has_text="Contacted")).to_have_count(2)
+
+
+def test_partner_page_shows_both_messages_after_two_moves(two_deals_page):
+    page, first, second = two_deals_page
+    gate = Gate(page)
+    _select(page, first).select_option("contacted")
+    _select(page, second).select_option("proposal")
+    gate.answer(0)
+    gate.answer(1)
+    messages = page.get_by_role("status").locator(".message")
+    expect(messages).to_have_count(2)
+    messages.filter(has_text="Consulting").get_by_role("button", name="Undo").click()
+    expect(messages).to_contain_text("Undone")
+    assert (get_deal(first)["stage"], get_deal(second)["stage"]) == ("qualified", "proposal")
+
+
+def test_change_to_a_card_that_has_gone_is_reported_and_the_rest_are_sent(page, deal, other):
+    page.goto("/crm/pipeline")
+    gate = Gate(page)
+    asked = []
+    page.on("dialog", lambda d: (asked.append(d.type), d.dismiss()))
+    _select(page, deal).select_option("lost")
+    _select(page, deal).select_option("contacted")
+    _select(page, other).select_option("contacted")
+    gate.answer(0)
+    dialog = page.get_by_role("dialog")
+    dialog.get_by_label("Lost reason").select_option("Not a fit")
+    dialog.get_by_role("button", name="Mark lost").click()
+    gate.answer(1)
+    gate.answer(2)
+    expect(page.get_by_role("alert").locator(".message")).to_contain_text("The change to Jane Doe was not saved")
+    expect(_column(page, "contacted")).to_have_count(1)
+    assert get_deal(other)["stage"] == "contacted"
+    assert asked == []
+
+
+def test_note_for_a_call_that_has_left_the_list_is_shown(page, deal, other):
+    page.goto("/actions/calls")
+    gate = Gate(page)
+    page.locator("tr", has_text="Jane Doe").get_by_role("button", name="No answer").click()
+    row = page.locator("tr", has_text="Bo Li")
+    row.get_by_label("Call note").fill("Ring after 5")
+    row.get_by_role("button", name="Warm").click()
+    mark_lost(other, lost_reason="Not a fit")
+    gate.answer(0)
+    expect(page.get_by_role("alert").locator(".message")).to_contain_text(
+        re.compile("Bo Li was not saved.*Your note was: Ring after 5"))
+    assert len(gate.routes) == 1
+
+
+def test_a_move_that_the_browser_aborts_is_reported(page, deal, other):
+    """The Stop button, for example. The server may have the move already."""
+    page.goto("/crm/pipeline")
+    gate = Gate(page)
+    _select(page, deal).select_option("contacted")
+    _select(page, other).select_option("contacted")
+    page.evaluate("window.stop()")
+    expect(page.get_by_role("alert").locator(".message")).to_contain_text("may not have been saved")
+    expect(_select(page, deal)).to_have_value("qualified")
+    gate.answer(1)  # the next one still goes out
+    expect(_column(page, "contacted")).to_have_count(1)
+
+
+def test_moves_not_sent_before_leaving_are_reported_after_back(base_url, page, deal, other):
+    """With the browser's back/forward cache, Back shows this same page again."""
+    chromium = page.context.browser.browser_type
+    browser = chromium.launch(
+        executable_path=None if Path(chromium.executable_path).exists() else shutil.which("chromium"),
+        ignore_default_args=["--disable-back-forward-cache"])
+    context = browser.new_context(base_url=base_url, storage_state=page.context.storage_state())
+    page = context.new_page()
+    page.goto("/crm/pipeline")
+    gate = Gate(page)
+    _select(page, deal).select_option("contacted")
+    _select(page, other).select_option("contacted")
+    page.on("dialog", lambda d: d.accept())
+    page.goto("/crm/deals")
+    page.evaluate("history.back()")  # go_back() waits for a load that never comes
+    expect(page.get_by_role("alert").locator(".message")).to_contain_text("The change to Bo Li was not saved")
+    expect(_select(page, other)).to_have_value("qualified")
+    gate.answer(0)  # sent before leaving, so the browser still delivers its answer
+    expect(page.get_by_role("status")).to_contain_text("Moved Jane Doe")
+    assert len(gate.routes) == 1
+    browser.close()

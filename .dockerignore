@@ -23,6 +23,8 @@ __pycache__/
 *.py[cod]
 .venv/
 venv/
+.ci/
+.cd-state
 
 # Not needed at runtime
 tests/

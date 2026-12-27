@@ -29,6 +29,8 @@ One process, one sqlite database. No queue, no second service.
 | `app/serialize.py` | Compact JSON shapes for partners, deals and activities, shared by the REST routers |
 | `services/api_keys.py` | Per-user API keys and their scope (`read` < `write` < `admin`) |
 | `scripts/crm.py` | `crm` CLI: stdlib-only client that builds its commands from `GET /api/v1/openapi.json` and calls `/api/v1` (no endpoint list of its own; `docs/CLI.md`) |
+| `scripts/ci.sh`, `.github/scripts/` | Pre-merge checks. `ci.sh` runs them all at once locally; `ci.yml` runs the same scripts on GitHub |
+| `scripts/cd.sh` | Deploying, status and rollback of the live instance over SSH (`docs/DEPLOY.md`). Server address in `~/.secrets/`, rollback target in the server checkout's git config |
 | `app/services/*` | All business rules: partners, deals, leads, stages, campaigns, scoring |
 | `app/database.py` | Schema and numbered migrations (`PRAGMA user_version`) |
 
@@ -70,6 +72,8 @@ Existing exceptions are tracked in #223: `services/deal_tags.py` imports from
   from headers only, never the query string.
 - Schema changes go through a new numbered migration with an upgrade test,
   never by editing a shipped one.
+- A deploy backs up the database before it touches the running containers, and
+  the repo (public) never names the server.
 - The CRM holds data and plain formulas; judgement stays with the agent
   (`docs/SCOPE.md`).
 - One operator, one login. No roles or per-user permissions beyond key scope.

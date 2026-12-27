@@ -240,6 +240,12 @@ def create_app() -> FastAPI:
         # Not no-referrer: that makes browsers send "Origin: null" on form POSTs,
         # which _cross_site_cookie_request rejects.
         response.headers["Referrer-Policy"] = "same-origin"
+        # Static assets are unversioned URLs (/static/style.css). With only
+        # ETag/Last-Modified browsers cache them heuristically, so after a
+        # deploy users kept the old CSS. no-cache = always revalidate; the ETag
+        # makes that a cheap 304.
+        if request.url.path.startswith("/static/"):
+            response.headers["Cache-Control"] = "no-cache"
         response.headers["Content-Security-Policy"] = CONTENT_SECURITY_POLICY
         if _production_intent():
             response.headers["Strict-Transport-Security"] = HSTS_HEADER

@@ -39,3 +39,7 @@ docker-compose.override.yml
 # docs/ Eleventy build (doc-build-time only, see eleventy.config.js)
 node_modules/
 /_site/
+
+# scripts/ci.sh cache (venv, gitleaks, logs) and scripts/cd.sh dry-run state
+/.ci/
+/.cd-state

@@ -63,7 +63,11 @@ Existing exceptions are tracked in #223: `services/deal_tags.py` imports from
 - **Operator action:** form POST → `admin.py` (session + CSRF check) →
   service → sqlite → redirect/re-render. Every route that changes something
   calls `flash()` with a message naming the record. A form refused for what was
-  typed comes back with it and its error, and does not flash.
+  typed comes back with it and its error, and does not flash. A form whose CSRF
+  token has expired never reaches its route: `check_expired_form` answers with a
+  page that holds what was typed and can send it again (passwords excepted).
+- **Definitions pages:** a list of plain rows, and one form page per record that
+  extends `admin/_definition_form.html` (`_definition_form()` in `admin.py`).
 - **Moving a deal in the web UI:** a move to Won or Lost without an answer gets
   409 and the question (`admin/_confirm_move.html`), which `app.js` opens in a
   `<dialog>` and a plain form post shows as a page. A new control that sets a

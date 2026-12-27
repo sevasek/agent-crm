@@ -18,7 +18,7 @@ IntegrityConflict = sqlite3.IntegrityError
 # migrate_00N and bump this constant. Never add columns to an already
 # shipped version in place. Every new migration needs an upgrade test in
 # UPGRADE_TESTS (tests/test_database.py), or CI fails.
-SCHEMA_VERSION = 20
+SCHEMA_VERSION = 21
 
 
 class SchemaVersionError(RuntimeError):
@@ -1167,6 +1167,16 @@ def migrate_020(db) -> None:
     db.execute("CREATE INDEX IF NOT EXISTS idx_activities_occurred ON activities(occurred_at, id)")
 
 
+def migrate_021(db) -> None:
+    """Stop offering "Lost stage (migrated)" as a lost reason (#309).
+
+    Only the app itself uses it, when a deal is moved to a Lost stage without a
+    reason, and it finds it by name, active or not. Once only: an operator who
+    turns it back on keeps it.
+    """
+    db.execute("UPDATE lost_reasons SET active = 0 WHERE name = 'Lost stage (migrated)'")
+
+
 MIGRATIONS = {
     1: migrate_001,
     2: migrate_002,
@@ -1188,6 +1198,7 @@ MIGRATIONS = {
     18: migrate_018,
     19: migrate_019,
     20: migrate_020,
+    21: migrate_021,
 }
 
 

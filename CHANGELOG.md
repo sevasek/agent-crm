@@ -136,6 +136,14 @@ as `vX.Y.Z` and `latest`, as documented in the README.
 
 ### Changed
 
+- The Definitions pages list plain rows, with full offer names and pitches, and
+  an Edit link to a form for that one record, as Services did. Editing one can
+  no longer lose edits to another. Delete, archive, rename and merge are on the
+  edit page (#290).
+- Stages reorder by dragging a row. The arrows still work, also without
+  JavaScript. An order that can't be saved goes back and says so (#290).
+- "Lost stage (migrated)" is no longer offered as a lost reason (migration 21).
+  `/api/v1` still records it; tick Active on it to offer it again (#309).
 - The Partners and Leads searches, and `q` / `query` in
   `GET /api/v1/partners` and `/leads`, use the same rule as the new search:
   every word must match, in any field, whatever its case or accents,
@@ -187,6 +195,12 @@ as `vX.Y.Z` and `latest`, as documented in the README.
 
 ### Fixed
 
+- The Definitions forms, Mark lost, Change lost reason and the workspace label
+  keep what was typed when they are refused, and mark the field. A new offer,
+  tag or service whose name or slug is taken is refused instead of dropping
+  what was typed, and an offer price that is not a number is an error (#301).
+- A form sent after its page expired shows what was typed and can be sent again.
+  This covers every form in the web app except the password form (#301).
 - A stage move, call outcome or tag removal that fails now shows why, and a
   moved card goes back to its place. A refused move is a 4xx for htmx, not a
   200, and an expired form or a signed-out session is an error, not silence (#274).

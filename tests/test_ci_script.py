@@ -1,4 +1,4 @@
-"""scripts/ci.sh --quick in a tiny fake repo with a stubbed uv: it must not pass by skipping work."""
+"""scripts/ci.sh in a tiny fake repo with stubbed tools: it must not pass by skipping work."""
 import os
 import shutil
 import subprocess
@@ -18,7 +18,7 @@ case "$1 $2" in
   "venv "*)
     mkdir -p $venv/bin
     printf '#!/bin/sh\\nexec "{sys.executable}" "$@"\\n' > $venv/bin/python
-    printf '#!/bin/sh\\n' > $venv/bin/ruff
+    printf '#!/bin/sh\\n' | tee $venv/bin/ruff > $venv/bin/pip-audit
     chmod +x $venv/bin/* ;;
   "pip install") ! grep -qx bad requirements-dev.txt && cat requirements-dev.txt >> $venv/installed ;;
 esac
@@ -30,28 +30,41 @@ def repo(tmp_path):
     root = tmp_path / "repo"
     for path, text in {
         "bin/uv": UV_STUB,
-        ".github/scripts/check-config.sh": "#!/bin/sh\n",
+        "bin/npm": "#!/bin/sh\n",
+        "bin/docker": '#!/bin/sh\necho "$*" >> "$DOCKER_LOG"\n',
+        **{
+            f".github/scripts/{name}.sh": "#!/bin/sh\n"
+            for name in ("check-config", "scan-secrets", "check-image-hygiene", "check-entrypoint-restart")
+        },
+        "docs/WELCOME.md": "hello\n",
         "requirements-dev.txt": "one\ntwo\n",
         # One per group, so no group is empty.
         **{f"tests/test_a{n}.py": "def test_a():\n    pass\n" for n in range(4)},
-        ".gitignore": "/.ci/\n",
+        ".gitignore": "/.ci/\ndata/\n__pycache__/\n",
     }.items():
         (root / path).parent.mkdir(parents=True, exist_ok=True)
         (root / path).write_text(text)
         (root / path).chmod(0o755)
     (root / "scripts").mkdir()
     shutil.copy(REPO / "scripts/ci.sh", root / "scripts/ci.sh")
-    git = ["git", "-c", "user.name=t", "-c", "user.email=t@example.com"]
-    for args in (["init", "-q"], ["add", "-A"], ["commit", "-q", "-m", "x"]):
-        subprocess.run([*git, *args], cwd=root, check=True)
+    subprocess.run(["git", "init", "-q"], cwd=root, check=True)
+    commit(root)
     return root
 
 
-def ci(repo):
+def commit(repo):
+    git = ["git", "-c", "user.name=t", "-c", "user.email=t@example.com"]
+    subprocess.run([*git, "add", "-A"], cwd=repo, check=True)
+    subprocess.run([*git, "commit", "-q", "-m", "x"], cwd=repo, check=True)
+
+
+def ci(repo, *args, tmpdir=None):
     env = {k: v for k, v in os.environ.items() if not k.startswith("PYTEST_")}
     env["PATH"] = f"{repo / 'bin'}:{env['PATH']}"
+    env["DOCKER_LOG"] = str(repo.parent / "docker.log")
+    env["TMPDIR"] = str(tmpdir or repo.parent)
     return subprocess.run(
-        ["scripts/ci.sh", "--quick"], cwd=repo, env=env, capture_output=True, text=True, timeout=120
+        ["scripts/ci.sh", *(args or ["--quick"])], cwd=repo, env=env, capture_output=True, text=True, timeout=120
     )
 
 
@@ -94,3 +107,44 @@ def test_fewer_files_than_groups_run_once(repo):
 def test_file_that_cannot_be_imported_fails(repo):
     (repo / "tests/test_broken.py").write_text("import no_such_module\n")
     assert ci(repo).returncode == 1
+
+
+NEEDS_REGIONS = "from pathlib import Path\n\n\ndef test_regions():\n    assert Path('app/data/regions.json').read_text()\n"
+
+
+def full(repo, **kwargs):
+    # No arguments means the full run; ci() defaults to --quick.
+    return ci(repo, "", **kwargs)
+
+
+def test_full_run_fails_when_a_needed_file_is_ignored_and_uncommitted(repo):
+    (repo / "app/data").mkdir(parents=True)
+    (repo / "app/data/regions.json").write_text("{}")
+    (repo / "tests/test_regions.py").write_text(NEEDS_REGIONS)
+    commit(repo)
+    result = full(repo)
+    assert result.returncode == 1, result.stdout
+    assert "FileNotFoundError" in result.stdout
+
+
+def test_full_run_passes_and_tests_can_use_git(repo):
+    head = subprocess.run(["git", "rev-parse", "HEAD"], cwd=repo, capture_output=True, text=True).stdout.strip()
+    (repo / "tests/test_git.py").write_text(
+        "import subprocess\n\n\ndef test_git():\n"
+        f"    subprocess.run(['git', 'cat-file', '-e', '{head}'], check=True)\n"
+        "    assert not subprocess.check_output(['git', 'status', '--porcelain'])\n"
+    )
+    commit(repo)
+    result = full(repo)
+    assert result.returncode == 0, result.stdout + result.stderr
+
+
+def test_leftovers_of_a_killed_run_are_removed_and_nothing_else(repo, tmp_path):
+    scratch = tmp_path / "scratch"
+    mine, other = scratch / "agent-crm-ci.killed", scratch / "agent-crm-ci.other"
+    for path in (mine, other):
+        path.mkdir(parents=True)
+    (repo / ".ci").mkdir()
+    (repo / ".ci/work-dir").write_text(f"{mine}\n")
+    assert ci(repo, tmpdir=scratch).returncode == 0
+    assert [p.name for p in scratch.iterdir()] == [other.name]

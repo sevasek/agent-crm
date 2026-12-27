@@ -3,6 +3,8 @@
 #   scripts/ci.sh           full run; needs a clean tree, Docker, Node and network
 #   scripts/ci.sh --quick   lint, config checks and tests only; dirty tree allowed.
 #                           For use while coding, never as the pre-merge run.
+# The full run checks a fresh clone of HEAD, so a file that is ignored or was
+# never committed can't make it pass.
 # Its venv, gitleaks download and logs (logs/<check>.log) are in .ci/, gitignored.
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -26,10 +28,22 @@ mkdir -p .ci
 exec 9> .ci/lock
 flock -n 9 || { echo "FAIL: another ci.sh is running in this checkout" >&2; exit 1; }
 
-logs=.ci/logs
-venv=.ci/venv
-work=$(mktemp -d)
-image="agent-crm:ci-${sha:0:12}-$$"
+logs=$PWD/.ci/logs
+venv=$PWD/.ci/venv
+# One tag per checkout. Holding the lock means no live run is using it, or the
+# scratch directory noted by the last run, so anything there is from a killed run.
+image="agent-crm:ci-$(sha256sum <<< "$PWD" | cut -c1-12)"
+remove_leftovers() {
+  local old
+  old=$(cat .ci/work-dir 2>/dev/null || true)
+  [[ ${old##*/} != agent-crm-ci.* ]] || rm -rf -- "$old" || true
+  rm -f .ci/work-dir
+  docker image rm -f "$image" >/dev/null 2>&1 || true
+}
+remove_leftovers
+work=$(mktemp -d -t agent-crm-ci.XXXXXX)
+echo "$work" > .ci/work-dir
+export TMPDIR=$work
 rm -rf "$logs"
 mkdir -p "$logs"
 
@@ -39,11 +53,21 @@ cleanup() {
   local pid
   for pid in "${pids[@]}"; do kill "$pid" 2>/dev/null || true; done
   wait
-  docker image rm -f "$image" >/dev/null 2>&1 || true
-  rm -rf "$work"
+  remove_leftovers
 }
 trap cleanup EXIT
 trap 'exit 130' INT TERM
+
+# A fresh clone of the commit under test: committed files only, with git history.
+clone_head() {
+  git clone -q --shared --no-checkout . "$1" && git -C "$1" checkout -q --detach "$sha"
+}
+if [[ $quick -eq 1 ]]; then
+  src=$PWD
+else
+  src=$work/src
+  clone_head "$src"
+fi
 
 # start NAME COMMAND...: run a check in the background, log it, record its time.
 start() {
@@ -71,11 +95,11 @@ install_deps() {
   # 3.12, as in the Dockerfile and ci.yml. Never the system Python.
   if command -v uv >/dev/null; then
     uv venv -q --python 3.12 "$venv" || return 1
-    uv pip install -q --python "$venv/bin/python" -r requirements-dev.txt || return 1
+    uv pip install -q --python "$venv/bin/python" -r "$src/requirements-dev.txt" || return 1
     uv pip check --python "$venv/bin/python" || return 1
   elif command -v python3.12 >/dev/null; then
     python3.12 -m venv "$venv" || return 1
-    "$venv/bin/python" -m pip install -q -r requirements-dev.txt || return 1
+    "$venv/bin/python" -m pip install -q -r "$src/requirements-dev.txt" || return 1
     "$venv/bin/python" -m pip check || return 1
   else
     echo "Python 3.12 not found. Install uv (it fetches 3.12 itself) or python3.12." >&2
@@ -86,6 +110,7 @@ install_deps() {
 
 lint() {
   local f
+  cd "$src" || return 1
   # Real errors only (syntax, bad comparisons, undefined names), not style.
   "$venv/bin/ruff" check --select E9,F63,F7,F82 . || return 1
   for f in scripts/*.sh .github/scripts/*.sh; do
@@ -93,31 +118,27 @@ lint() {
   done
 }
 
-# Copy HEAD's files to a scratch directory, for checks that write into the tree.
-export_head() {
-  mkdir -p "$1" && git archive HEAD | tar -x -C "$1"
-}
-
 docs() {
-  export_head "$work/docs" || return 1
-  (cd "$work/docs" && npm ci --no-audit --no-fund && npm run docs:test) || return 1
-  # The build regenerates the index in docs/WELCOME.md.
-  diff docs/WELCOME.md "$work/docs/docs/WELCOME.md" || {
+  # Its own clone: the build writes into the tree, including docs/WELCOME.md.
+  clone_head "$work/docs" && cd "$work/docs" || return 1
+  npm ci --no-audit --no-fund && npm run docs:test || return 1
+  git diff --exit-code -- docs/WELCOME.md || {
     echo "docs/WELCOME.md index is stale: run npm run docs:build and commit it" >&2
     return 1
   }
 }
 
 image_checks() {
-  # The hygiene check plants a fake .env and database next to the Dockerfile.
-  export_head "$work/src" && mkdir "$work/src/.git" || return 1
-  (cd "$work/src" && CHECK_IN_SCRATCH_COPY=1 .github/scripts/check-image-hygiene.sh "$image") || return 1
+  # Its own clone: the hygiene check plants a fake .env and database in it.
+  clone_head "$work/image" && cd "$work/image" || return 1
+  CHECK_IN_SCRATCH_COPY=1 .github/scripts/check-image-hygiene.sh "$image" || return 1
   .github/scripts/check-entrypoint-restart.sh "$image"
 }
 
 pytest_with_db() {
   local n=$1
   shift
+  cd "$src" || return 1
   env SECRET_KEY=ci-test-key DATABASE_URL="sqlite:///$work/tests-$n.db" \
     "$venv/bin/python" -m pytest -q -p no:cacheprovider --basetemp="$work/pytest-$n" "$@"
 }
@@ -125,16 +146,16 @@ pytest_with_db() {
 # Write the test files to run, largest first, to $work/test-files. Ask pytest
 # rather than globbing, so that nothing `pytest tests/` would run is missed.
 collect_tests() {
-  pytest_with_db collect --collect-only --disable-warnings tests/ > "$work/collected" \
+  (pytest_with_db collect --collect-only --disable-warnings tests/) > "$work/collected" \
     || { cat "$work/collected"; return 1; }
-  sed -n 's/^\(tests\/[^:]*\)::.*/\1/p' "$work/collected" | sort -u | xargs -r -d '\n' ls -S -- \
+  (cd "$src" && sed -n 's/^\(tests\/[^:]*\)::.*/\1/p' "$work/collected" | sort -u | xargs -r -d '\n' ls -S --) \
     > "$work/test-files" || return 1
   [[ -s $work/test-files ]]
 }
 
 echo "ci.sh$([[ $quick -eq 1 ]] && echo ' --quick') on $sha"
 
-start config .github/scripts/check-config.sh
+start config "$src/.github/scripts/check-config.sh"
 if [[ $quick -eq 0 ]]; then
   start secrets .github/scripts/scan-secrets.sh
   start docs docs
@@ -145,10 +166,10 @@ installed=0
 collected=0
 if install_deps > "$logs/install.log" 2>&1; then
   installed=1
-  echo "$("$venv/bin/python" --version) in $venv"
+  echo "$("$venv/bin/python" --version) in .ci/venv"
   start lint lint
   if [[ $quick -eq 0 ]]; then
-    start audit "$venv/bin/pip-audit" -r requirements.txt --progress-spinner off
+    start audit "$venv/bin/pip-audit" -r "$src/requirements.txt" --progress-spinner off
   fi
   if collect_tests > "$logs/collect.log" 2>&1; then
     collected=1
@@ -185,7 +206,7 @@ for i in "${!names[@]}"; do
     echo "PASS  $name  $(cat "$work/$name.time")s$note"
   else
     failed=1
-    echo "FAIL  $name  (log: $logs/$name.log)$note"
+    echo "FAIL  $name  (log: .ci/logs/$name.log)$note"
     tail -n 30 "$logs/$name.log" | sed 's/^/      /'
   fi
 done

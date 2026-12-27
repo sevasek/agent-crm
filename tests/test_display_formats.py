@@ -284,3 +284,22 @@ def test_stage_labels_take_one_query_however_many_deals(crm, monkeypatch):
         create_deal(create_partner(f"P{i}"), 1, stage="qualified")
     calls_with_more = count()
     assert calls_with_more == before
+
+
+def test_offer_with_no_currency_is_usd_on_screen_and_when_saved(crm):
+    """Offers older than the currency column hold NULL; their prices were USD."""
+    offer, _ = create_offer("Old", price=350)
+    with get_db() as db:
+        db.execute("UPDATE offers SET currency = NULL WHERE id = ?", (offer["id"],))
+        db.commit()
+    set_user_currency(1, "EUR")
+    html = crm["get"]("/definitions/offers")
+    box = re.search(rf'name="currency" value="([^"]*)" form="offer-edit-{offer["id"]}"', html)
+    assert box.group(1) == "USD"
+    csrf = html.split('name="csrf_token" value="')[1].split('"')[0]
+    crm["client"].post(f"/definitions/offers/{offer['id']}/edit", data={
+        "csrf_token": csrf, "name": "Old", "price": "400", "currency": box.group(1),
+    })
+    with get_db() as db:
+        row = db.execute("SELECT price, currency FROM offers WHERE id = ?", (offer["id"],)).fetchone()
+    assert (row["price"], row["currency"]) == (400, "USD")

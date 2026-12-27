@@ -26,7 +26,7 @@
             </select>
         </td>
         <td class="num"><input type="number" name="price" step="0.01" min="0" value="{% if o.price is not none %}{{ o.price }}{% endif %}" form="offer-edit-{{ o.id }}" aria-label="Price"></td>
-        <td><input type="text" name="currency" value="{{ o.currency or '' }}" form="offer-edit-{{ o.id }}" size="4" aria-label="Currency"></td>
+        <td><input type="text" name="currency" value="{{ o.currency }}" form="offer-edit-{{ o.id }}" size="4" aria-label="Currency"></td>
         <td><input type="text" name="description" value="{{ o.description or '' }}" form="offer-edit-{{ o.id }}" aria-label="Description"></td>
         <td><input type="text" name="pitch" value="{{ o.pitch or '' }}" form="offer-edit-{{ o.id }}" aria-label="Pitch"></td>
         <td><input type="text" name="proof_point" value="{{ o.proof_point or '' }}" form="offer-edit-{{ o.id }}" aria-label="Proof point"></td>

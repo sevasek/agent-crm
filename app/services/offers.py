@@ -98,6 +98,14 @@ def _clean_price(value):
     return number
 
 
+def _offer_row(row):
+    """An offer as a dict. One older than the currency column (NULL) is USD."""
+    offer = row_to_dict(row)
+    if offer:
+        offer["currency"] = offer["currency"] or CURRENCY_DEFAULT
+    return offer
+
+
 def list_offers(active_only: bool = False, service_id: int = None):
     query = "SELECT * FROM offers"
     clauses = []
@@ -111,7 +119,7 @@ def list_offers(active_only: bool = False, service_id: int = None):
         query += " WHERE " + " AND ".join(clauses)
     query += " ORDER BY is_default DESC, name"
     with get_db() as db:
-        return [dict(r) for r in db.execute(query, params).fetchall()]
+        return [_offer_row(r) for r in db.execute(query, params).fetchall()]
 
 
 def get_offer(offer_id):
@@ -119,7 +127,7 @@ def get_offer(offer_id):
         return None
     with get_db() as db:
         row = db.execute("SELECT * FROM offers WHERE id = ?", (offer_id,)).fetchone()
-        return row_to_dict(row)
+        return _offer_row(row)
 
 
 def find_offer(name: str, service_id=None):
@@ -139,7 +147,7 @@ def find_offer(name: str, service_id=None):
                 "SELECT * FROM offers WHERE lower(rtrim(name)) = lower(?) LIMIT 1",
                 (name,),
             ).fetchone()
-        return row_to_dict(row)
+        return _offer_row(row)
 
 
 def default_offer():
@@ -147,7 +155,7 @@ def default_offer():
         row = db.execute(
             "SELECT * FROM offers WHERE is_default = 1 AND active = 1 LIMIT 1"
         ).fetchone()
-        return row_to_dict(row)
+        return _offer_row(row)
 
 
 def default_offer_id():

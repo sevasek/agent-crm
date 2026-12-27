@@ -334,7 +334,7 @@ What you pitch on a call.
 | `active` | INTEGER NOT NULL DEFAULT 1 | Inactive offers stay on old deals but leave the pickers. |
 | `service_id` | INTEGER | FK to `services(id)`. |
 | `price` | REAL | Numeric price. |
-| `currency` | TEXT | Defaults to `USD` in the API. An offer added in the web UI starts with the signed-in user's currency. |
+| `currency` | TEXT | Defaults to `USD` in the API. An offer added in the web UI starts with the signed-in user's currency. NULL on offers older than the column, read as `USD`. |
 | `description` | TEXT | |
 | `created_at`, `updated_at` | TEXT | |
 
@@ -459,7 +459,7 @@ Actions are child rows (`position`, `action_type`, `config` JSON).
 
 | `action_type` | Config | Effect |
 |---|---|---|
-| `delegated_task` | `owner`, `title`, `brief`, `due_in_days` | One task. Title and brief may use `{partner_name}`, `{deal_id}`, `{stage}`, `{service_name}`, `{service_slug}`, `{automation_name}`. |
+| `delegated_task` | `owner`, `title`, `brief`, `due_in_days` | One task. Title and brief may use `{partner_name}`, `{deal_id}`, `{stage}`, `{service_name}`, `{service_slug}`, `{automation_name}`. `{stage}` is the stage's label when the task is made; a later rename does not change existing tasks. |
 | `spawn_child_deals` | `service_ids` | Child deals, same partner, `parent_deal_id` set, `source` `automation:<automation id>`, no offer and no price. |
 
 At most one action of each type. An open task with the same title and owner,

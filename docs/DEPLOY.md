@@ -104,8 +104,12 @@ key belongs. The host key must already be known. `DEPLOY_USER` must be able to r
   `--accept-migration-changes`.
 - Older code refuses to open a database with a newer schema, so `--rollback`
   after a migration stops and says so. `--rollback --restore-db` also restores
-  the backup taken before that deploy. **Everything changed since that deploy is
-  lost from the live database**, though a backup of it is taken first.
+  the backup `--apply` took at its start, before the build. **Every change made
+  after that backup is lost from the live database**, including any made while
+  the new version was building. Before restoring, it stops the app and takes a
+  second backup, prints its path, and restores nothing if that backup fails.
+- Applying the commit that is already live rebuilds and restarts it, and keeps the
+  recorded rollback target.
 - The live version is the commit checked out on the server. A deploy never prunes
   backups.
 

@@ -14,10 +14,12 @@ shift
 exec bash -c "$*"
 """
 
-# Logs every call, and fails the subcommand named in $FAKE/fail.
+# Logs every call, and fails the subcommand named in $FAKE/fail (or, once the
+# stack has been stopped, in $FAKE/fail-after-stop).
 DOCKER_STUB = """#!/usr/bin/env bash
 echo "$*" >> "$FAKE/docker.log"
 fail=$(cat "$FAKE/fail" 2>/dev/null)
+[[ "$*" != *" stop" || ! -e "$FAKE/fail-after-stop" ]] || mv "$FAKE/fail-after-stop" "$FAKE/fail"
 [[ -z $fail || "$*" != *"$fail"* ]] || exit 1
 case "$*" in
   *user_version*) cat "$FAKE/user_version" ;;
@@ -245,4 +247,35 @@ def test_rollback_over_a_migration_needs_restore_db(dep):
     assert dep.live == dep.v1
     calls = dep.docker_calls
     restore = calls.index(f"--restore {backup}")
-    assert calls.index(" stop") < restore < calls.rindex(" up ")
+    # The last backup is taken once nothing can write any more.
+    assert calls.index(" stop") < calls.rindex("--keep-days") < restore < calls.rindex(" up ")
+
+
+def test_no_restore_without_a_backup_of_the_stopped_database(dep):
+    v2 = dep.release(schema=2)
+    dep.deploy(v2)
+    (dep.fake / "fail-after-stop").write_text("--keep-days")
+    result = dep.cd("--rollback", "--restore-db")
+    assert result.returncode == 1
+    assert "--restore " not in dep.docker_calls
+    assert dep.live == v2
+    assert dep.docker_calls.rstrip().endswith(" start")
+
+
+def test_reapplying_the_live_version_keeps_the_rollback_target(dep):
+    v2 = dep.release(schema=2)
+    dep.deploy(v2)
+    backup = dep.git(dep.server, "config", "crm-deploy.backup")
+    assert dep.deploy(v2).returncode == 0
+    assert dep.git(dep.server, "config", "crm-deploy.previous") == dep.v1
+    assert dep.git(dep.server, "config", "crm-deploy.backup") == backup
+
+
+def test_dry_run_when_the_live_commit_is_not_in_this_repo(dep):
+    dep.git(dep.server, "commit", "-q", "--allow-empty", "-m", "made on the server")
+    v2 = dep.release(schema=2)
+    result = dep.cd()
+    assert result.returncode == 0, result.stderr
+    assert "Schema: unknown -> 2" in result.stdout
+    assert "migration dry run ran" in result.stdout
+    assert f"--apply {v2}" in result.stdout

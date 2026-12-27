@@ -9,7 +9,7 @@
 #   --apply <sha> --accept-migration-changes   the migration dry run failed and
 #                          you have checked that the differences are intended
 #   --rollback --restore-db   the last deploy changed the schema, so also restore
-#                          the backup taken before it. Loses later changes.
+#                          the backup taken when it started. Loses changes since.
 #
 # The server's address is read from ~/.secrets/agent-crm/sevasek/deploy.env.
 set -euo pipefail
@@ -91,8 +91,7 @@ forget() { git config --unset "crm-deploy.$1" || true; }
 # The high keep-days stops a deploy from pruning older backups.
 take_backup() {
   echo "Backing up the database"
-  backup=$(job -m app.backup --keep-days 36500 | grep '^/app/backups/.*\.db$' | tail -n 1) \
-    || die "backup failed; nothing was changed"
+  backup=$(job -m app.backup --keep-days 36500 | grep '^/app/backups/.*\.db$' | tail -n 1) || return 1
   echo "Backup: $backup"
 }
 
@@ -145,10 +144,11 @@ main() {
     apply)
       [[ $live == "$expected_live" ]] || die "the live version changed to $live since the dry run"
       git fetch -q origin
-      take_backup
+      take_backup || die "backup failed; nothing was changed"
       prepare "$target"
-      # After a failed deploy the version to go back to is still the one before it.
-      if [[ $(noted unfinished) != "$live" ]]; then
+      # Keep the recorded version when rebuilding the live one, and after a failed
+      # deploy: the version to go back to is still the one before it.
+      if [[ $live != "$target" && $(noted unfinished) != "$live" ]]; then
         note previous "$live"
         note backup "$backup"
       fi
@@ -161,20 +161,29 @@ main() {
       [[ -n $previous ]] || die "no previous version recorded (cd.sh records it on --apply)"
       db_version=$(job -c 'import sqlite3; print(sqlite3.connect("file:data/crm.db?mode=ro", uri=True).execute("PRAGMA user_version").fetchone()[0])' | tail -n 1)
       if [[ $restore_db != 1 && $db_version -gt $(schema_of "$previous") ]]; then
-        die "the database is at schema $db_version, which $previous refuses to open. To also restore the backup from before the deploy ($(noted backup)) and lose every change since, run: scripts/cd.sh --rollback --restore-db"
+        die "the database is at schema $db_version, which $previous refuses to open. To also restore the backup taken at the start of the deploy ($(noted backup)) and lose every change made after that backup, run: scripts/cd.sh --rollback --restore-db"
       fi
       if [[ $restore_db == 1 ]]; then
         job -c 'import sys; from app.backup import assert_sqlite_snapshot as check; check(sys.argv[1])' "$(noted backup)" \
           || die "the backup to restore, $(noted backup), is missing or damaged; nothing was changed"
       fi
       echo "Rolling back from $live to $previous"
-      take_backup
+      take_backup || die "backup failed; nothing was changed"
       prepare "$previous"
+      if [[ $restore_db == 1 ]]; then
+        # Back up again now that nothing can write: the restore replaces the
+        # database, and the app kept running during the build.
+        if ! { dc stop && take_backup; }; then
+          git checkout -q --detach "$live"
+          dc start || true
+          die "could not back up the stopped database, so nothing was restored and $live was started again"
+        fi
+      fi
       note unfinished "$previous"
       if [[ $restore_db == 1 ]]; then
-        dc stop
         job -m app.backup --restore "$(noted backup)" --restore-dest data/crm.db \
-          || die "the restore failed and the app is stopped. Newest backup: $backup"
+          || die "the restore failed and the app is stopped. The database as it was is in $backup"
+        echo "The database as it was before the restore is in $backup"
       fi
       start_stack
       forget previous
@@ -206,7 +215,8 @@ read_head() {
   head=$(git ls-remote origin HEAD | cut -f1)
   [[ $head =~ ^[0-9a-f]{40}$ ]] || die "could not read the head of the default branch"
 }
-schema_of() { git show "$1:app/database.py" 2>/dev/null | sed -n 's/^SCHEMA_VERSION = //p'; }
+# Empty when the commit is not in this repo.
+schema_of() { { git show "$1:app/database.py" 2>/dev/null || true; } | sed -n 's/^SCHEMA_VERSION = //p'; }
 
 require_main_checkout() {
   [[ $(git rev-parse --absolute-git-dir) == $(realpath "$(git rev-parse --git-common-dir)") ]] \
@@ -254,9 +264,10 @@ case $mode in
     migration=none
     from=$(schema_of "$live")
     to=$(schema_of "$head")
-    if [[ $from != "$to" ]]; then
+    if [[ -z $from || $from != "$to" ]]; then
       echo
-      echo "Schema: ${from:-unknown} -> $to. Trying the migration on a copy of the live database."
+      [[ -n $from ]] || echo "The live version's schema can't be read from this repo, so assuming it differs."
+      echo "Schema: ${from:-unknown} -> ${to:-unknown}. Trying the migration on a copy of the live database."
       if on_server migration-check "$DEPLOY_PATH" "$head"; then
         migration=pass
       else

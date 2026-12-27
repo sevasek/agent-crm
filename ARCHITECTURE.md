@@ -1,7 +1,9 @@
 # Architecture
 
 A map of how the CRM fits together. Where the code is: `app/` (routers,
-services, templates), `scripts/` (CLI jobs), `tests/`.
+services, templates), `scripts/` (CLI jobs), `tests/` (pytest;
+`test_button_layout_browser.py` renders pages in Chromium through Playwright, a
+dev-only dependency).
 
 ## 1. What exists
 

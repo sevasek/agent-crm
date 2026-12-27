@@ -293,6 +293,7 @@ on purpose. Bug fixes can go straight to a pull request. Run the tests first:
 
 ```bash
 pip install -r requirements-dev.txt
+python -m playwright install chromium   # browser layout tests; skipped without it
 python -m pytest tests/ -q
 ```
 

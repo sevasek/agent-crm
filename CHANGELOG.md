@@ -118,6 +118,20 @@ as `vX.Y.Z` and `latest`, as documented in the README.
 
 ### Changed
 
+- One navigation bar on every page (Calls, Leads, Pipeline, Contacts,
+  Campaigns, Settings) replaces the Apps page; `/apps` redirects to the
+  landing page. The Definitions pages keep their addresses and sit in a second
+  menu under Settings. Board and List buttons switch between Pipeline and
+  Deals (#289).
+- One accent colour instead of one per section. The colours are three
+  analogous hues calculated in OKLCH from the original blue, listed at the top
+  of `style.css`. Text and button labels reach 4.5:1, control borders and
+  focus rings 3:1, in light and dark; `tests/test_palette.py` checks the
+  ratios (#279, #289).
+- The screens say "deal" everywhere instead of "opportunity", and show words
+  instead of internal codes. API names and database values are unchanged (#289).
+- The offer picker, call note and New offer fields on the call page have
+  labels (#279).
 - The open-deal duplicate check (`POST /api/v1/deals`, lead ingest, client
   import, lead convert) compares the card title when a title field is
   defined, so one partner can have several open deals for a service, one

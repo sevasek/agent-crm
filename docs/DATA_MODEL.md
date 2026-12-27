@@ -190,11 +190,11 @@ The definition of each deal tag. Added in migration 16, which adds one row per d
 | `color` | TEXT | A palette slot name (`blue`, `orange`, `aqua`, `yellow`, `magenta`, `violet`), or null for the neutral pill. |
 | `created_at`, `updated_at` | TEXT | ISO timestamps. |
 
-Renaming a tag (Definitions → Tags) rewrites `deal_tags`. Renaming onto an existing tag merges: a deal with both keeps one row, and the target keeps its description and colour. Deleting a tag removes it from every deal.
+Renaming a tag (Settings → Tags) rewrites `deal_tags`. Renaming onto an existing tag merges: a deal with both keeps one row, and the target keeps its description and colour. Deleting a tag removes it from every deal.
 
 ### `deal_fields`
 
-Custom deal fields an install defines (Definitions → Deal fields, or `/api/v1/deal-fields`). Added in migration 19. Values are stored on `deals.custom_fields`. Fields are archived, never deleted.
+Custom deal fields an install defines (Settings → Deal fields, or `/api/v1/deal-fields`). Added in migration 19. Values are stored on `deals.custom_fields`. Fields are archived, never deleted.
 
 | Column | Type | Notes |
 |---|---|---|

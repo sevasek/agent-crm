@@ -58,6 +58,9 @@ def _pairs():
     for text in ("fg", "muted", "accent", *STATUS):
         yield from ((text, bg, 4.5) for bg in BACKGROUNDS)
     yield from ((status, f"{status}-bg", 4.5) for status in STATUS)
+    # The message about the last action: its text, and the Undo button's edge and focus ring.
+    for bg in ("success-bg", "error-bg"):
+        yield from (("fg", bg, 4.5), ("control-border", bg, 3), ("accent", bg, 3))
     yield from (("on-accent", fill, 4.5) for fill in ("accent", "accent-hover", "success"))
     # The accent is also the focus ring; its 4.5 above covers the 3:1 it needs.
     yield from (("control-border", bg, 3) for bg in BACKGROUNDS)

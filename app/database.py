@@ -18,7 +18,7 @@ IntegrityConflict = sqlite3.IntegrityError
 # migrate_00N and bump this constant. Never add columns to an already
 # shipped version in place. Every new migration needs an upgrade test in
 # UPGRADE_TESTS (tests/test_database.py), or CI fails.
-SCHEMA_VERSION = 19
+SCHEMA_VERSION = 20
 
 
 class SchemaVersionError(RuntimeError):
@@ -1155,6 +1155,18 @@ def migrate_019(db) -> None:
     _add_column_if_missing(db, "deals", "custom_fields", "custom_fields TEXT")
 
 
+def migrate_020(db) -> None:
+    """Record who made each activity: a user, an API key ("agent") or the system.
+
+    The name is a copy, and actor_id has no foreign key, so an entry still
+    names a key after it is renamed or deleted. Existing rows stay NULL:
+    nothing recorded their author.
+    """
+    for column in ("actor_type TEXT", "actor_id INTEGER", "actor_name TEXT", "set_off_by TEXT"):
+        _add_column_if_missing(db, "activities", column.split()[0], column)
+    db.execute("CREATE INDEX IF NOT EXISTS idx_activities_occurred ON activities(occurred_at, id)")
+
+
 MIGRATIONS = {
     1: migrate_001,
     2: migrate_002,
@@ -1175,6 +1187,7 @@ MIGRATIONS = {
     17: migrate_017,
     18: migrate_018,
     19: migrate_019,
+    20: migrate_020,
 }
 
 

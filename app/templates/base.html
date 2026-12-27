@@ -22,13 +22,14 @@
         {{- nav_link("/crm/pipeline", "Pipeline", ("/crm/deals",)) }}
         {{- nav_link("/contacts/partners", "Contacts") }}
         {{- nav_link("/crm/campaigns", "Campaigns") }}
-        {{- nav_link("/settings", "Settings", ("/definitions/",), "right") }}
+        {{- nav_link("/settings", "Settings", ("/definitions/", "/activity"), "right") }}
         <form class="topnav-logout" method="post" action="/auth/logout"><input type="hidden" name="csrf_token" value="{{ csrf_token | default(request.state.csrf_token) }}"><button type="submit">Logout</button></form>
         {% include "_search_box.html" %}
     </nav>
-    {% if path.startswith(("/settings", "/definitions/")) %}
+    {% if path.startswith(("/settings", "/definitions/", "/activity")) %}
     <nav class="subnav" aria-label="Settings">
         {{- nav_link("/settings", "Account") }}
+        {{- nav_link("/activity", "Activity") }}
         {{- nav_link("/definitions/services", "Services") }}
         {{- nav_link("/definitions/stages", "Stages") }}
         {{- nav_link("/definitions/deal-fields", "Deal fields") }}
@@ -42,6 +43,14 @@
     {% endif %}
     {% endif %}
     <main id="main" class="{% block main_class %}container{% endblock %}">
+        {% if user %}
+        {# Both live regions are always here, so a screen reader hears what app.js puts in them. #}
+        {% set m = request.state.message %}
+        <div id="messages">
+            <div role="status">{% if m and m.level != "error" %}{% include "_message.html" %}{% endif %}</div>
+            <div role="alert">{% if m and m.level == "error" %}{% include "_message.html" %}{% endif %}</div>
+        </div>
+        {% endif %}
         {% if user and (request.state.secret_key_is_default or request.state.cookies_insecure) %}
         <p class="error" role="alert">⚠️ This instance is running with insecure defaults. Before using it with real data:
             {% if request.state.secret_key_is_default and request.state.cookies_insecure %}SECRET_KEY is still the placeholder value, and SECURE_COOKIES is not enabled. See docs/DEPLOY.md for how to fix both.
@@ -51,6 +60,10 @@
         {% endif %}
         {% block content %}{% endblock %}
     </main>
+    {% if user %}
+    <template id="message-template">{% set m = {"text": "", "level": "", "undo": "-"} %}{% include "_message.html" %}</template>
+    <dialog id="confirm-move" aria-labelledby="confirm-move-title"><article></article></dialog>
+    {% endif %}
     <script src="/static/vendor/htmx.min.js"></script>
     <script src="/static/vendor/Sortable.min.js"></script>
     <script src="/static/vendor/tom-select.min.js"></script>

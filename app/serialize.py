@@ -138,6 +138,12 @@ def activity_brief(activity):
         "body": activity_display_body(activity.get("body") or ""),
         "source_url": activity.get("source_url"),
         "occurred_at": activity.get("occurred_at"),
+        # None on entries from before the CRM recorded who did what.
+        "actor": {
+            "type": activity["actor_type"],
+            "name": activity.get("actor_name"),
+            "set_off_by": activity.get("set_off_by"),
+        } if activity.get("actor_type") else None,
     })
 
 

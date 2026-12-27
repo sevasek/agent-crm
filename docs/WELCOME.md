@@ -20,6 +20,7 @@ links to the section about the thing it shows you.
 - [Lost reasons](#lost-reasons)
 - [Tags](#tags)
 - [ICP](#icp)
+- [Activity](#activity)
 - [Settings](#settings)
 - [Want more detail?](#want-more-detail)
 <!-- GENERATED:HELP-INDEX:END -->
@@ -137,6 +138,12 @@ tag, and those points add up with the rest. A rule can also check a number
 recorded about the company, such as its Google rating, or how much that
 number changed over a stretch of days. Each reading keeps the time it was
 taken.
+
+## Activity
+
+Activity lists what was logged on every record, newest first, and who did
+it: you, an agent (anything that uses an API key), or the CRM itself. Pick
+Agents to check what your agent has been doing. It is under Settings.
 
 ## Settings
 

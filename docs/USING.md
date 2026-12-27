@@ -15,7 +15,7 @@ A **deal** is a lead you have decided to pursue. It belongs to one partner and o
 
 ## The screens
 
-The same bar is on every page: Calls, Leads, Pipeline, Contacts, Campaigns, Settings and Logout. Contacts opens Partners. The Board and List buttons switch between Pipeline and Deals and keep the tag and lost filters. Services, Stages, Deal fields, Automations, Tags, Lost reasons, Offers and ICP are in a second menu under Settings, with a link to the help guide.
+The same bar is on every page: Calls, Leads, Pipeline, Contacts, Campaigns, Settings and Logout. Contacts opens Partners. The Board and List buttons switch between Pipeline and Deals and keep the tag and lost filters. Services, Stages, Deal fields, Automations, Tags, Lost reasons, Offers and ICP are in a second menu under Settings, next to Activity and a link to the help guide.
 
 The search box in the bar finds partners, leads, deals and campaigns by name, company, email or phone number, and deals by their card title. Press `/` (when you are not typing in a field) or Ctrl+K (Cmd+K on a Mac) to go to it. Results appear as you type: move with the up and down arrows, open one with Enter, close the list with Escape. Enter in the box opens the results as a page. Every word you type must match, so "jane acme" finds Jane at Acme. Spaces and brackets in phone numbers don't matter, and 0412 345 678 finds +61 412 345 678. Lost and merged records and archived campaigns are included with a label, after the open ones.
 
@@ -25,6 +25,7 @@ The search box in the bar finds partners, leads, deals and campaigns by name, co
 - **Deals** — the same deals as a list. Due and overdue follow-ups show here.
 - **Leads** — people you are still researching. Open a lead to add notes, or turn it into a deal when you want to pursue it.
 - **Campaigns** — a planned push with one audience, one offer, and one opener. Deals and leads join a campaign when they have its tag (`campaign:` plus the slug). The list shows status, deadline, how much of the target is done, whether the pace is ahead or behind, and win/loss. Open a campaign to read the script, the counts, and the deals. Start calls from there to phone the campaign. Notes about one lead stay on that lead. The period table can be grouped by week, month, or year. Hover a number to see what went into it. Weeks start on Monday, and the dates use the timezone chosen when the CRM was installed.
+- **Activity** — what was logged on every record, newest first, with a link to each one. Show everything, or only what agents did, what you did, or what the system did. Most edits to a record's details are not logged, so they are not here.
 - **Services** — what you sell.
 - **Stages** — the columns on the board, and what each one does.
 - **Deal fields** — your own details to record on deals, such as a room or a start date. Pick the type, which services it is for, whether it is required, and whether it shows on the pipeline card. One text field can be the card title, which names the deal on the board, the deals list and the partner page. A contact can then have several open deals for the same service, as long as their titles differ. Archiving a field hides it and keeps what was entered.
@@ -41,6 +42,16 @@ A new install starts with seven stages: New, Contacted, Qualified, Nurture, Prop
 
 A deal can have a next step and a date. When that date is today or earlier, the deal shows as due. Once a day the CRM writes a note on the timeline for each one that is due. Lost deals are skipped. "Today" uses the timezone chosen when the CRM was installed.
 
+## Who did what
+
+Each entry on a timeline says who made it:
+
+- **You**, for something you did in the CRM.
+- The name of an API key followed by "(agent)", for anything done with that key. The name stays after you delete the key. Give each agent or import its own key, so you can tell them apart.
+- **System**, for what the CRM does by itself, such as the daily follow-up check or an automation. If someone's action set it off, the entry names them.
+
+Entries from before this was added show no name. The label Update marks text the CRM wrote about a change, such as a stage move, whoever made it.
+
 ## Dates and times
 
 Something from the last day shows as "2 hours ago". Older entries show the date, such as "27 Dec", with the year when it is not this year. Hover to see the full date and time, in the timezone chosen when the CRM was installed. A follow-up date or a deadline is a plain date and is the same in every timezone.
@@ -49,13 +60,21 @@ Something from the last day shows as "2 hours ago". Older entries show the date,
 
 Calls are ordered by a score out of 100. The points come from the deal value, where the contact came from, how complete the contact details are, and how recently the stage changed. The formula does not change on its own, and it does not decide who you should pursue.
 
-Each call has a one-tap outcome button:
+Each call has an outcome button. The first three apply on one tap; Won and Lost ask first:
 
 - **No answer** — leaves the deal where it is, so it comes back up in today's call list for a same-day retry.
 - **Warm** — the contact is interested but not ready yet. Moves the deal into nurture.
 - **Meeting Scheduled** — you have a meeting booked. Moves the deal to the Proposal stage.
-- **Won** — the contact became a customer. Moves the deal to the Won stage.
-- **Lost** — the contact is not interested. Moves the deal to the Lost stage.
+- **Won** — the contact became a customer. Asks you to confirm, because it can notify another tool, then moves the deal to the Won stage.
+- **Lost** — the contact is not interested. Asks for a lost reason, then takes the deal off the open board.
+
+## Messages and undo
+
+After you save, move or delete something, a message at the top of the page says what was done and to which record. If something was not saved, the message says so, and a card you moved goes back to its column.
+
+After a move the message can offer **Undo**. It puts the deal back in its old stage and place, and replaces the timeline entries from the move with one line that says it was undone. Undo is not offered when the move notified another tool or ran an automation, because those can't be taken back. It stops working once the deal has been changed again, or after an hour.
+
+Won and Lost ask first everywhere: the call list, the call page, the pipeline and the partner page. Lost always needs one of your lost reasons.
 
 ## What an agent can do
 

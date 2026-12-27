@@ -128,6 +128,7 @@ def test_call_outcome_htmx_from_call_view_returns_fragment(logged_in_client, db)
         f"/actions/deals/{deal_id}/call-outcome",
         data={
             "outcome": "won",
+            "confirm": "won",
             "note": "Signed today",
             "next": "call_view",
             "csrf_token": generate_csrf_token(logged_in_client.cookies.get("session")),

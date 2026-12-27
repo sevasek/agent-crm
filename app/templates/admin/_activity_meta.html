@@ -1,0 +1,2 @@
+{# When it happened and who did it. `a` is an activity; one from before authors were recorded shows only the time. #}
+<div class="meta">{{ a.occurred_at|when }}{% if a.actor_type %} · {{ a|actor }}{% endif %}</div>

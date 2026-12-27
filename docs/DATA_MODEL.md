@@ -282,7 +282,27 @@ The timeline, one row per interaction.
 | `type` | TEXT NOT NULL | `call`, `email`, `meeting`, `note`, `system` or `research`. Anything else falls back to `note`. |
 | `body` | TEXT | |
 | `source_url` | TEXT | http/https only, max 2,000 characters. Used on research notes. |
+| `actor_type` | TEXT | Who did it: `user` (signed in to the web app), `agent` (any API key) or `system`. NULL on rows from before migration 20: their author was not recorded. |
+| `actor_id` | INTEGER | `users.id` or `api_keys.id`. NULL for the system. Not an FK, because a key can be deleted. |
+| `actor_name` | TEXT | The user's name (else their email) or the key's label, copied when the row is written, so it stays after the key is renamed or deleted. |
+| `set_off_by` | TEXT | On a `system` row, the name of the user or key whose action set it off. NULL for a scheduled job, an import or a script. |
 | `occurred_at`, `created_at` | TEXT | |
+
+The system is the actor for what the app does by itself: stage automations, nurture and
+deal-won webhook results, the daily follow-up check, imports and scripts. A stage move or a
+conversion belongs to whoever asked for it, even though its `type` is `system`.
+
+`/api/v1` returns this on every activity as
+`"actor": {"type": "agent", "name": "Claude", "set_off_by": null}`, or `"actor": null` when
+the author was not recorded. It is read-only: it comes from the key that made the request, and
+sending it to `POST /api/v1/activities` is a 422.
+
+Undoing a stage move or call outcome in the web app (`undo_move` in
+`app/services/deals.py`) deletes the rows that move wrote and adds one `system`
+row, `Undone: ...`, that quotes them, so campaign numbers and call scores do
+not count it. It also restores `stage`, `closed_at`, `board_position` and the
+lost fields. It is refused when `deals.updated_at` has changed since the move,
+and not offered when the move ran a webhook or an automation.
 
 ### `pipeline_stages`
 
@@ -297,7 +317,7 @@ The pipeline itself, in board-column order. `deals.stage` stores the `key`.
 | `is_default` | INTEGER NOT NULL DEFAULT 0 | Where a new deal starts. Setting it clears the flag elsewhere. |
 | `is_qualified_pool` | INTEGER NOT NULL DEFAULT 0 | Deals here are candidates for the call queue. |
 | `triggers_nurture` | INTEGER NOT NULL DEFAULT 0 | Entering this stage fires the nurture webhook. |
-| `is_won`, `is_lost` | INTEGER NOT NULL DEFAULT 0 | `is_won` still closes an opportunity and can fire the deal-won webhook. `is_lost` is deprecated: lost is `active = 0` plus a lost reason. Creating a new lost stage is refused. A move into an existing lost stage also runs `mark_lost`. |
+| `is_won`, `is_lost` | INTEGER NOT NULL DEFAULT 0 | `is_won` still closes an opportunity and can fire the deal-won webhook. `is_lost` is deprecated: lost is `active = 0` plus a lost reason. Creating a new lost stage is refused. A move into an existing lost stage also runs `mark_lost`: with the reason the person picked in the web app, or "Lost stage (migrated)" through `/api/v1`. |
 | `created_at`, `updated_at` | TEXT | |
 
 Seeded once on first start, then just data. Edit it in `/admin/stages`, or with
@@ -505,6 +525,7 @@ Not removed, so a privacy erasure must handle them separately: a lead with no `p
 
 `partners.parent_id`, `deals.partner_id`, `deals.stage`, `deals.owner_key`,
 `deals.parent_deal_id`, `deals(stage, board_position)`, `activities.partner_id`, `activities.deal_id`,
+`activities(occurred_at, id)`,
 `pipeline_stages.position`, `api_keys.user_id`, `delegated_tasks.deal_id`,
 `delegated_tasks(owner, status)`, `deal_tags(tag)` (the primary key on
 `(deal_id, tag)` covers lookups by deal), `partner_tags(tag)` (the primary key

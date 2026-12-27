@@ -154,9 +154,9 @@
     </div>
     <div class="form-row">
         <label for="convert_stage">Stage</label>
-        <select id="convert_stage" name="stage">
+        <select id="convert_stage" name="stage"{{ invalid_attrs("convert_stage") }}>
             <option value="">Default stage</option>
-            {% for s in stages %}
+            {% for s in stages if not s.is_lost %}
             <option value="{{ s.key }}" {% if convert_form.stage == s.key %}selected{% endif %}>{{ s.label }}</option>
             {% endfor %}
         </select>
@@ -256,15 +256,16 @@
     <div class="form-row">
         <select name="type" style="width:auto;" aria-label="Note type">
             <option value="research">Research</option>
-            <option value="note">Note</option>
+            <option value="note"{% if note_form and note_form.type == "note" %} selected{% endif %}>Note</option>
         </select>
     </div>
     <div class="form-row">
         <label for="source_url">Source URL</label>
-        <input type="text" id="source_url" name="source_url" placeholder="https://…">
+        <input type="text" id="source_url" name="source_url" value="{{ note_form.source_url if note_form }}" placeholder="https://…">
     </div>
     <div class="form-row">
-        <textarea name="body" placeholder="What did you find?" aria-label="Note body"></textarea>
+        {% if note_form %}<p class="error" id="note-error" role="alert">Write a note first. Nothing was added.</p>{% endif %}
+        <textarea name="body" placeholder="What did you find?" aria-label="Note body" required{% if note_form %} aria-invalid="true" aria-describedby="note-error"{% endif %}></textarea>
     </div>
     <button type="submit">Add note</button>
 </form>
@@ -273,7 +274,7 @@
     <span class="pill">{{ a.type | words }}</span>
     {{ a|activity_text }}
     {% if a.source_url %}<div><a href="{{ a.source_url }}" rel="noopener">{{ a.source_url }}</a></div>{% endif %}
-    <div class="meta">{{ a.occurred_at|when }}</div>
+    {% include "admin/_activity_meta.html" %}
 </div>
 {% else %}
 <p class="muted">No research notes yet.</p>

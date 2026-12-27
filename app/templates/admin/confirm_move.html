@@ -1,0 +1,6 @@
+{% extends "base.html" %}
+{% block title %}Mark as {{ question }} — crm{% endblock %}
+{% block content %}
+{% set heading_tag = "h1" %}
+{% include "admin/_confirm_move.html" %}
+{% endblock %}

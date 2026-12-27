@@ -18,6 +18,8 @@ from datetime import date, datetime
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from app.database import get_db
+from app.services.activities import insert_activity
+from app.services.actor import as_system
 from app.services.auth import sanitize_text
 from app.services.deals import list_deals
 from app.services import pipeline_stages
@@ -186,6 +188,7 @@ def _already_logged(db, deal_id: int, action_date: date, status: str) -> bool:
     return row is not None
 
 
+@as_system()
 def run_staleness_gate(today=None):
     """Log a one-shot activity per due/overdue deal and return the current set.
 
@@ -208,14 +211,9 @@ def run_staleness_gate(today=None):
             db.execute("BEGIN IMMEDIATE")
             if _already_logged(db, deal["id"], action_date, status):
                 continue
-            db.execute(
-                """INSERT INTO activities (partner_id, deal_id, type, body)
-                   VALUES (?, ?, 'system', ?)""",
-                (
-                    deal["partner_id"],
-                    deal["id"],
-                    sanitize_text(body, max_len=4000, allow_newlines=True),
-                ),
+            insert_activity(
+                db, deal["partner_id"], deal["id"], "system",
+                sanitize_text(body, max_len=4000, allow_newlines=True),
             )
             db.commit()
         logged_ids.append(deal["id"])

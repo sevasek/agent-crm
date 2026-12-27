@@ -43,6 +43,7 @@
                 <option value="{{ s.key }}" {% if d.stage == s.key %}selected{% endif %}>{{ s.label }}</option>
                 {% endfor %}
             </select>
+            <noscript><button type="submit">Move</button></noscript>
         </form>
         {% endif %}
     </div>

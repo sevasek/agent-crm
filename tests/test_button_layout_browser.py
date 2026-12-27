@@ -163,6 +163,8 @@ CONTRAST_JS = """(els) => {
     what: `${e.tagName} ${e.className} ${e.name || ''} ${e.textContent.trim().slice(0, 20)}`,
     text: ratio(px(s.color), bg(e)),
     border: parseFloat(s.borderTopWidth) ? ratio(px(s.borderTopColor), bg(e.parentElement)) : 0,
+    inner: ratio(px(s.borderTopColor), bg(e)),
+    edge: px(s.borderTopColor).slice(0, 3),
     tick: ratio(px('#fff'), bg(e)),
     bg: bg(e).slice(0, 3),
   }; });
@@ -196,16 +198,54 @@ def test_the_open_partner_picker_is_readable(page, scheme):
 
 
 @pytest.mark.parametrize("scheme", ["light", "dark"])
+def test_a_field_with_an_error_stands_out(page, scheme):
+    """A plain field and the partner picker, at rest and in use: outlined in
+    the error colour, visible against the page and against the field."""
+    create_partner("Jane Doe")
+    page.emulate_media(color_scheme=scheme, reduced_motion="reduce")
+    page.goto("/crm/deals/new")
+    # Nothing chosen, past the browser's own check: the server rejects it.
+    with page.expect_navigation():
+        page.eval_on_selector("#partner_id", "e => { e.form.noValidate = true; e.form.requestSubmit(); }")
+    page.wait_for_selector('.ts-control[aria-invalid="true"]')  # built by app.js
+
+    def check(selector):
+        page.wait_for_timeout(300)  # Pico fades colours in
+        found = page.eval_on_selector_all(f'{selector}[aria-invalid="true"]', CONTRAST_JS)
+        assert found, selector
+        error = page.evaluate("""() => { const p = document.createElement('p');
+            p.style.cssText = 'color: var(--error); border: 1px solid'; document.body.append(p);
+            const [shown] = (%s)([p]); p.remove(); return shown.edge; }""" % CONTRAST_JS)
+        for item in found:
+            assert item["edge"] == error, item
+            assert item["border"] >= 3 and item["inner"] >= 3, item
+
+    check("#service_id")
+    page.focus("#service_id")
+    check("#service_id")
+    check(".ts-control")
+    page.click(".ts-control")
+    page.wait_for_selector(".ts-wrapper.dropdown-active")
+    check(".ts-control")
+    check(".dropdown-input")
+    # Pico's error icon would be tiled behind the text.
+    assert page.eval_on_selector(".dropdown-input", "e => getComputedStyle(e).backgroundImage") == "none"
+
+
+@pytest.mark.parametrize("scheme", ["light", "dark"])
 def test_ticked_boxes_are_visible(page, scheme):
     page.emulate_media(color_scheme=scheme, reduced_motion="reduce")
     page.goto("/definitions/icp")
     box = page.locator("input[type=checkbox]:checked").last
-    for focused in (False, True):
-        if focused:
-            box.focus()
-        page.wait_for_timeout(300)
-        shown = box.evaluate(f"e => ({CONTRAST_JS})([e])")[0]
-        assert shown["tick"] >= 3 and shown["border"] >= 3, (focused, shown)
+    for invalid in (False, True):
+        if invalid:
+            box.evaluate("e => { e.blur(); e.setAttribute('aria-invalid', 'true'); }")
+        for focused in (False, True):
+            if focused:
+                box.focus()
+            page.wait_for_timeout(300)
+            shown = box.evaluate(f"e => ({CONTRAST_JS})([e])")[0]
+            assert shown["tick"] >= 3 and shown["border"] >= 3, (invalid, focused, shown)
 
 
 def test_a_browser_without_light_dark_stays_readable_in_dark_mode(page):

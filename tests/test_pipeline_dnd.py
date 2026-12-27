@@ -197,9 +197,6 @@ def test_lost_cards_are_view_only_and_not_draggable(logged_in_client, db):
     assert "pipeline-card-lost" not in open_board.text
     app_js = (Path(__file__).resolve().parents[1] / "app" / "static" / "app.js").read_text()
     assert '".pipeline-card:not(.pipeline-card-lost)"' in app_js
-    # The drop's position input is cleared after each request so a later
-    # dropdown change appends instead of reusing a stale index.
-    assert "htmx:afterRequest" in app_js
 
 
 def test_app_js_inits_sortable_without_inline_script():

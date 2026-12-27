@@ -45,13 +45,18 @@
     var partner = document.getElementById("partner_id");
     if (!partner || typeof TomSelect === "undefined") return;
     if (partner.tomselect) return;
-    new TomSelect(partner, {
+    var picker = new TomSelect(partner, {
         plugins: ["dropdown_input"],
         allowEmptyOption: true,
         create: false,
         maxOptions: null,
         selectOnTab: true,
         placeholder: "Search partners\u2026"
+    });
+    // Tom Select hides the real select, so carry its error state across.
+    ["aria-invalid", "aria-describedby"].forEach(function (name) {
+        var value = partner.getAttribute(name);
+        if (value) picker.focus_node.setAttribute(name, value);
     });
 })();
 

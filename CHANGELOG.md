@@ -139,6 +139,15 @@ as `vX.Y.Z` and `latest`, as documented in the README.
 
 ### Fixed
 
+- A rejected form comes back with everything you typed. The deal forms lost
+  most fields on an invalid tag, parent, offer, service or custom field, and
+  the lead edit, lead convert, partner, service and partner reading forms had
+  the same fault. The message says which field is wrong, and the field is
+  marked for screen readers (#273).
+- The quick next-action form on the partner page shows an error for a date it
+  can't read and keeps the saved one, instead of clearing it (#264).
+- Saving a deal or lead no longer clears a stored next-action date such as
+  `2026/9/1`: the form shows it as `2026-09-01` (#265).
 - Tag descriptions are cleaned and capped at 300 characters in the UI and
   REST. Descriptions already stored over 300 characters are not shortened.
 - Long names cut at a length limit no longer keep a trailing space, so a

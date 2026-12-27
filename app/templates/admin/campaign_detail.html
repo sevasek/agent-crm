@@ -2,8 +2,8 @@
 {% block title %}{{ campaign.name }} — crm{% endblock %}
 {% block main_class %}container container-wide{% endblock %}
 {% block content %}
-{% macro cell(node) %}
-<span{% if node|hover %} title="{{ node|hover }}"{% endif %}>{{ node|metric }}</span>
+{% macro cell(node, is_money=false) %}
+<span{% if node|hover %} title="{{ node|hover }}"{% endif %}>{{ (node|money or "—") if is_money else node|metric }}</span>
 {% endmacro %}
 {% macro pct_cell(node) %}
 <span{% if node|hover %} title="{{ node|hover }}"{% endif %}>{{ node|points }}</span>
@@ -30,8 +30,8 @@
 {% endif %}
 <p class="muted">Tag <span class="pill pill-tag">{{ campaign.tag }}</span>
     {% if campaign.channel %} · {{ campaign.channel }}{% endif %}
-    {% if campaign.start_date %} · starts {{ campaign.start_date }}{% endif %}
-    {% if campaign.deadline %} · deadline {{ campaign.deadline }}{% endif %}
+    {% if campaign.start_date %} · starts {{ campaign.start_date|day }}{% endif %}
+    {% if campaign.deadline %} · deadline {{ campaign.deadline|day }}{% endif %}
 </p>
 
 <h2>Shared pitch</h2>
@@ -61,12 +61,12 @@
 {% if results.by_stage is mapping and results.by_stage.value %}
 <p>
     {% for key, count in results.by_stage.value.items() %}
-    <span class="pill" title="{{ results.by_stage|hover }}">{{ stage_labels.get(key, key) }} {{ count }}</span>
+    <span class="pill" title="{{ results.by_stage|hover }}">{{ key|stage_label }} {{ count }}</span>
     {% endfor %}
 </p>
 {% endif %}
 <div class="table-scroll">
-<table>
+<table class="table-num">
     <tr><th></th><th>Count</th></tr>
     <tr><td>Deals</td><td>{{ cell(results.get('deals')) }}</td></tr>
     <tr><td>Leads</td><td>{{ cell(results.get('leads')) }}</td></tr>
@@ -79,9 +79,9 @@
     <tr><td>Won</td><td>{{ cell(results.get('won')) }}</td></tr>
     <tr><td>Lost</td><td>{{ cell(results.get('lost')) }}</td></tr>
     <tr><td>Disqualified</td><td>{{ cell(results.get('disqualified')) }}</td></tr>
-    <tr><td>Won value</td><td>{{ cell(results.get('won_value')) }}</td></tr>
-    <tr><td>Lost value</td><td>{{ cell(results.get('lost_value')) }}</td></tr>
-    <tr><td>Disqualified value</td><td>{{ cell(results.get('disqualified_value')) }}</td></tr>
+    <tr><td>Won value</td><td>{{ cell(results.get('won_value'), true) }}</td></tr>
+    <tr><td>Lost value</td><td>{{ cell(results.get('lost_value'), true) }}</td></tr>
+    <tr><td>Disqualified value</td><td>{{ cell(results.get('disqualified_value'), true) }}</td></tr>
 </table>
 </div>
 <p class="muted">Leads leave out disqualified deals. Contacts, conversations, and advanced count events.</p>
@@ -103,8 +103,8 @@
     Open {{ cell(win.get('open')) }}.
     Disqualified {{ cell(win.get('disqualified')) }}
     ({% set dq = win.get('disqualification_rate') %}{% if dq is mapping and dq.value is not none %}{{ pct_cell(dq) }} of deals{% else %}—{% endif %}).
-    Won value {{ cell(win.get('won_value')) }},
-    lost value {{ cell(win.get('lost_value')) }}.
+    Won value {{ cell(win.get('won_value'), true) }},
+    lost value {{ cell(win.get('lost_value'), true) }}.
 </p>
 {% if win.lost_by_reason is mapping and win.lost_by_reason.value %}
 <table>
@@ -129,7 +129,7 @@
 <p class="muted">The campaign has not started. Required rates use the whole window. There is no actual rate yet.</p>
 {% endif %}
 <p>
-    Today {{ window.today or "—" }}
+    Today {{ window.today|day or "—" }}
     {% if window.timezone %} ({{ window.timezone }}){% endif %}.
     Elapsed {{ cell(window.get('days_elapsed')) }} days,
     remaining {{ cell(window.get('days_remaining')) }} days,
@@ -138,7 +138,7 @@
 </p>
 {% if targets %}
 <div class="table-scroll">
-<table>
+<table class="table-num">
     <tr>
         <th>Target</th>
         <th>Actual</th>
@@ -159,16 +159,16 @@
     {% set required = row.required_rate if row.required_rate is mapping else {} %}
     {% set actual_rate = row.actual_rate if row.actual_rate is mapping else {} %}
     <tr>
-        <td>{{ label }} <span class="muted">({{ cell(row.target) }})</span></td>
-        <td>{{ cell(row.actual) }}</td>
-        <td>{{ cell(row.remaining) }}</td>
+        <td>{{ label }} <span class="muted">({{ cell(row.target, key == 'won_value') }})</span></td>
+        <td>{{ cell(row.actual, key == 'won_value') }}</td>
+        <td>{{ cell(row.remaining, key == 'won_value') }}</td>
         <td>{{ pct_cell(row.percent_complete) }}</td>
-        <td>{{ cell(required.get('week')) }}</td>
-        <td>{{ cell(required.get('month')) }}</td>
-        <td>{{ cell(required.get('year')) }}</td>
-        <td>{{ cell(actual_rate.get('week')) }}</td>
-        <td>{{ cell(actual_rate.get('month')) }}</td>
-        <td>{{ cell(actual_rate.get('year')) }}</td>
+        <td>{{ cell(required.get('week'), key == 'won_value') }}</td>
+        <td>{{ cell(required.get('month'), key == 'won_value') }}</td>
+        <td>{{ cell(required.get('year'), key == 'won_value') }}</td>
+        <td>{{ cell(actual_rate.get('week'), key == 'won_value') }}</td>
+        <td>{{ cell(actual_rate.get('month'), key == 'won_value') }}</td>
+        <td>{{ cell(actual_rate.get('year'), key == 'won_value') }}</td>
         <td>
             {% if row.status %}
             <span class="pill pill-pace pill-pace-{{ row.status|replace('_', '-') }}"{% if row.status_inputs %} title="percent complete = {{ row.status_inputs.percent_complete }}, time elapsed = {{ row.status_inputs.percent_elapsed }}"{% endif %}>{{ pace_labels.get(row.status, row.status) }}</span>
@@ -176,7 +176,7 @@
             <span class="muted">—</span>
             {% endif %}
         </td>
-        <td>{{ cell(row.projection) }}</td>
+        <td>{{ cell(row.projection, key == 'won_value') }}</td>
     </tr>
     {% endif %}
     {% endfor %}
@@ -196,7 +196,7 @@
 {% set periods = metrics.periods if metrics.periods is mapping else none %}
 {% if periods and periods.rows %}
 <div class="table-scroll">
-<table>
+<table class="table-num">
     <tr>
         <th>Period</th>
         {% for key, label in target_labels %}
@@ -218,13 +218,13 @@
     {% set cumulative = row.cumulative_actual if row.cumulative_actual is mapping else {} %}
     {% set cumulative_target = row.cumulative_target if row.cumulative_target is mapping else {} %}
     <tr>
-        <td>{{ row.key }}{% if row.start %} <span class="muted">{{ row.start }} – {{ row.end }}</span>{% endif %}</td>
+        <td>{{ row.key }}{% if row.start %} <span class="muted">{{ row.start|day }} – {{ row.end|day }}</span>{% endif %}</td>
         {% for key, label in target_labels %}
         {% if key in targets %}
-        <td>{{ cell(actuals.get(key)) }}</td>
-        <td>{{ cell(required.get(key)) }}</td>
-        <td>{{ cell(cumulative.get(key)) }}</td>
-        <td>{{ cell(cumulative_target.get(key)) }}</td>
+        <td>{{ cell(actuals.get(key), key == 'won_value') }}</td>
+        <td>{{ cell(required.get(key), key == 'won_value') }}</td>
+        <td>{{ cell(cumulative.get(key), key == 'won_value') }}</td>
+        <td>{{ cell(cumulative_target.get(key), key == 'won_value') }}</td>
         {% endif %}
         {% endfor %}
         <td>{{ cell(row.won) }}</td>
@@ -244,7 +244,7 @@
 {% set undated = periods.undated if periods.undated is mapping else {} %}
 {% if undated.values()|sum %}
 <p class="muted">Undated, not inside a period:
-    {% for key, count in undated.items() if count %}{{ key }} {{ count }}{% if not loop.last %}, {% endif %}{% endfor %}.
+    {% for key, count in undated.items() if count %}{{ key|replace("_", " ") }} {{ count|money if key == "won_value" else count }}{% if not loop.last %}, {% endif %}{% endfor %}.
     Overall actual is the last cumulative actual plus these.
 </p>
 {% endif %}
@@ -258,7 +258,7 @@
 {% else %}
 <div class="table-scroll">
 <table>
-    <tr><th>Name</th><th>Type</th><th>Stage</th><th>Outcome</th><th>Value</th><th></th></tr>
+    <tr><th>Name</th><th>Type</th><th>Stage</th><th>Outcome</th><th class="num">Value</th><th></th></tr>
     {% for deal in deals %}
     <tr>
         <td>
@@ -269,9 +269,9 @@
             {% endif %}
         </td>
         <td>{% set record = deal %}{% include "admin/_record_badges.html" %}</td>
-        <td><span class="pill">{{ deal.stage }}</span></td>
+        <td><span class="pill">{{ deal.stage|stage_label }}</span></td>
         <td>{{ deal.outcome }}</td>
-        <td>{% if deal.value_estimate %}${{ "%.0f"|format(deal.value_estimate) }}{% endif %}</td>
+        <td class="num">{% if deal.value_estimate %}{{ deal.value_estimate|money }}{% endif %}</td>
         <td>
             {% if deal.type == 'opportunity' and deal.active and deal.partner_id and deal.service_id %}
             <a href="/actions/deals/{{ deal.id }}/call">Call</a>

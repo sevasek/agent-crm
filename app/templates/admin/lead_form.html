@@ -177,7 +177,7 @@
         </select>
     </div>
     <div class="form-row">
-        <label for="convert_value">Estimated value ($)</label>
+        <label for="convert_value">Estimated value ({{ user.currency }})</label>
         <input type="number" id="convert_value" name="value_estimate" step="1">
     </div>
     <div class="form-row">
@@ -269,9 +269,9 @@
 {% for a in lead.activities or [] %}
 <div class="activity">
     <span class="pill">{{ a.type }}</span>
-    {{ a.body or "" }}
+    {{ a|activity_text }}
     {% if a.source_url %}<div><a href="{{ a.source_url }}" rel="noopener">{{ a.source_url }}</a></div>{% endif %}
-    <div class="meta">{{ a.occurred_at }}</div>
+    <div class="meta">{{ a.occurred_at|when }}</div>
 </div>
 {% else %}
 <p class="muted">No research notes yet.</p>

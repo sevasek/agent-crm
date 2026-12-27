@@ -5,7 +5,9 @@ from urllib.parse import urlencode, urlsplit
 from fastapi import APIRouter, Request, Form, Depends, Query
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from fastapi.templating import Jinja2Templates
+from jinja2 import pass_context
 
+from app.dates import format_day, format_when
 from app.routers.auth import get_session_cookie, require_login, safe_return_to, set_session_cookie
 from app.services.auth import (
     bump_session_version, change_password, generate_csrf_token, is_valid_slug,
@@ -35,7 +37,7 @@ from app.services.deal_tags import (
 from app.services.deals import (
     create_deal, get_deal, list_deals, list_parent_candidates, mark_lost,
     check_offer_for_deal, restore_deal, set_deal_service, set_deal_stage, update_deal_fields, record_call_outcome,
-    validate_parent_link, CALL_OUTCOMES, UNSET, service_change_message, open_record_counts,
+    validate_parent_link, CALL_OUTCOMES, STAGE_CHANGED_PREFIX, STAGE_CHANGED_SEP, UNSET, stage_changed_body, service_change_message, open_record_counts,
 )
 from app.services.lead_records import create_lead, get_lead, list_leads, update_lead, convert_lead
 from app.services.lost_reasons import (
@@ -140,6 +142,40 @@ templates.env.filters["pct"] = _format_pct
 templates.env.filters["points"] = _format_points
 templates.env.filters["hover"] = _format_hover
 templates.env.filters["icp_label"] = _icp_label
+templates.env.filters["day"] = format_day
+templates.env.filters["when"] = format_when
+
+
+@pass_context
+def _money(context, value):
+    """An amount in the signed-in user's currency (Settings > Currency)."""
+    return offers_service.format_money(_unwrap_figure(value), context["user"]["currency"])
+
+
+@pass_context
+def _stage_label(context, key):
+    """A stage's current label, one query per request. A deleted stage shows its key."""
+    state = context["request"].state
+    labels = getattr(state, "stage_labels", None)
+    if labels is None:
+        labels = state.stage_labels = {s["key"]: s["label"] for s in pipeline_stages.list_stages()}
+    return labels.get(key, key)
+
+
+@pass_context
+def _activity_text(context, activity):
+    """An activity's body for a timeline. The stored text keeps stage keys."""
+    body = activity_display_body(activity.get("body") or "")
+    if activity.get("type") == "system" and body.startswith(STAGE_CHANGED_PREFIX):
+        old, sep, new = body.removeprefix(STAGE_CHANGED_PREFIX).partition(STAGE_CHANGED_SEP)
+        if sep:
+            return stage_changed_body(_stage_label(context, old), _stage_label(context, new))
+    return body
+
+
+templates.env.filters["money"] = _money
+templates.env.filters["stage_label"] = _stage_label
+templates.env.filters["activity_text"] = _activity_text
 
 # Plain-language help for people with no CRM/technical background — one
 # shared doc (docs/WELCOME.md), one section per object, linked by anchor.
@@ -476,7 +512,6 @@ def _company_rollup(children):
     people_activities = []
     for pid, name in names.items():
         for item in list_activities_for_partner(pid):
-            item["display_body"] = activity_display_body(item.get("body") or "")
             item["partner_name"] = name
             people_activities.append(item)
     people_activities.sort(key=lambda a: (a.get("occurred_at") or "", a["id"]), reverse=True)
@@ -492,8 +527,6 @@ def _partner_detail_context(request, user, partner, *, metric_error=None):
 
     partner_id = partner["id"]
     activities = list_activities_for_partner(partner_id)
-    for item in activities:
-        item["display_body"] = activity_display_body(item.get("body") or "")
     deals = annotate_deals(list_deals(partner_id=partner_id))
     for d in deals:
         d["campaign_links"] = campaign_links_for_tags(d.get("tags"))
@@ -757,6 +790,7 @@ def _calls_context(request, user, *, campaign="", include_new=False):
         "user": user,
         "calls": calls,
         "limit": CALL_QUEUE_LIMIT,
+        "pool_labels": [s["label"] for s in pipeline_stages.list_stages() if s["is_qualified_pool"]],
         "score_max": SCORE_MAX,
         "outcomes": CALL_OUTCOMES,
         "csrf_token": generate_csrf_token(get_session_cookie(request)),
@@ -817,8 +851,6 @@ def _call_view_context(request, user, deal_id):
         return None
 
     activities = list_activities_for_deal(deal_id)[:5]
-    for item in activities:
-        item["display_body"] = activity_display_body(item.get("body") or "")
 
     score = None
     if deal["stage"] in pipeline_stages.qualified_pool_keys():
@@ -898,6 +930,7 @@ async def create_offer_for_deal(
         return RedirectResponse(f"/actions/deals/{deal_id}/call", status_code=303)
     offer, error = offers_service.create_offer(
         name, pitch=pitch, proof_point=proof_point, price_anchor=price_anchor,
+        currency=user["currency"],
     )
     if offer:
         update_deal_fields(deal_id, offer_id=offer["id"])
@@ -1158,8 +1191,6 @@ def _edit_deal_form(request, user, deal, partner, service, form_tags=None,
     activities, tasks = [], []
     if deal:
         activities = list_activities_for_deal(deal["id"])
-        for item in activities:
-            item["display_body"] = activity_display_body(item.get("body") or "")
         tasks = list_tasks(deal_id=deal["id"])
     company = get_partner(partner["parent_id"]) if partner and partner.get("parent_id") else None
     ctx = {
@@ -1756,7 +1787,7 @@ async def create_offer_submit(
     request: Request,
     name: str = Form(""), pitch: str = Form(""), proof_point: str = Form(""),
     price_anchor: str = Form(""), is_default: str = Form(""), active: str = Form(""),
-    service_id: str = Form(""), price: str = Form(""), currency: str = Form("USD"),
+    service_id: str = Form(""), price: str = Form(""), currency: str = Form(""),
     description: str = Form(""),
     csrf_token: str = Form(...), user=Depends(require_login),
 ):
@@ -1767,7 +1798,7 @@ async def create_offer_submit(
         is_default=bool(is_default), active=bool(active),
         service_id=_offer_form_service_id(service_id),
         price=_offer_form_price(price),
-        currency=currency or "USD",
+        currency=currency or user["currency"],
         description=description,
     )
     if error:
@@ -2940,9 +2971,6 @@ async def campaign_detail(
         "period": grain,
         "target_labels": TARGET_LABELS,
         "pace_labels": PACE_LABELS,
-        "stage_labels": {
-            stage["key"]: stage["label"] for stage in pipeline_stages.list_stages()
-        },
         "untouched_count": 0 if archived else len(untouched_open_deals(campaign["slug"])),
         "unarchived_status": UNARCHIVED_STATUS,
         "csrf_token": generate_csrf_token(get_session_cookie(request)),

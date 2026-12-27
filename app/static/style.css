@@ -443,6 +443,9 @@ table { width: 100%; border-collapse: collapse; margin: 1rem 0; }
 th, td { text-align: left; padding: 0.5rem; border-bottom: 1px solid var(--border); }
 th { color: var(--muted); font-weight: 600; font-size: 0.85rem; text-transform: uppercase; }
 td.nowrap { white-space: nowrap; }
+/* Amounts line up on the right: one cell, or every column after the first. */
+.num, .num input[type=number],
+.table-num :is(th, td):not(:first-child) { text-align: right; font-variant-numeric: tabular-nums; }
 
 .form-row { margin-bottom: 1rem; }
 .form-row label { display: block; font-weight: 600; margin-bottom: 0.25rem; font-size: 0.9rem; }
@@ -636,6 +639,8 @@ code { background: var(--bg-alt); padding: 0.1rem 0.4rem; border-radius: 3px; fo
 .table-scroll { overflow-x: auto; }
 .wide-form-table td input[type=text], .wide-form-table td select { min-width: 8rem; }
 .wide-form-table td input[type=number] { min-width: 4rem; }
+.wide-form-table td.num input[type=number] { min-width: 6.5rem; }
+.wide-form-table td input[name=currency] { min-width: 5.5rem; }
 .call-view-outcome-form { flex-direction: column; align-items: stretch; }
 .call-view-outcome-form button, .call-view-outcome-form input[type=text] { width: 100%; }
 

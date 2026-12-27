@@ -1,8 +1,10 @@
 """Sales offers: what you're pitching on a call — a one-line value prop,
-a proof point, and a priced USD figure. Deals reference one via
+a proof point, and a price in the offer's own currency. Deals reference one via
 `deals.offer_id`. Configurable rather than hardcoded, same reasoning as the
 pipeline stages.
 """
+
+import math
 
 from app.database import get_db, row_to_dict
 from app.services.auth import sanitize_text
@@ -53,18 +55,30 @@ STARTER_OFFERS = (
 )
 
 
-def _aud_anchor(price):
-    if price is None:
-        return None
+# Every dollar shows as "$": an install works in one currency, and forms name
+# its code. A currency not listed here shows its code ("CHF 1,200").
+_CURRENCY_SYMBOLS = {
+    "USD": "$", "AUD": "$", "NZD": "$", "CAD": "$", "SGD": "$",
+    "EUR": "€", "GBP": "£", "JPY": "¥",
+}
+# ISO 4217 currencies with no minor unit.
+_ZERO_DECIMAL = frozenset(
+    "BIF CLP DJF GNF ISK JPY KMF KRW PYG RWF UGX VND VUV XAF XOF XPF".split()
+)
+
+
+def format_money(value, currency: str = CURRENCY_DEFAULT) -> str:
+    """"€25,000", or "€25,000.50" when there are cents. Blank or invalid is ""."""
     try:
-        number = float(price)
+        number = float(value)
     except (TypeError, ValueError):
-        return None
-    if number < 0:
-        return None
-    if number == int(number):
-        return f"${int(number)}"
-    return f"${number:.2f}"
+        return ""
+    if not math.isfinite(number):
+        return ""
+    currency = (currency or CURRENCY_DEFAULT).upper()
+    digits = f"{abs(number):,.{0 if currency in _ZERO_DECIMAL else 2}f}".removesuffix(".00")
+    sign = "-" if number < 0 and digits != "0" else ""
+    return f"{sign}{_CURRENCY_SYMBOLS.get(currency, currency + ' ')}{digits}"
 
 
 def _clean_currency(value):
@@ -157,7 +171,7 @@ def create_offer(name: str, *, pitch: str = "", proof_point: str = "", price_anc
         return existing, None
     price = _clean_price(price)
     currency = _clean_currency(currency)
-    price_anchor = sanitize_text(price_anchor, max_len=100) or _aud_anchor(price)
+    price_anchor = sanitize_text(price_anchor, max_len=100) or format_money(price, currency)
     with get_db() as db:
         if is_default:
             db.execute("UPDATE offers SET is_default = 0")
@@ -210,7 +224,8 @@ def update_offer(offer_id, **fields):
     if "price" in updates:
         updates["price"] = _clean_price(updates["price"])
         if "price_anchor" not in fields and updates["price"] is not None:
-            updates["price_anchor"] = _aud_anchor(updates["price"])
+            updates["price_anchor"] = format_money(
+                updates["price"], updates.get("currency", offer["currency"]))
     if "service_id" in updates:
         service_id = updates["service_id"]
         if service_id in (None, "", 0):

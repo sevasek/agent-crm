@@ -31,7 +31,7 @@
     <tr>
         <td><a href="/crm/campaigns/{{ row.campaign.id }}">{{ row.campaign.name }}</a></td>
         <td><span class="pill">{{ row.campaign.status }}</span></td>
-        <td>{{ row.campaign.deadline or "—" }}</td>
+        <td>{{ row.campaign.deadline|day or "—" }}</td>
         <td><span{% if row.summary.pct_title %} title="{{ row.summary.pct_title }}"{% endif %}>{{ row.summary.pct_complete|points }}</span></td>
         <td>
             {% if row.summary.pace %}

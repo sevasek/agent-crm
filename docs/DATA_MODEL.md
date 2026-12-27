@@ -330,11 +330,11 @@ What you pitch on a call.
 | `is_default` | INTEGER NOT NULL DEFAULT 0 | New deals start on it. Setting it clears the flag elsewhere. |
 | `pitch` | TEXT | The 30-second open. |
 | `proof_point` | TEXT | One concrete result to cite. |
-| `price_anchor` | TEXT | Free text said aloud on a call ("$500/mo"), not computed against. |
+| `price_anchor` | TEXT | Free text said aloud on a call ("$500/mo"), not computed against. Left blank on a new offer, it is filled from `price` in the offer's `currency` ("€1,500"). |
 | `active` | INTEGER NOT NULL DEFAULT 1 | Inactive offers stay on old deals but leave the pickers. |
 | `service_id` | INTEGER | FK to `services(id)`. |
 | `price` | REAL | Numeric price. |
-| `currency` | TEXT | Defaults to `USD`. |
+| `currency` | TEXT | Defaults to `USD` in the API. An offer added in the web UI starts with the signed-in user's currency. |
 | `description` | TEXT | |
 | `created_at`, `updated_at` | TEXT | |
 

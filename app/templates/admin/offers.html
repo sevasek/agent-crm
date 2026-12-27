@@ -9,7 +9,7 @@
 <div class="table-scroll">
 <table class="wide-form-table">
     <tr>
-        <th>Name</th><th>Service</th><th>Price (USD)</th><th>Currency</th>
+        <th>Name</th><th>Service</th><th class="num">Price</th><th>Currency</th>
         <th>Description</th><th>Pitch</th><th>Proof</th><th>Anchor</th>
         <th>Default</th><th>Active</th><th style="min-width:9rem;">In use</th><th></th>
     </tr>
@@ -25,8 +25,8 @@
                 {% endfor %}
             </select>
         </td>
-        <td><input type="number" name="price" step="0.01" min="0" value="{% if o.price is not none %}{{ o.price }}{% endif %}" form="offer-edit-{{ o.id }}" aria-label="Price (USD)"></td>
-        <td><input type="text" name="currency" value="{{ o.currency or 'USD' }}" form="offer-edit-{{ o.id }}" size="4" aria-label="Currency"></td>
+        <td class="num"><input type="number" name="price" step="0.01" min="0" value="{% if o.price is not none %}{{ o.price }}{% endif %}" form="offer-edit-{{ o.id }}" aria-label="Price"></td>
+        <td><input type="text" name="currency" value="{{ o.currency or '' }}" form="offer-edit-{{ o.id }}" size="4" aria-label="Currency"></td>
         <td><input type="text" name="description" value="{{ o.description or '' }}" form="offer-edit-{{ o.id }}" aria-label="Description"></td>
         <td><input type="text" name="pitch" value="{{ o.pitch or '' }}" form="offer-edit-{{ o.id }}" aria-label="Pitch"></td>
         <td><input type="text" name="proof_point" value="{{ o.proof_point or '' }}" form="offer-edit-{{ o.id }}" aria-label="Proof point"></td>
@@ -62,12 +62,12 @@
         </select>
     </div>
     <div class="form-row">
-        <label for="price">Price (USD)</label>
+        <label for="price">Price</label>
         <input type="number" id="price" name="price" step="0.01" min="0" placeholder="350">
     </div>
     <div class="form-row">
         <label for="currency">Currency</label>
-        <input type="text" id="currency" name="currency" value="USD">
+        <input type="text" id="currency" name="currency" value="{{ user.currency }}">
     </div>
     <div class="form-row">
         <label for="description">Description</label>
@@ -83,7 +83,7 @@
     </div>
     <div class="form-row">
         <label for="price_anchor">Price anchor</label>
-        <input type="text" id="price_anchor" name="price_anchor" placeholder="e.g. $350 — filled from price if blank">
+        <input type="text" id="price_anchor" name="price_anchor" placeholder="e.g. {{ 350|money }} — filled from price if blank">
     </div>
     <div class="form-row">
         <label><input type="checkbox" name="is_default"> Default for new deals</label>

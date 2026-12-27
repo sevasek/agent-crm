@@ -71,10 +71,26 @@ templates.env.tests["dialable"] = has_callable_phone
 
 
 def _date_input(value):
-    """Filter for <input type="date">, which shows nothing (and so saves
-    nothing) unless its value is YYYY-MM-DD. Other text is left as it is."""
+    """A stored or posted date as YYYY-MM-DD. Unreadable text is left as it is."""
     parsed = parse_action_date(value)
     return parsed.isoformat() if parsed else (value or "")
+
+
+def _unreadable_date(value):
+    return bool(str(value or "").strip()) and parse_action_date(value) is None
+
+
+def _next_action_date_update(posted, saved=None):
+    """({"next_action_date": ...}, error) for a deal or lead form.
+
+    An unreadable date that was already stored and comes back unchanged is
+    left out of the update, so it can't block or be lost in another edit.
+    """
+    if not _unreadable_date(posted):
+        return {"next_action_date": _date_input((posted or "").strip()) or None}, None
+    if "".join(posted.split()) == "".join(str(saved or "").split()):
+        return {}, None
+    return {}, "Dates must be YYYY-MM-DD."
 
 
 @pass_context
@@ -86,6 +102,7 @@ def _invalid_attrs(context, field_id):
 
 
 templates.env.filters["date_input"] = _date_input
+templates.env.tests["unreadable_date"] = _unreadable_date
 templates.env.globals["invalid_attrs"] = _invalid_attrs
 
 
@@ -539,6 +556,12 @@ def _company_rollup(children):
     }
 
 
+_METRIC_ERROR_FIELDS = {
+    "invalid_metric_key": ("metric_key",), "invalid_source": ("source",),
+    "invalid_value": ("numeric_value",), "invalid_captured_at": ("captured_at",),
+}
+
+
 def _partner_detail_context(request, user, partner, *, metric_error=None, metric_form=None,
                             next_action_form=None):
     from app.services.campaigns import campaign_links_for_tags
@@ -575,6 +598,7 @@ def _partner_detail_context(request, user, partner, *, metric_error=None, metric
         "metric_history": recent_snapshots(partner_id, limit=10),
         "company_latest_metrics": company_latest or [],
         "metric_error": METRIC_ERROR_MESSAGES.get(metric_error, metric_error) if metric_error else None,
+        "error_fields": _METRIC_ERROR_FIELDS.get(metric_error, ()),
         "metric_form": metric_form or {},
         "next_action_form": next_action_form or {},
         "csrf_token": generate_csrf_token(get_session_cookie(request)),
@@ -1383,11 +1407,14 @@ async def new_deal_submit(
     )
     if custom_error:
         return invalid(*_custom_field_error(custom_error))
+    date_update, date_error = _next_action_date_update(next_action_date)
+    if date_error:
+        return invalid(date_error, "next_action_date")
     create_deal(
         parsed_partner_id, parsed_service_id, source=source,
         value_estimate=float(value_estimate) if value_estimate else None,
         pain_points=pain_points, goals=goals,
-        next_action=next_action, next_action_date=next_action_date or None,
+        next_action=next_action, **date_update,
         owner_key=owner_key, external_ref=external_ref,
         parent_deal_id=cleaned_parent,
         tags=parsed_tags or None,
@@ -1453,6 +1480,9 @@ async def edit_deal_submit(
     )
     if parent_error:
         return invalid(_parent_form_error(parent_error), "parent_deal_id")
+    date_update, date_error = _next_action_date_update(next_action_date, deal.get("next_action_date"))
+    if date_error:
+        return invalid(date_error, "next_action_date")
     raw_value = value_estimate.strip()
     if not raw_value:
         value = None
@@ -1467,7 +1497,7 @@ async def edit_deal_submit(
         "pain_points": pain_points,
         "goals": goals,
         "next_action": next_action,
-        "next_action_date": (next_action_date or "").strip()[:10] or None,
+        **date_update,
         "owner_key": owner_key,
         "external_ref": external_ref,
         "parent_deal_id": cleaned_parent,
@@ -1594,23 +1624,22 @@ async def save_deal_next_action(
 ):
     deal = get_deal(deal_id)
     if deal and validate_csrf_token(csrf_token, get_session_cookie(request)):
-        parsed = parse_action_date(next_action_date)
         partner = get_partner(deal["partner_id"]) if deal["partner_id"] else None
-        if next_action_date.strip() and not parsed and partner:
+        # No `saved`: this form edits only the next action, so an unreadable
+        # date is always an error here.
+        date_update, date_error = _next_action_date_update(next_action_date)
+        if date_error and partner:
             return templates.TemplateResponse(
                 request, "admin/partner_detail.html",
                 _partner_detail_context(request, user, partner, next_action_form={
                     "deal_id": deal_id, "next_action": next_action,
                     "next_action_date": next_action_date,
-                    "error": "Dates must be YYYY-MM-DD. The next action was not saved.",
+                    "error": f"{date_error} The next action was not saved.",
                 }),
                 status_code=400,
             )
-        update_deal_fields(
-            deal_id,
-            next_action=next_action,
-            next_action_date=parsed.isoformat() if parsed else None,
-        )
+        if not date_error:
+            update_deal_fields(deal_id, next_action=next_action, **date_update)
     if deal:
         return RedirectResponse(f"/contacts/partners/{deal['partner_id']}", status_code=303)
     return RedirectResponse("/crm/deals", status_code=303)
@@ -2347,7 +2376,7 @@ def _lead_fields_from_form(
         "service_slug": service_slug, "source": source,
         "pain_points": pain_points, "goals": goals,
         "next_action": next_action,
-        "next_action_date": (next_action_date or "").strip()[:10],
+        "next_action_date": next_action_date,
         "owner_key": owner_key,
     }
 
@@ -2460,7 +2489,13 @@ async def new_lead_submit(
             request, user, form=fields, form_tags=tags, error=tag_error,
             error_fields=("tags",), status_code=400,
         )
-    lead, error = create_lead(**fields, tags=parsed_tags or None)
+    date_update, date_error = _next_action_date_update(next_action_date)
+    if date_error:
+        return _lead_form_page(
+            request, user, form=fields, form_tags=tags, error=date_error,
+            error_fields=("next_action_date",), status_code=400,
+        )
+    lead, error = create_lead(**{**fields, **date_update}, tags=parsed_tags or None)
     if error:
         return _lead_form_page(
             request, user, form=fields, form_tags=tags,
@@ -2514,7 +2549,16 @@ async def edit_lead_submit(
             request, user, lead=lead, form=fields, form_tags=tags,
             error=tag_error, error_fields=("tags",), status_code=400,
         )
-    _updated, error = update_lead(lead_id, fill_empty_only=False, tags=parsed_tags or [], **fields)
+    date_update, date_error = _next_action_date_update(next_action_date, lead.get("next_action_date"))
+    if date_error:
+        return _lead_form_page(
+            request, user, lead=lead, form=fields, form_tags=tags,
+            error=date_error, error_fields=("next_action_date",), status_code=400,
+        )
+    updates = {k: v for k, v in fields.items() if k != "next_action_date"}
+    _updated, error = update_lead(
+        lead_id, fill_empty_only=False, tags=parsed_tags or [], **updates, **date_update,
+    )
     if error:
         return _lead_form_page(
             request, user, lead=get_lead(lead_id) or lead, form=fields, form_tags=tags,

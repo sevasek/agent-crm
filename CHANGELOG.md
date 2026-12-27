@@ -147,7 +147,10 @@ as `vX.Y.Z` and `latest`, as documented in the README.
 - The quick next-action form on the partner page shows an error for a date it
   can't read and keeps the saved one, instead of clearing it (#264).
 - Saving a deal or lead no longer clears a stored next-action date such as
-  `2026/9/1`: the form shows it as `2026-09-01` (#265).
+  `2026/9/1`: the form shows it as `2026-09-01`. A stored value that can't be
+  read as a date, such as `1/9/2026`, shows as text with a hint and is kept
+  until you change it. The deal and lead forms reject a new date they can't
+  read (#265).
 - Tag descriptions are cleaned and capped at 300 characters in the UI and
   REST. Descriptions already stored over 300 characters are not shortened.
 - Long names cut at a length limit no longer keep a trailing space, so a

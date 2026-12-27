@@ -2,6 +2,7 @@
 {% block title %}{{ partner.name }} — crm{% endblock %}
 {% block main_class %}container container-wide{% endblock %}
 {% block content %}
+{% import "admin/_next_action_date.html" as next_action_date %}
 <h1>{{ partner.name }} <span class="pill">{{ org_words(request).lower if partner.is_company else "person" }}</span></h1>
 <p class="muted">
     {% if partner.email %}{{ partner.email }} · {% endif %}
@@ -34,7 +35,7 @@
 
 <h2>Intel</h2>
 <p class="muted">Timestamped readings for this partner. A new reading is kept alongside the older ones. Company metric fit rules use a company partner. When the partner is a person, they use the parent company.</p>
-{% if metric_error %}<p class="error">{{ metric_error }}</p>{% endif %}
+{% if metric_error %}<p class="error" id="form-error" role="alert">{{ metric_error }}</p>{% endif %}
 {% if latest_metrics %}
 <table>
     <tr><th>Metric</th><th>Value</th><th>Note</th><th>Source</th><th>Captured</th></tr>
@@ -70,11 +71,11 @@
     <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
     <div class="form-row">
         <label for="metric_key">Metric</label>
-        <input type="text" id="metric_key" name="metric_key" value="{{ metric_form.metric_key }}" placeholder="google-rating" aria-label="Metric key">
+        <input type="text" id="metric_key" name="metric_key"{{ invalid_attrs("metric_key") }} value="{{ metric_form.metric_key }}" placeholder="google-rating" aria-label="Metric key">
     </div>
     <div class="form-row">
         <label for="numeric_value">Number</label>
-        <input type="text" id="numeric_value" name="numeric_value" value="{{ metric_form.numeric_value }}" placeholder="4.8" aria-label="Numeric value">
+        <input type="text" id="numeric_value" name="numeric_value"{{ invalid_attrs("numeric_value") }} value="{{ metric_form.numeric_value }}" placeholder="4.8" aria-label="Numeric value">
     </div>
     <div class="form-row">
         <label for="text_value">Note</label>
@@ -82,11 +83,11 @@
     </div>
     <div class="form-row">
         <label for="source">Source</label>
-        <input type="text" id="source" name="source" value="{{ metric_form.source }}" placeholder="google-maps" aria-label="Source">
+        <input type="text" id="source" name="source"{{ invalid_attrs("source") }} value="{{ metric_form.source }}" placeholder="google-maps" aria-label="Source">
     </div>
     <div class="form-row">
         <label for="captured_at">Captured</label>
-        <input type="text" id="captured_at" name="captured_at" value="{{ metric_form.captured_at }}" placeholder="blank for now, or 2026-08-01T15:04:00Z" aria-label="Captured at">
+        <input type="text" id="captured_at" name="captured_at"{{ invalid_attrs("captured_at") }} value="{{ metric_form.captured_at }}" placeholder="blank for now, or 2026-08-01T15:04:00Z" aria-label="Captured at">
     </div>
     <button type="submit">Record snapshot</button>
 </form>
@@ -173,10 +174,12 @@
     {% if d.goals %}<br><span class="muted">Goals: {{ d.goals }}</span>{% endif %}
     {% set retry = next_action_form if next_action_form.deal_id == d.id else none %}
     {% if retry %}<p class="error" id="next-action-error" role="alert">{{ retry.error }}</p>{% endif %}
+    {% set date_id = "next_action_date_" ~ d.id %}
+    {{ next_action_date.hint((retry or d).next_action_date, date_id) }}
     <form class="next-action-form" method="post" action="/crm/deals/{{ d.id }}/next-action">
         <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
         <input type="text" name="next_action" value="{{ retry.next_action if retry else (d.next_action or '') }}" placeholder="Next action" aria-label="Next action">
-        <input type="date" name="next_action_date" value="{{ (retry or d).next_action_date | date_input }}" aria-label="Next action date"{% if retry %} aria-invalid="true" aria-describedby="next-action-error"{% endif %}>
+        {{ next_action_date.field((retry or d).next_action_date, date_id, label="Next action date", error_id="next-action-error" if retry else none) }}
         {% if d.due_status == "overdue" %}<span class="pill pill-overdue">overdue{% if d.days_overdue %} {{ d.days_overdue }}d{% endif %}</span>
         {% elif d.due_status == "due" %}<span class="pill pill-due">due today</span>{% endif %}
         <button type="submit">Save</button>

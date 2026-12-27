@@ -53,11 +53,18 @@
         selectOnTab: true,
         placeholder: "Search partners\u2026"
     });
-    // Tom Select hides the real select, so carry its error state across.
+    // Tom Select hides the real select, so carry its error state across, to the
+    // closed control and to the search box that takes focus when it opens.
+    // The search box has no name of its own: give it the control's label.
+    var search = picker.control_input;
     ["aria-invalid", "aria-describedby"].forEach(function (name) {
         var value = partner.getAttribute(name);
-        if (value) picker.focus_node.setAttribute(name, value);
+        if (!value) return;
+        picker.focus_node.setAttribute(name, value);
+        search.setAttribute(name, value);
     });
+    var label = picker.focus_node.getAttribute("aria-labelledby");
+    if (label) search.setAttribute("aria-labelledby", label);
 })();
 
 // CSP blocks inline handlers, so templates use data- attributes instead.

@@ -86,9 +86,8 @@ def _rejected(client, url, data, field):
         assert got == want, name
     fields = {field} if isinstance(field, str) else set(field)
     assert form.invalid == fields
-    if fields:
-        assert form.described == {"form-error"}
-        assert 'id="form-error"' in resp.text
+    assert all("form-error" in ids.split() for ids in form.described)
+    assert 'id="form-error"' in resp.text
     return resp.text
 
 
@@ -324,7 +323,7 @@ def test_partner_metric_form_keeps_input(logged_in_client, db):
     _rejected(logged_in_client, f"/contacts/partners/{partner}/metrics", {
         "metric_key": "google-rating", "numeric_value": "lots", "text_value": "typed",
         "source": "maps", "captured_at": "2026-08-01T15:04:00Z",
-    }, ())
+    }, "numeric_value")
 
 
 # ---- Next-action dates
@@ -342,7 +341,7 @@ def test_quick_next_action_rejects_a_bad_date_and_keeps_the_saved_one(logged_in_
     assert resp.text.count("Dates must be YYYY-MM-DD") == 1
     form = _parse(resp.text, url)
     assert form.values["next_action"] == ["Typed"]
-    assert form.invalid == {"next_action_date"} and form.described == {"next-action-error"}
+    assert form.invalid == {"next_action_date"} and form.described == {f"next-action-error next_action_date_{deal_id}-hint"}
     # The partner's other deal keeps its own values.
     assert _parse(resp.text, f"/crm/deals/{world['parent']}/next-action").values["next_action"] == [""]
     deal = get_deal(deal_id)
@@ -376,3 +375,82 @@ def test_saving_a_form_keeps_a_stored_non_iso_next_action_date(logged_in_client,
         )
         assert resp.status_code == 303
         assert load(record)["next_action_date"] == "2026-09-01"
+
+
+_UNREADABLE = ["1/9/2026", "next week", "2026-9-1T09:00", " Tuesday the 1st of September "]
+
+
+def _store_date(record_id, value):
+    with get_db() as conn:
+        conn.execute("UPDATE deals SET next_action_date = ? WHERE id = ?", (value, record_id))
+        conn.commit()
+
+
+def _edit_form_record(kind, world):
+    """(form url, page url, id, load) for a deal or a lead."""
+    if kind == "deal":
+        record = create_deal(world["partner"], world["consulting"])
+        return f"/crm/deals/{record}/edit", f"/crm/deals/{record}/edit", record, get_deal
+    record = create_lead(company_name="Saved Co")[0]["id"]
+    return f"/crm/leads/{record}/edit", f"/crm/leads/{record}", record, get_lead
+
+
+@pytest.mark.parametrize("kind", ["deal", "lead"])
+@pytest.mark.parametrize("stored", _UNREADABLE)
+def test_an_unreadable_stored_date_is_shown_and_survives_another_edit(
+    logged_in_client, world, kind, stored,
+):
+    url, page, record, load = _edit_form_record(kind, world)
+    _store_date(record, stored)
+    html = logged_in_client.get(page).text
+    values = _parse(html, url).values
+    assert values["next_action_date"] == [stored]
+    # A date input would show it as empty.
+    assert '<input type="text" id="next_action_date"' in html
+    assert 'aria-describedby="next_action_date-hint"' in html and 'id="next_action_date-hint"' in html
+    token = generate_csrf_token(logged_in_client.cookies.get("session"))
+    post = lambda **changes: logged_in_client.post(  # noqa: E731
+        url, data={"csrf_token": token, **values, **changes}, follow_redirects=False)
+    assert post(goals="typed").status_code == 303
+    assert (load(record)["goals"], load(record)["next_action_date"]) == ("typed", stored)
+
+    resp = post(next_action_date="2 Sep", goals="not saved")
+    assert resp.status_code == 400 and "Dates must be YYYY-MM-DD." in resp.text
+    form = _parse(resp.text, url)
+    assert form.invalid == {"next_action_date"} and form.values["next_action_date"] == ["2 Sep"]
+    assert (load(record)["goals"], load(record)["next_action_date"]) == ("typed", stored)
+
+    assert post(next_action_date="2026/9/2").status_code == 303
+    assert load(record)["next_action_date"] == "2026-09-02"
+    assert post(next_action_date="").status_code == 303
+    assert not load(record)["next_action_date"]
+
+
+@pytest.mark.parametrize("stored", _UNREADABLE)
+def test_quick_form_shows_an_unreadable_stored_date_and_rejects_it(logged_in_client, world, stored):
+    deal_id = create_deal(world["partner"], world["consulting"], next_action="Saved")
+    _store_date(deal_id, stored)
+    url = f"/crm/deals/{deal_id}/next-action"
+    html = logged_in_client.get(f"/contacts/partners/{world['partner']}").text
+    values = _parse(html, url).values
+    assert values["next_action_date"] == [stored]
+    assert f'<input type="text" id="next_action_date_{deal_id}"' in html
+    assert f'<input type="date" id="next_action_date_{world["parent"]}"' in html
+    assert html.count('<p class="muted" id="next_action_date_') == 1
+    resp = logged_in_client.post(url, data={
+        "csrf_token": generate_csrf_token(logged_in_client.cookies.get("session")),
+        **values, "next_action": "Typed",
+    })
+    assert resp.status_code == 400 and "Dates must be YYYY-MM-DD" in resp.text
+    assert _parse(resp.text, url).values == {"next_action": ["Typed"], "next_action_date": [stored]}
+    assert (get_deal(deal_id)["next_action"], get_deal(deal_id)["next_action_date"]) == ("Saved", stored)
+
+
+@pytest.mark.parametrize("url,data", [
+    ("/crm/deals/new", {"partner_id": "$partner", "service_id": "$consulting"}),
+    ("/crm/leads/new", {"company_name": "Typed Co"}),
+])
+def test_new_forms_reject_an_unreadable_date(logged_in_client, world, url, data):
+    data, _field, _message = _case(world, (data, "", ""))
+    _rejected(logged_in_client, url, {**data, "goals": "typed", "next_action_date": "1/9/2026"},
+              "next_action_date")

@@ -33,12 +33,19 @@ as `vX.Y.Z` and `latest`, as documented in the README.
   service or only some, be required, show on the pipeline card, or be the
   **card title**. Fields are archived, not deleted. The deal form shows
   them under Details (#203).
+- REST for custom deal fields: `GET`, `POST` and `PATCH /api/v1/deal-fields`
+  (changes need an `admin` key). `POST` and `PATCH /api/v1/deals` take
+  `custom_fields`; `GET /api/v1/deals` filters with `custom_field=key:value`,
+  repeatable. Deals return `custom_fields` and `card_title`, and
+  `GET /api/v1/catalog` returns `deal_fields`.
 - Card titles: when a title field is set, the pipeline card, deals list
   and partner page name the deal by it (for example a child's first name),
   with the contact underneath.
 - Settings → Workspace: an organisation label (singular and plural) for
   company-type partners, such as Family / Families. It changes the
-  wording on the partner pages. Default Company / Companies (#204).
+  wording on the partner pages, and `GET /api/v1/catalog` and
+  `GET /api/v1/partners/{id}` return it as `organisation_label`. Default
+  Company / Companies (#204).
 - `GET /api/v1/openapi.json`: the `/api/v1` schema behind a `read` key, because
   production hides `/openapi.json` (#251). The CLI reads it.
 - `crm` CLI (`scripts/crm.py`, stdlib only, #219): `crm <resource> <action>`

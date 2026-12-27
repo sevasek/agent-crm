@@ -14,6 +14,9 @@
             {% for c in f.choices %}
             <label><input type="checkbox" name="{{ input_id }}" value="{{ c }}"{% if v and c in v %} checked{% endif %}> {{ c }}</label>
             {% endfor %}
+            {% for c in (v or []) if c not in f.choices %}
+            <label><input type="checkbox" name="{{ input_id }}" value="{{ c }}" checked> {{ c }} (no longer a choice)</label>
+            {% endfor %}
         </fieldset>
         {% else %}
         <label for="{{ input_id }}">{{ f.label }}{% if f.required %} *{% endif %}<span class="muted">{{ scope }}</span></label>

@@ -468,7 +468,9 @@ def _assert_v13(tmp_path, deals_before, reasons_before):
             (4, "campaign:icp-hc-illawarra-2026-09"),
             (4, "clinic"),
         ]
-        assert [dict(r) for r in conn.execute("SELECT * FROM deals ORDER BY id")] == deals_before
+        # Later migrations may add columns; every value from before is kept.
+        deals_after = conn.execute("SELECT * FROM deals ORDER BY id").fetchall()
+        assert [{k: r[k] for k in old} for r, old in zip(deals_after, deals_before, strict=True)] == deals_before
         assert conn.execute("PRAGMA foreign_key_check").fetchall() == []
     pre = list((tmp_path / "backups").glob(f"pre-migrate-v11-to-v{SCHEMA_VERSION}-*.db"))
     assert pre, "expected an online backup before migrating a live v11 DB"
@@ -767,6 +769,18 @@ def test_init_db_migrates_v18_adds_deal_fields_and_workspace_settings(tmp_path, 
         migrate_019(conn)
         conn.commit()
         assert conn.execute("SELECT goals FROM deals WHERE id = 1").fetchone()[0] == "kept"
+
+
+def test_fresh_database_has_the_same_deal_field_tables_as_an_upgraded_one(tmp_path, monkeypatch):
+    path = tmp_path / "data" / "crm.db"
+    path.parent.mkdir()
+    monkeypatch.setattr("app.database.DB_PATH", str(path))
+    init_db()
+    with get_db() as conn:
+        assert get_user_version(conn) == SCHEMA_VERSION
+        assert "custom_fields" in {r[1] for r in conn.execute("PRAGMA table_info(deals)")}
+        for table in ("deal_fields", "workspace_settings"):
+            assert conn.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0] == 0
 
 
 # Schema version -> a test that upgrades a populated database into it.

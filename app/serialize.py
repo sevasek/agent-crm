@@ -172,6 +172,15 @@ def service_brief(service):
     })
 
 
+def deal_field_brief(field):
+    if not field:
+        return None
+    return json_safe({key: field[key] for key in (
+        "key", "label", "type", "choices", "service_ids", "required",
+        "show_on_card", "is_title", "position", "archived",
+    )})
+
+
 def offer_brief(offer):
     if not offer:
         return None

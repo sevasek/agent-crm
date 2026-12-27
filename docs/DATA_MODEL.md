@@ -194,7 +194,7 @@ Renaming a tag (Definitions → Tags) rewrites `deal_tags`. Renaming onto an exi
 
 ### `deal_fields`
 
-Custom deal fields an install defines (Definitions → Deal fields). Added in migration 19. Values are stored on `deals.custom_fields`. Fields are archived, never deleted.
+Custom deal fields an install defines (Definitions → Deal fields, or `/api/v1/deal-fields`). Added in migration 19. Values are stored on `deals.custom_fields`. Fields are archived, never deleted.
 
 | Column | Type | Notes |
 |---|---|---|

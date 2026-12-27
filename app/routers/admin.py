@@ -2669,6 +2669,7 @@ async def delete_tag_submit(
 _DEAL_FIELD_FORM_ERRORS = {
     "label_required": "Give the field a label.",
     "invalid_key": "The label needs to start with a letter.",
+    "duplicate_field": "There is already a field with that name. Edit it, or restore it if it is archived.",
     "invalid_type": "Pick a field type.",
     "type_locked": "A field's type can't change once it exists. Archive it and add a new field.",
     "choices_required": "Choice fields need at least one choice.",

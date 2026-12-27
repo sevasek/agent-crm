@@ -83,7 +83,7 @@ the model to copy.
   before the body is read: GET needs `read`; POST/PUT/PATCH/DELETE need `write`
   on records (partners, deals, leads, activities, campaigns, tasks) or `admin`
   on configuration (services, offers, lost reasons, ICP criteria, stage
-  automations, tag definitions, stages). The old `CRM_API_KEY` and
+  automations, tag definitions, deal fields, stages). The old `CRM_API_KEY` and
   `CRM_STAGES_API_KEY` env keys are gone. An unknown key is `401
   invalid_api_key`; a valid key with too low a scope is `403
   insufficient_scope`.
@@ -127,8 +127,9 @@ the model to copy.
   route lacks them, or if an `/api/v1` route bypasses `api_router`.
 - **Configuration resources** live in `app/routers/api_config.py`
   (`api_router(config=True)`): `/catalog`, `/services`, `/offers`, `/lost-reasons`,
-  `/icp-criteria`, `/stage-automations`, `/tags`. Refusals the web UI makes are 409s
-  with a code (`offer_in_use`, `campaign_tag`, `exists`, `duplicate_name`). A tag has no
+  `/icp-criteria`, `/stage-automations`, `/tags`, `/deal-fields` (addressed by key, archived rather
+  than deleted). Refusals the web UI makes are 409s
+  with a code (`offer_in_use`, `campaign_tag`, `exists`, `duplicate_name`, `duplicate_field`). A tag has no
   numeric id: it is addressed by slug, and its delete body is `{"deleted": {"deals": N}, "tag": slug}`.
 - **Endpoints are plain `def`** and call the service layer. No SQL in routers.
   Reuse `app/serialize.py` for response shapes. `slice_page` loads the whole

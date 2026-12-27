@@ -130,7 +130,7 @@ def _clean_service_ids(raw):
             value = int(item)
         except (TypeError, ValueError):
             return None, "invalid_service"
-        if value < 1:
+        if not 1 <= value < 2**63:
             return None, "invalid_service"
         if value not in ids:
             ids.append(value)
@@ -159,6 +159,8 @@ def define_field(key=None, *, label=None, type=None, choices=None, service_ids=N
         key = key or key_from_label(label_text)
         if not is_valid_key(key):
             return None, "invalid_key"
+        if get_field(key):
+            return None, "duplicate_field"
         if type not in FIELD_TYPES:
             return None, "invalid_type"
     elif type is not None and type != existing["type"]:
@@ -196,6 +198,8 @@ def define_field(key=None, *, label=None, type=None, choices=None, service_ids=N
         try:
             updates["position"] = int(position)
         except (TypeError, ValueError):
+            return None, "invalid_position"
+        if not -(2**63) <= updates["position"] < 2**63:
             return None, "invalid_position"
     if archived is not None:
         updates["archived"] = int(_as_flag(archived))
@@ -289,6 +293,10 @@ def validate_values(values, service_id, *, existing=None, check_required=True):
     `values` maps field key -> raw value; a None or empty value clears the
     field. Returns (merged values, error). The error is `code:field_key`,
     for example `invalid_choice:room` or `required:date_of_birth`.
+
+    A stored value may always be sent back unchanged, even when its choice
+    has been removed or the deal is moving to a service the field doesn't
+    cover, so saving the deal form never fails on a field nobody edited.
     """
     if values is None:
         values = {}
@@ -300,10 +308,14 @@ def validate_values(values, service_id, *, existing=None, check_required=True):
         field = defined.get(key)
         if not field:
             return None, f"unknown_field:{key}"
+        stored = merged.get(key)
+        if stored and field["type"] in CHOICE_TYPES:
+            kept = stored if isinstance(stored, list) else [stored]
+            field = dict(field, choices=field["choices"] + [c for c in kept if c not in field["choices"]])
         cleaned, error = _coerce(field, raw)
         if error:
             return None, f"{error}:{key}"
-        if cleaned is not None and not applies_to(field, service_id):
+        if cleaned is not None and cleaned != stored and not applies_to(field, service_id):
             return None, f"field_not_for_service:{key}"
         if cleaned is None:
             if field["required"] and applies_to(field, service_id):
@@ -323,7 +335,7 @@ def error_message(error) -> str:
     field = get_field(key) if key else None
     name = field["label"] if field else key
     return {
-        "unknown_field": f"There is no deal field {key!r}. Call list_catalog for the fields.",
+        "unknown_field": f"There is no deal field {key!r}. GET /api/v1/deal-fields lists them.",
         "invalid_value": f"{name}: that value is not valid for a {field['type_label'].lower() if field else 'this'} field.",
         "invalid_choice": f"{name}: pick one of {', '.join(field['choices']) if field else 'the defined choices'}.",
         "field_not_for_service": f"{name} does not apply to this deal's service.",
@@ -418,10 +430,9 @@ def filter_sql(filters):
             sql += (" AND EXISTS (SELECT 1 FROM json_each(deals.custom_fields, ?)"
                     " WHERE json_each.value = ?)")
             params += [json_path(key), value]
-        elif field["type"] == "yes_no":
-            sql += " AND json_extract(deals.custom_fields, ?) = ?"
-            params += [json_path(key), 1 if value else 0]
         else:
+            # float, not int: an integer over 64 bits can't be bound, and SQLite
+            # compares numbers (and JSON true/false, read as 1/0) by value.
             sql += " AND json_extract(deals.custom_fields, ?) = ?"
-            params += [json_path(key), value]
+            params += [json_path(key), float(value) if isinstance(value, (int, float)) else value]
     return sql, params, None

@@ -1,12 +1,23 @@
 """Custom deal fields (Definitions -> Deal fields), the card title, title-aware
 duplicate checks (several open deals per partner + service), and the
 configurable organisation label."""
-from app.services import deal_fields
-from app.services.auth import generate_csrf_token
+import pytest
+
+from app.services import api_keys, deal_fields
+from app.services.auth import create_user, generate_csrf_token
 from app.services.catalog import create_service
 from app.services.deals import create_deal, get_deal, get_open_deal_for_partner_service, list_deals
 from app.services.partners import create_partner
 from app.services.workspace import org_label, set_org_label
+
+
+@pytest.fixture()
+def keys(db):
+    user_id = create_user("api@example.com", "Api User", "password123")
+    return {
+        scope: {"X-API-Key": api_keys.create_api_key(user_id, scope, scope)[1]}
+        for scope in api_keys.SCOPES
+    }
 
 
 def _csrf(client):
@@ -128,6 +139,170 @@ def test_multi_choice_filter_matches_one_selection(db):
     deal_id = create_deal(partner, preschool, custom_fields=values)
     assert [d["id"] for d in list_deals(custom_fields={"days": "wed"})] == [deal_id]
     assert list_deals(custom_fields={"days": "Tue"}) == []
+
+
+def test_defining_an_existing_field_again_is_refused(db):
+    deal_fields.define_field(label="Room", type="choice", choices=["Rosa"])
+    assert deal_fields.define_field(label="Room", type="text") == (None, "duplicate_field")
+    assert deal_fields.get_field("room")["type"] == "choice"
+
+
+def test_out_of_range_numbers_are_errors_not_crashes(db):
+    assert deal_fields.define_field(label="A", type="text", position="9" * 30)[1] == "invalid_position"
+    assert deal_fields.define_field(label="A", type="text", service_ids=["9" * 30])[1] == "invalid_service"
+    deal_fields.define_field(label="Fee", type="number")
+    assert list_deals(custom_fields={"fee": "9" * 30}) == []
+
+
+def test_unchanged_values_stay_valid_after_a_choice_is_removed_or_the_service_changes(db):
+    _partner, preschool, oshc = _family_setup()
+    existing = {"date_of_birth": "2022-08-14", "room": "Rosa", "days": ["Mon", "Tue"], "fee": 5}
+    deal_fields.define_field("room", choices=["Neville"])
+    deal_fields.define_field("days", choices=["Tue", "Wed"])
+    same = {"room": "Rosa", "days": ["Mon", "Tue"], "fee": "5"}
+    for service in (preschool, oshc):
+        assert deal_fields.validate_values(
+            same, service, existing=existing, check_required=False) == (existing, None)
+    # A value the deal does not have is still checked.
+    assert deal_fields.validate_values(
+        {"room": "Attic"}, preschool, existing=existing, check_required=False)[1] == "invalid_choice:room"
+
+
+# ---------- REST ----------
+
+def test_api_defines_updates_and_lists_fields(client, keys):
+    adm = keys["admin"]
+    resp = client.post("/api/v1/deal-fields", headers=adm, json={
+        "label": "Site", "type": "choice", "choices": ["North", "South"], "show_on_card": True})
+    assert resp.status_code == 201
+    assert resp.json()["deal_field"] == {
+        "key": "site", "label": "Site", "type": "choice", "choices": ["North", "South"],
+        "service_ids": None, "required": False, "show_on_card": True, "is_title": False,
+        "position": 0, "archived": False,
+    }
+    for body, status, code in (
+        ({"label": "Site", "type": "text"}, 409, "duplicate_field"),
+        ({"label": "Other", "key": "site", "type": "text"}, 409, "duplicate_field"),
+        ({"label": "Room", "type": "choice"}, 422, "choices_required"),
+        ({"label": "Start", "type": "date", "is_title": True}, 422, "title_must_be_text"),
+        ({"label": "2027", "type": "text"}, 422, "invalid_key"),
+        ({"label": " ", "type": "text"}, 422, "label_required"),
+        ({"label": "X", "type": "text", "service_ids": [99]}, 422, "invalid_service"),
+        ({"label": "X", "type": "colour"}, 422, "validation_error"),
+    ):
+        resp = client.post("/api/v1/deal-fields", headers=adm, json=body)
+        assert (resp.status_code, resp.json()["error"]) == (status, code), body
+
+    url = "/api/v1/deal-fields/site"
+    resp = client.patch(url, headers=adm, json={"label": "Campus", "archived": True})
+    field = resp.json()["deal_field"]
+    assert field["label"] == "Campus" and field["archived"] and field["choices"] == ["North", "South"]
+    assert client.patch(url, headers=adm, json={"type": "text"}).status_code == 422
+    assert client.patch(url, headers=adm, json={}).json()["error"] == "no_fields"
+    assert client.patch("/api/v1/deal-fields/nope", headers=adm, json={"label": "X"}).status_code == 404
+    listed = client.get("/api/v1/deal-fields", headers=keys["read"]).json()
+    assert [f["key"] for f in listed["deal_fields"]] == ["site"] and listed["has_more"] is False
+    assert client.get("/api/v1/deal-fields?active_only=true", headers=keys["read"]).json()["deal_fields"] == []
+
+
+def test_api_null_service_ids_opens_a_field_to_every_service(client, keys):
+    preschool = create_service("Preschool", "preschool")
+    url = "/api/v1/deal-fields"
+    client.post(url, headers=keys["admin"], json={"label": "Room", "type": "text", "service_ids": [preschool]})
+    kept = client.patch(f"{url}/room", headers=keys["admin"], json={"required": True}).json()["deal_field"]
+    assert kept["service_ids"] == [preschool]
+    opened = client.patch(f"{url}/room", headers=keys["admin"], json={"service_ids": None}).json()["deal_field"]
+    assert opened["service_ids"] is None and opened["required"]
+
+
+def test_api_catalog_and_partner_return_fields_and_org_label(client, keys):
+    _family_setup()
+    set_org_label("Family")
+    label = {"singular": "Family", "plural": "Families"}
+    deal_fields.define_field("fee", archived=True)
+    catalog = client.get("/api/v1/catalog", headers=keys["read"]).json()
+    assert catalog["organisation_label"] == label
+    by_key = {f["key"]: f for f in catalog["deal_fields"]}
+    assert by_key["room"]["choices"] == ["Neville", "Rosa"] and "fee" not in by_key
+    family = create_partner("Whitfield family", is_company=True)
+    partner = client.get(f"/api/v1/partners/{family}", headers=keys["read"]).json()["partner"]
+    assert partner["organisation_label"] == label and partner["is_company"] is True
+
+
+def test_api_siblings_get_separate_open_deals_for_one_service(client, keys):
+    partner, _preschool, _oshc = _family_setup()
+
+    def create(name):
+        return client.post("/api/v1/deals", headers=keys["write"], json={
+            "partner_id": partner, "service_slug": "preschool",
+            "custom_fields": {"first_name": name, "date_of_birth": "2022-08-14"}})
+
+    olivia, leo, again = create("Olivia"), create("Leo"), create(" olivia ")
+    assert (olivia.status_code, leo.status_code, again.status_code) == (201, 201, 200)
+    assert again.json()["status"] == "duplicate_open_deal"
+    assert again.json()["deal"]["id"] == olivia.json()["deal"]["id"]
+    assert leo.json()["deal"]["card_title"] == "Leo"
+    assert {d["card_title"] for d in list_deals(partner_id=partner)} == {"Olivia", "Leo"}
+
+
+def test_api_custom_field_errors_name_the_problem(client, keys):
+    partner, _preschool, _oshc = _family_setup()
+    dob = {"date_of_birth": "2022-08-14"}
+    for service, values, code in (
+        ("preschool", {"first_name": "Olivia"}, "required"),
+        ("preschool", {**dob, "room": "Attic"}, "invalid_choice"),
+        ("preschool", {**dob, "nope": "x"}, "unknown_field"),
+        ("preschool", {**dob, "fee": True}, "invalid_value"),
+        ("preschool", {**dob, "fee": {"a": 1}}, "validation_error"),
+        ("oshc", {**dob, "room": "Rosa"}, "field_not_for_service"),
+    ):
+        resp = client.post("/api/v1/deals", headers=keys["write"], json={
+            "partner_id": partner, "service_slug": service, "custom_fields": values})
+        assert (resp.status_code, resp.json()["error"]) == (422, code), values
+    # Text that is not valid Unicode would be stored, then fail every later read.
+    resp = client.post(
+        "/api/v1/deals", headers={**keys["write"], "Content-Type": "application/json"},
+        content='{"partner_id": %d, "service_slug": "preschool", "custom_fields": {"first_name": "a\\ud800"}}' % partner)
+    assert resp.status_code == 422
+    assert list_deals(partner_id=partner) == []
+
+
+def test_api_update_merges_custom_fields_and_null_clears_one(client, keys):
+    partner, preschool, _oshc = _family_setup()
+    deal_id = create_deal(partner, preschool, custom_fields={
+        "first_name": "Olivia", "date_of_birth": "2022-08-14", "days": ["Mon"]})
+    url = f"/api/v1/deals/{deal_id}"
+    resp = client.patch(url, headers=keys["write"], json={"custom_fields": {"room": "neville", "days": None}})
+    assert resp.status_code == 200
+    expected = {"first_name": "Olivia", "date_of_birth": "2022-08-14", "room": "Neville"}
+    assert resp.json()["deal"]["custom_fields"] == expected
+    for values in ({"room": "Attic"}, {"date_of_birth": None}):
+        assert client.patch(url, headers=keys["write"], json={"custom_fields": values}).status_code == 422
+    assert client.patch(url, headers=keys["write"], json={"custom_fields": None}).status_code == 422
+    assert client.get(url, headers=keys["read"]).json()["deal"]["custom_fields"] == expected
+
+
+def test_api_filters_deals_by_custom_field(client, keys):
+    partner, preschool, _oshc = _family_setup()
+    first = create_deal(partner, preschool, next_action_date="2020-01-01", custom_fields={
+        "first_name": "Olivia", "room": "Rosa", "days": ["Mon", "Wed"], "sibling_enrolled": True, "fee": 120})
+    second = create_deal(partner, preschool, custom_fields={"first_name": "Leo", "room": "Rosa"})
+
+    def found(query):
+        resp = client.get(f"/api/v1/deals?{query}", headers=keys["read"])
+        assert resp.status_code == 200, resp.text
+        return {d["id"] for d in resp.json()["deals"]}
+
+    assert found("custom_field=room:rosa") == {first, second}
+    assert found("custom_field=room:Rosa&due_only=true") == {first}
+    for one in ("days:Wed", "sibling_enrolled:yes", "fee:120", "first_name:Olivia"):
+        assert found(f"custom_field=room:Rosa&custom_field={one}") == {first}, one
+    assert found("custom_field=room:Neville") == set()
+    for query, code in (("custom_field=nope:x", "unknown_field"), ("custom_field=room:Attic", "invalid_choice"),
+                        ("custom_field=room", "invalid_value"),
+                        ("custom_field=days:Mon&custom_field=days:Wed", "duplicate_filter")):
+        resp = client.get(f"/api/v1/deals?{query}", headers=keys["read"])
+        assert (resp.status_code, resp.json()["error"]) == (422, code), query
 
 
 # ---------- admin pages ----------

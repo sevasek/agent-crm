@@ -200,14 +200,13 @@ document.addEventListener("keydown", function (event) {
     });
 
     // A double-click. One call has one outcome, whichever button came second.
-    // Moving a deal away and back again is not a repeat, so a stage is only
-    // compared with the last one asked for.
+    // A dropdown never repeats: it only fires when a deal was really moved.
     function repeats(job) {
+        if (job.elt.tagName === "SELECT") return false;
         var same = [asking || current].concat(jobs).filter(function (other) {
             return other && other.path === job.path;
         });
         if (/\/call-outcome$/.test(job.path)) return same.length > 0;
-        if (job.elt.tagName === "SELECT") same = same.slice(-1);
         return same.some(function (other) {
             return JSON.stringify(other.values) === JSON.stringify(job.values);
         });
@@ -263,12 +262,16 @@ document.addEventListener("keydown", function (event) {
         sent.then(done, done);
     }
 
+    // "the change to Jane Doe", for a job or htmx's requestConfig.
+    function theChange(job) {
+        var record = job.elt.closest("[data-record]");
+        return "the change to " + (record ? record.getAttribute("data-record") : "deal #" + job.path.match(/\d+/));
+    }
+
     function notSent(job) {
         stay = true;
         putBack(job.elt);
-        var record = job.elt.closest("[data-record]");
-        show("The change to " + (record ? record.getAttribute("data-record") : "deal #" + job.path.match(/\d+/))
-            + " was not saved, because the page changed before it was sent. Try again."
+        show("Not saved: " + theChange(job) + ". The page changed before it was sent. Try again."
             + (job.values.note ? " Your note was: " + job.values.note : ""), "error");
     }
 
@@ -283,12 +286,13 @@ document.addEventListener("keydown", function (event) {
         if (!url) return;
         event.preventDefault();
         goTo = url;
-        // Saved: this is the value to go back to if a later move fails.
+        // Show what was sent, now saved, and go back to it if a later move fails.
+        // The dropdown itself may already show a move that is still waiting.
         var elt = event.detail.requestConfig.elt;
         if (elt.tagName !== "SELECT") return;
-        var saved = elt.selectedIndex;
-        Array.prototype.forEach.call(elt.options, function (option, index) {
-            option.defaultSelected = index === saved;
+        var saved = current.values.stage;
+        Array.prototype.forEach.call(elt.options, function (option) {
+            option.defaultSelected = option.selected = option.value === saved;
         });
     });
 
@@ -301,13 +305,14 @@ document.addEventListener("keydown", function (event) {
             return;
         }
         failed(event, xhr.getResponseHeader("HX-Trigger") ? "" : xhr.status >= 500
-            ? "The server had a problem, so that may not have been saved. Reload the page to check."
-            : "The server refused that, so nothing was saved. Reload the page and try again.");
+            ? "The server had a problem, so " + theChange(event.detail.requestConfig) + " may not have been saved. Reload the page to check."
+            : "The server refused " + theChange(event.detail.requestConfig) + ", so nothing was saved. Reload the page and try again.");
     });
     // sendAbort: the browser gave up on the request, as when the person presses Stop.
     ["htmx:sendError", "htmx:timeout", "htmx:sendAbort"].forEach(function (name) {
         document.addEventListener(name, function (event) {
-            failed(event, "The server did not answer, so that may not have been saved. "
+            failed(event, "The server did not answer, so " + theChange(event.detail.requestConfig)
+                + " may not have been saved. "
                 + "Check your connection, then reload the page.");
         });
     });

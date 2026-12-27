@@ -81,7 +81,7 @@ def test_web_app_records_the_user(web, deal):
     before = len(_authors(deal))
     partner_id = list_activities_for_deal(deal)[0]["partner_id"]
     web(f"/crm/deals/{deal}/stage", stage="contacted")
-    web(f"/actions/deals/{deal}/call-outcome", outcome="won", note="yes")
+    web(f"/actions/deals/{deal}/call-outcome", outcome="won", note="yes", confirm="won")
     web(f"/contacts/partners/{partner_id}/activities", type="note", body="hello")
     new = list_activities_for_partner(partner_id)[:-before]
     assert len(new) == 4  # stage, call, stage, note
@@ -136,7 +136,7 @@ def test_automation_is_the_system_and_names_who_set_it_off(web, agent, deal):
     with get_db() as conn:
         conn.execute("UPDATE delegated_tasks SET status = 'done'")
         conn.commit()
-    web(f"/crm/deals/{deal}/stage", stage="won")
+    web(f"/crm/deals/{deal}/stage", stage="won", confirm="won")
     assert _authors(deal)[-1][1:] == ("system", None, "Test User")
     assert "System, set off by Test User" in _page(web.client, f"/crm/deals/{deal}/edit")
 

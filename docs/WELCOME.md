@@ -20,6 +20,7 @@ links to the section about the thing it shows you.
 - [Lost reasons](#lost-reasons)
 - [Tags](#tags)
 - [ICP](#icp)
+- [Activity](#activity)
 - [Settings](#settings)
 - [Want more detail?](#want-more-detail)
 <!-- GENERATED:HELP-INDEX:END -->

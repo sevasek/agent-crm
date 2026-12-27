@@ -1077,13 +1077,15 @@ def _with_undo(before, change):
     # Only an open opportunity can be put back: that is all the web app moves.
     if reached_out or not moved or not before["active"] or before["type"] != "opportunity":
         return None, None
-    # Only what this person wrote: someone else, or an agent, may have added a note meanwhile.
+    # Only what this person wrote or set off: an agent may have added a note meanwhile.
     actor = current_actor()
     with get_db() as db:
         log = [row[0] for row in db.execute(
             """SELECT id FROM activities WHERE deal_id = ? AND id > ?
-               AND actor_type IS ? AND actor_id IS ? ORDER BY id""",
-            (before["id"], last_log, actor.type, actor.id),
+               AND ((actor_type IS ? AND actor_id IS ?)
+                    OR (actor_type = 'system' AND set_off_by = ?))
+               ORDER BY id""",
+            (before["id"], last_log, actor.type, actor.id, actor.name),
         ).fetchall()]
     return {
         "deal": before["id"], "stage": before["stage"], "closed_at": before["closed_at"],

@@ -40,6 +40,9 @@ docker compose exec app python scripts/seed_services.py   # optional example ser
 
 Open http://localhost:8000 and log in.
 
+The web app needs Chrome or Edge 123, Safari 17.5, Firefox 120, or later. Older
+browsers get the light colours only.
+
 ## Connect an agent
 
 Agents use the REST API (`/api/v1`; its schema is `GET /api/v1/openapi.json` with any key, since `/docs` is hidden in production) or the `crm` CLI,
@@ -99,7 +102,8 @@ on top of the prod file. In `.env`:
 - `SECRET_KEY`: a real one, not the placeholder.
 - `SECURE_COOKIES=true` and `BASE_URL=https://your.domain`.
 - `TRUSTED_PROXIES`: your proxy's IP, a CIDR (e.g. the compose network `172.18.0.0/16`), or a hostname, so rate limits use the real client IP.
-- `TZ`: decides what "today" means for follow-ups.
+- `TZ`: decides what "today" means for follow-ups, and the timezone of the
+  times shown in the web UI.
 - `CRM_PORT` and `COMPOSE_PROJECT_NAME`: set these when more than one
   instance shares a host (see [Multiple instances on one host](#multiple-instances-on-one-host)).
 

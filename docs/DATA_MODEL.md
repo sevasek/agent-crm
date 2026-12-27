@@ -190,11 +190,11 @@ The definition of each deal tag. Added in migration 16, which adds one row per d
 | `color` | TEXT | A palette slot name (`blue`, `orange`, `aqua`, `yellow`, `magenta`, `violet`), or null for the neutral pill. |
 | `created_at`, `updated_at` | TEXT | ISO timestamps. |
 
-Renaming a tag (Definitions → Tags) rewrites `deal_tags`. Renaming onto an existing tag merges: a deal with both keeps one row, and the target keeps its description and colour. Deleting a tag removes it from every deal.
+Renaming a tag (Settings → Tags) rewrites `deal_tags`. Renaming onto an existing tag merges: a deal with both keeps one row, and the target keeps its description and colour. Deleting a tag removes it from every deal.
 
 ### `deal_fields`
 
-Custom deal fields an install defines (Definitions → Deal fields, or `/api/v1/deal-fields`). Added in migration 19. Values are stored on `deals.custom_fields`. Fields are archived, never deleted.
+Custom deal fields an install defines (Settings → Deal fields, or `/api/v1/deal-fields`). Added in migration 19. Values are stored on `deals.custom_fields`. Fields are archived, never deleted.
 
 | Column | Type | Notes |
 |---|---|---|
@@ -337,11 +337,11 @@ What you pitch on a call.
 | `is_default` | INTEGER NOT NULL DEFAULT 0 | New deals start on it. Setting it clears the flag elsewhere. |
 | `pitch` | TEXT | The 30-second open. |
 | `proof_point` | TEXT | One concrete result to cite. |
-| `price_anchor` | TEXT | Free text said aloud on a call ("$500/mo"), not computed against. |
+| `price_anchor` | TEXT | Free text said aloud on a call ("$500/mo"), not computed against. Left blank on a new offer, it is filled from `price` in the offer's `currency` ("€1,500"). |
 | `active` | INTEGER NOT NULL DEFAULT 1 | Inactive offers stay on old deals but leave the pickers. |
 | `service_id` | INTEGER | FK to `services(id)`. |
 | `price` | REAL | Numeric price. |
-| `currency` | TEXT | Defaults to `USD`. |
+| `currency` | TEXT | Defaults to `USD` in the API. An offer added in the web UI starts with the signed-in user's currency. NULL on offers older than the column, read as `USD`. |
 | `description` | TEXT | |
 | `created_at`, `updated_at` | TEXT | |
 
@@ -466,7 +466,7 @@ Actions are child rows (`position`, `action_type`, `config` JSON).
 
 | `action_type` | Config | Effect |
 |---|---|---|
-| `delegated_task` | `owner`, `title`, `brief`, `due_in_days` | One task. Title and brief may use `{partner_name}`, `{deal_id}`, `{stage}`, `{service_name}`, `{service_slug}`, `{automation_name}`. |
+| `delegated_task` | `owner`, `title`, `brief`, `due_in_days` | One task. Title and brief may use `{partner_name}`, `{deal_id}`, `{stage}`, `{service_name}`, `{service_slug}`, `{automation_name}`. `{stage}` is the stage's label when the task is made; a later rename does not change existing tasks. |
 | `spawn_child_deals` | `service_ids` | Child deals, same partner, `parent_deal_id` set, `source` `automation:<automation id>`, no offer and no price. |
 
 At most one action of each type. An open task with the same title and owner,

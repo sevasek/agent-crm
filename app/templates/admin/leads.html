@@ -5,8 +5,8 @@
 <h1>Leads</h1>
 <p class="muted">A lead is someone you might contact who hasn't been confirmed yet. <a href="{{ help_url('leads') }}" target="_blank" rel="noopener">Learn more ↗</a></p>
 <p class="muted">
-    Research candidates. A lead is not in the pipeline until you convert it to an
-    opportunity. Creating a lead does not create a partner.
+    Research candidates. A lead is not in the pipeline until you turn it into a
+    deal. Creating a lead does not create a partner.
 </p>
 <form method="get" action="/crm/leads" style="margin-bottom:1rem;">
     <div class="form-row">
@@ -69,9 +69,9 @@
             {% if d.phone %}<div class="muted">{{ d.phone }}</div>{% endif %}
         </td>
         <td class="score">{% if d.fit_score is not none %}{{ d.fit_score }}{% endif %}</td>
-        <td>{{ (d.last_researched_at or "")[:16] }}{% if d.research_note_count %} ({{ d.research_note_count }}){% endif %}</td>
+        <td>{{ d.last_researched_at|when }}{% if d.research_note_count %} ({{ d.research_note_count }}){% endif %}</td>
         <td>
-            {{ d.next_action or "" }}{% if d.next_action_date %} ({{ (d.next_action_date or "")[:10] }}){% endif %}
+            {{ d.next_action or "" }}{% if d.next_action_date %} ({{ d.next_action_date|day }}){% endif %}
         </td>
         <td><a href="/crm/leads/{{ d.id }}">Open</a></td>
     </tr>

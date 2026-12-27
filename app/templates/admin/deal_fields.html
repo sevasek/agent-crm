@@ -10,7 +10,7 @@
     <tr><th>Field</th><th>Type</th><th>Choices</th><th>Services</th><th>Shown</th><th></th><th></th></tr>
     {% for f in fields %}
     <tr{% if f.archived %} class="muted"{% endif %}>
-        <td>{{ f.label }}{% if f.required %} <span class="pill">required</span>{% endif %}{% if f.archived %} <span class="pill">archived</span>{% endif %}<br><code class="muted">{{ f.key }}</code></td>
+        <td>{{ f.label }}{% if f.required %} <span class="pill">required</span>{% endif %}{% if f.archived %} <span class="pill">archived</span>{% endif %}</td>
         <td>{{ f.type_label }}</td>
         <td>{{ f.choices | join(", ") if f.choices else "" }}</td>
         <td>{{ f.service_names | join(", ") if f.service_names else "All" }}</td>

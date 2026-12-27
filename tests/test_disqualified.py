@@ -251,14 +251,14 @@ def test_lists_and_pages_say_disqualified(logged_in_client, db):
     assert "Tiny Clinic" in leads.text
 
     page = logged_in_client.get(f"/crm/deals/{disqualified_id}/edit")
-    assert "This opportunity is disqualified" in page.text
+    assert "This deal is disqualified" in page.text
     assert "pill-disqualified" in page.text
     assert "pill-lost" not in page.text
     assert "Update lost reason" in page.text
     assert "(disqualification)" in page.text
 
     lost_page = logged_in_client.get(f"/crm/deals/{lost_id}/edit")
-    assert "This opportunity is lost" in lost_page.text
+    assert "This deal is lost" in lost_page.text
     assert "pill-lost" in lost_page.text
 
     lead_page = logged_in_client.get(f"/crm/leads/{lead['id']}")
@@ -302,4 +302,4 @@ def test_admin_edits_disqualification_and_changes_reason(logged_in_client, db):
     assert fresh["lost_note"] == "Keep this note"
     assert fresh["lost_reason_id"] == get_lost_reason_by_name("Disqualified")["id"]
     page = logged_in_client.get(f"/crm/deals/{deal_id}/edit")
-    assert "This opportunity is disqualified" in page.text
+    assert "This deal is disqualified" in page.text

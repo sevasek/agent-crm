@@ -51,6 +51,10 @@ _CALL_OUTCOME_MAP = {key: (label, target) for key, label, target in CALL_OUTCOME
 STAGE_CHANGED_PREFIX = "Stage changed: "
 STAGE_CHANGED_SEP = " -> "
 
+# One line for a move that was undone, quoting the entries it replaces.
+UNDONE_PREFIX = "Undone: "
+UNDONE_SEP = "; "
+
 # Same shape as a stage change: old value, then new. Slugs, not display names,
 # so the line stays stable when a service is renamed.
 SERVICE_CHANGED_PREFIX = "Service changed: "
@@ -1120,7 +1124,7 @@ def undo_move(undo):
         ).fetchall()]
         db.execute(f"DELETE FROM activities WHERE deal_id = ? AND id IN ({marks})", log_args)
         db.commit()
-    log_activity(deal["partner_id"], "system", "Undone: " + "; ".join(undone), deal_id=deal["id"])
+    log_activity(deal["partner_id"], "system", UNDONE_PREFIX + UNDONE_SEP.join(undone), deal_id=deal["id"])
     return get_deal(deal["id"]), None
 
 

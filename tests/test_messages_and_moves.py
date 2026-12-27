@@ -120,6 +120,27 @@ def test_forms_work_straight_after_a_password_change(logged_in_client, db):
     assert _cookie_message(resp)["text"] == "Saved the currency AUD."
 
 
+def test_a_rejected_form_shows_its_error_in_the_form_only(logged_in_client, db):
+    deal_id = _deal()
+    lead, _ = create_lead(company_name="Lead Cafe", email="lead@example.com")
+    for url, sent, kept, marked in (
+        (f"/actions/deals/{deal_id}/offer/new", {"name": " ", "pitch": "Half the price"},
+         'value="Half the price"', 'id="new_offer_name"'),
+        (f"/contacts/partners/{get_deal(deal_id)['partner_id']}/activities", {"type": "call", "body": " "},
+         '<option value="call" selected>', 'aria-label="Activity note"'),
+        (f"/crm/leads/{lead['id']}/activities", {"type": "note", "body": "", "source_url": "https://example.com/a"},
+         'value="https://example.com/a"', 'aria-label="Note body"'),
+        (f"/crm/leads/{lead['id']}/convert", {"stage": "lost", "note": "Worth a try"},
+         ">Worth a try</textarea>", 'id="convert_stage"'),
+    ):
+        resp = _post(logged_in_client, url, **sent)
+        assert resp.status_code == 400, url
+        assert kept in resp.text, url
+        assert 'aria-invalid="true"' in resp.text.split(marked)[1].split(">")[0], url
+        assert "message" not in resp.cookies, url
+        assert '<div role="alert"></div>' in resp.text, url
+
+
 # ---- Refused moves
 
 def test_refused_moves_are_4xx_for_htmx_and_a_message_for_a_form(logged_in_client, db):
@@ -277,6 +298,21 @@ def test_undo_restores_everything_the_move_changed(logged_in_client, db, url, da
     assert len(new) == 1
     assert new[0]["type"] == "system" and new[0]["body"].startswith("Undone: ")
     assert data.get("note", "") in new[0]["body"]
+
+
+def test_messages_and_undone_lines_use_the_stage_labels_of_today(logged_in_client, db):
+    deal_id = _deal()
+    pipeline_stages.update_stage("contacted", label="Spoke to them")
+    resp = _post(logged_in_client, f"/crm/deals/{deal_id}/stage", HX, stage="contacted", next="pipeline")
+    assert _hx_message(resp)["text"].endswith("to Spoke to them.")
+    resp = _undo(logged_in_client, _hx_message(resp)["undo"])
+    assert "back in Qualified" in _cookie_message(resp)["text"]
+    for url in (f"/contacts/partners/{get_deal(deal_id)['partner_id']}", f"/actions/deals/{deal_id}/call"):
+        page = html.unescape(logged_in_client.get(url).text)
+        assert "Undone: Stage changed: Qualified -> Spoke to them" in page
+    # The stored line keeps the keys, like every other stage change.
+    assert "Undone: Stage changed: qualified -> contacted" in [
+        a["body"] for a in list_activities_for_deal(deal_id)]
 
 
 def test_undo_refuses_once_the_deal_has_changed(logged_in_client, db):

@@ -36,7 +36,7 @@
             <label for="stage-{{ a.id }}">When a deal enters</label>
             <select id="stage-{{ a.id }}" name="stage_key" required>
                 {% for s in stages %}
-                <option value="{{ s.key }}" {% if s.key == a.stage_key %}selected{% endif %}>{{ s.label }} ({{ s.key }})</option>
+                <option value="{{ s.key }}" {% if s.key == a.stage_key %}selected{% endif %}>{{ s.label }}</option>
                 {% endfor %}
                 {% if a.stage_key not in stages | map(attribute='key') %}
                 <option value="{{ a.stage_key }}" selected>{{ a.stage_key }} (missing)</option>
@@ -117,7 +117,7 @@
         <label for="stage_key">When a deal enters</label>
         <select id="stage_key" name="stage_key" required>
             {% for s in stages %}
-            <option value="{{ s.key }}">{{ s.label }} ({{ s.key }})</option>
+            <option value="{{ s.key }}">{{ s.label }}</option>
             {% endfor %}
         </select>
     </div>

@@ -33,6 +33,8 @@ def _drag(page, deal_id, stage):
     card = page.locator(f'[data-deal-id="{deal_id}"]').bounding_box()
     target = page.locator(f"#pipeline-col-{stage}").bounding_box()
     page.mouse.move(card["x"] + 5, card["y"] + 5)
+    # SortableJS ignores a press on a card that is still sliding from its last drop.
+    page.wait_for_function("id => !document.querySelector(`[data-deal-id='${id}']`).animated", arg=deal_id)
     page.mouse.down()
     page.mouse.move(card["x"] + 30, card["y"] + 20, steps=4)
     page.mouse.move(target["x"] + 60, target["y"] + 60, steps=12)
@@ -332,6 +334,26 @@ def test_unsent_moves_hold_the_page_open(page, deal, other):
     asked = []
     page.on("dialog", lambda d: (asked.append(d.type), d.accept()))
     page.goto("/crm/deals")
+    assert asked == ["beforeunload"]
+
+
+@pytest.mark.parametrize("control", ["Calls", "Settings", "Logout"])
+def test_staying_after_a_menu_click_still_sends_the_unsent_moves(page, deal, other, control):
+    page.goto("/crm/pipeline")
+    gate = Gate(page)
+    _select(page, deal).select_option("contacted")
+    _select(page, other).select_option("contacted")
+    asked = []
+    page.on("dialog", lambda d: (asked.append(d.type), d.dismiss()))
+    page.get_by_role("navigation", name="Main").get_by_text(control, exact=True).click(no_wait_after=True)
+    gate.answer(0)
+    gate.answer(1)
+    assert asked == ["beforeunload"]
+    expect(_column(page, "contacted")).to_have_count(2)
+    assert get_deal(deal)["stage"] == get_deal(other)["stage"] == "contacted"
+    # Nothing is waiting any more, so the menu works without a question.
+    page.get_by_role("navigation", name="Main").get_by_text(control, exact=True).click()
+    page.wait_for_url(re.compile("login" if control == "Logout" else control.lower()))
     assert asked == ["beforeunload"]
 
 

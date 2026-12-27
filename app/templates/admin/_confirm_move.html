@@ -6,11 +6,11 @@
     <input type="hidden" name="{{ name }}" value="{{ value }}">
     {% endfor %}
     {% if question == "lost" %}
-    {% if error %}<p class="error" role="alert">{{ error }}</p>{% endif %}
+    {% if error %}<p class="error" id="confirm-error" role="alert">{{ error }}</p>{% endif %}
     {% if lost_reasons %}
     <div class="form-row">
         <label for="confirm-lost-reason">Lost reason</label>
-        <select id="confirm-lost-reason" name="lost_reason" required autofocus>
+        <select id="confirm-lost-reason" name="lost_reason" required autofocus{% if error %} aria-invalid="true" aria-describedby="confirm-error"{% endif %}>
             <option value="">— select —</option>
             {% for r in lost_reasons %}
             <option value="{{ r.name }}">{{ r.name }}{% if r.is_disqualification %} (disqualification){% endif %}{% if r.triggers_nurture %} (starts nurture){% endif %}</option>

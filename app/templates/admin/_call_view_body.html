@@ -2,13 +2,13 @@
     <p class="muted call-view-back"><a href="/actions/calls">&larr; Today's calls</a></p>
 
     <h1>{{ partner.name }}</h1>
-    <p class="muted">{{ service.name }}{% if deal.value_estimate %} · ${{ "%.0f"|format(deal.value_estimate) }}{% endif %}</p>
+    <p class="muted">{{ service.name }}{% if deal.value_estimate %} · {{ deal.value_estimate|money }}{% endif %}</p>
     {% if deal.tags %}
-    <p class="call-view-tags">
+    <div class="call-view-tags">
         {% for tag in deal.tags %}
         {% set tag_deal_id = deal.id %}{% include "admin/_deal_tag.html" %}
         {% endfor %}
-    </p>
+    </div>
     {% endif %}
 
     <div class="call-view-dial">
@@ -49,7 +49,8 @@
     {% if offer_options %}
     <form method="post" action="/actions/deals/{{ deal.id }}/offer" class="stage-form">
         <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-        <select name="offer_id" data-autosubmit>
+        <label for="offer_id">Offer for this deal</label>
+        <select id="offer_id" name="offer_id" data-autosubmit>
             <option value="">— none —</option>
             {% for o in offer_options %}
             <option value="{{ o.id }}" {% if offer and offer.id == o.id %}selected{% endif %}>{{ o.name }}</option>
@@ -58,14 +59,15 @@
         <button type="submit">Save</button>
     </form>
     {% endif %}
-    <details class="call-view-new-offer">
+    <details class="call-view-new-offer"{% if offer_error %} open{% endif %}>
         <summary class="muted">+ New offer</summary>
         <form method="post" action="/actions/deals/{{ deal.id }}/offer/new">
             <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-            <div class="form-row"><input type="text" name="name" placeholder="Offer name" required></div>
-            <div class="form-row"><input type="text" name="pitch" placeholder="Pitch"></div>
-            <div class="form-row"><input type="text" name="proof_point" placeholder="Proof point"></div>
-            <div class="form-row"><input type="text" name="price_anchor" placeholder="Price anchor"></div>
+            {% if offer_error %}<p class="error" id="new-offer-error" role="alert">The offer was not created. {{ offer_error }}</p>{% endif %}
+            <div class="form-row"><label for="new_offer_name">Offer name</label><input type="text" id="new_offer_name" name="name" value="{{ offer_form.name }}" required{% if offer_error %} aria-invalid="true" aria-describedby="new-offer-error"{% endif %}></div>
+            <div class="form-row"><label for="new_offer_pitch">Pitch</label><input type="text" id="new_offer_pitch" name="pitch" value="{{ offer_form.pitch }}"></div>
+            <div class="form-row"><label for="new_offer_proof_point">Proof point</label><input type="text" id="new_offer_proof_point" name="proof_point" value="{{ offer_form.proof_point }}"></div>
+            <div class="form-row"><label for="new_offer_price_anchor">Price anchor</label><input type="text" id="new_offer_price_anchor" name="price_anchor" value="{{ offer_form.price_anchor }}"></div>
             <button type="submit">Create &amp; use</button>
         </form>
     </details>
@@ -74,7 +76,7 @@
     <div class="call-view-talk-track">
         {% if deal.pain_points %}<p><strong>Pain points:</strong> {{ deal.pain_points }}</p>{% endif %}
         {% if deal.goals %}<p><strong>Goals:</strong> {{ deal.goals }}</p>{% endif %}
-        {% if deal.next_action %}<p><strong>Next action:</strong> {{ deal.next_action }}{% if deal.next_action_date %} ({{ deal.next_action_date[:10] }}){% endif %}</p>{% endif %}
+        {% if deal.next_action %}<p><strong>Next action:</strong> {{ deal.next_action }}{% if deal.next_action_date %} ({{ deal.next_action_date|day }}){% endif %}</p>{% endif %}
     </div>
     {% endif %}
 
@@ -86,7 +88,8 @@
           hx-push-url="false">
         <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
         <input type="hidden" name="next" value="call_view">
-        <input type="text" name="note" placeholder="Note (optional)">
+        <label for="call_note">Call note (optional)</label>
+        <input type="text" id="call_note" name="note">
         {% for key, label, _ in outcomes %}
         <button type="submit" name="outcome" value="{{ key }}"
                 class="btn-outcome btn-outcome-{{ key }}">{{ label }}</button>
@@ -96,8 +99,8 @@
     <h2>Recent history</h2>
     {% for a in activities %}
     <div class="activity">
-        <span class="pill">{{ a.type }}</span> {{ a.display_body or a.body or "" }}
-        <div class="meta">{{ a.occurred_at }}</div>
+        <span class="pill">{{ a.type | words }}</span> {{ a|activity_text }}
+        <div class="meta">{{ a.occurred_at|when }}</div>
     </div>
     {% else %}
     <p class="muted">No activity yet.</p>

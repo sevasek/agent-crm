@@ -4,7 +4,7 @@
 {% block content %}
 <h1>ICP fit criteria</h1>
 <p class="muted">ICP fit criteria are the rules this CRM uses to score how well a lead or deal matches the customer you want. <a href="{{ help_url('icp') }}" target="_blank" rel="noopener">Learn more ↗</a></p>
-<p class="muted">A weighted criterion that contributes to a lead's fit score. For a tag, choose <strong>Company has tag</strong> or <strong>Lead or deal has tag</strong>, operator <strong>has_tag</strong>, and the tag slug (for example <code>google-ads</code> or <code>campaign:spring</code>). Company means the linked company partner, or the parent company when the linked partner is a person. One rule per tag; the weights add up with every other matching rule.</p>
+<p class="muted">A weighted criterion that contributes to a lead's fit score. For a tag, choose <strong>Company has tag</strong> or <strong>Lead or deal has tag</strong>, operator <strong>has this tag</strong>, and the tag slug (for example <code>google-ads</code> or <code>campaign:spring</code>). Company means the linked company partner, or the parent company when the linked partner is a person. One rule per tag; the weights add up with every other matching rule.</p>
 <p class="muted">For a company metric, choose <strong>Company metric</strong>, a numeric operator, the metric slug (for example <code>google-rating</code> or <code>google-review-count</code>), and the number to compare. Leave Period blank to test the latest snapshot. Set Period to a number of days to test the change over that window (latest value minus the reading from the start of the window). The same company link is used: a person scores on the parent company's snapshots.</p>
 {% if error %}<p class="error">{{ error }}</p>{% endif %}
 <div class="table-scroll">
@@ -26,7 +26,7 @@
         <td>
             <select name="operator" form="icp-edit-{{ c.id }}" aria-label="Operator">
                 {% for key, name in operators.items() %}
-                <option value="{{ key }}" {% if c.operator == key %}selected{% endif %}>{{ key }} — {{ name }}</option>
+                <option value="{{ key }}" {% if c.operator == key %}selected{% endif %}>{{ name }}</option>
                 {% endfor %}
             </select>
         </td>
@@ -65,7 +65,7 @@
         <label for="operator">Operator</label>
         <select id="operator" name="operator">
             {% for key, name in operators.items() %}
-            <option value="{{ key }}">{{ key }} — {{ name }}</option>
+            <option value="{{ key }}">{{ name }}</option>
             {% endfor %}
         </select>
     </div>
@@ -95,7 +95,7 @@
 {% for c in criteria %}
 <form method="post" action="/definitions/icp/{{ c.id }}/delete" style="display:inline;">
     <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-    <button type="submit" class="btn-secondary" data-confirm="Delete this criterion?">Delete: {{ c.label or c.field }} ({{ c.operator }})</button>
+    <button type="submit" class="btn-secondary" data-confirm="Delete this criterion?">Delete: {{ c.label or fields.get(c.field, c.field) }} ({{ operators.get(c.operator, c.operator) }})</button>
 </form>
 {% endfor %}
 {% endblock %}

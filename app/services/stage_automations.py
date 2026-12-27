@@ -9,7 +9,8 @@ service and/or offer scope, and one or two actions:
 
 * ``delegated_task`` — one task (owner, title, brief, optional due-in-days).
   Title and brief may contain ``{partner_name}``, ``{deal_id}``, ``{stage}``,
-  ``{service_name}``, ``{service_slug}``, ``{automation_name}``.
+  ``{service_name}``, ``{service_slug}``, ``{automation_name}``. ``{stage}``
+  is the stage's label at that moment.
 * ``spawn_child_deals`` — child deals for chosen services, same partner,
   ``parent_deal_id`` set, ``source`` ``automation:<automation id>``, no offer
   and no price.
@@ -526,10 +527,11 @@ def _template_values(deal, stage_key, automation_name):
 
     partner = get_partner(deal["partner_id"]) or {}
     service = get_service(deal["service_id"]) or {}
+    stage = pipeline_stages.get_stage(stage_key) or {}
     return {
         "partner_name": partner.get("name") or "",
         "deal_id": deal["id"],
-        "stage": stage_key,
+        "stage": stage.get("label") or stage_key,
         "service_name": service.get("name") or "",
         "service_slug": service.get("slug") or "",
         "automation_name": automation_name,
@@ -537,7 +539,7 @@ def _template_values(deal, stage_key, automation_name):
 
 
 def _run_task(automation, deal, stage_key, config):
-    from app.services.delegated_tasks import create_task
+    from app.services.delegated_tasks import create_task, find_open_task
 
     values = _template_values(deal, stage_key, automation["name"])
     title = sanitize_text(render_template(config.get("title") or "", values), max_len=200)
@@ -553,6 +555,11 @@ def _run_task(automation, deal, stage_key, config):
             automation["id"],
             deal["id"],
         )
+        return
+    # {stage} used to be the key, so an open task may still have that title.
+    key_title = sanitize_text(
+        render_template(config.get("title") or "", {**values, "stage": stage_key}), max_len=200)
+    if key_title != title and find_open_task(deal["id"], key_title, owner):
         return
     due = None
     days = config.get("due_in_days")

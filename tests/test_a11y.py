@@ -20,7 +20,7 @@ def test_partners_has_skip_link_and_main(logged_in_client):
     resp = logged_in_client.get("/contacts/partners")
     assert resp.status_code == 200
     _assert_skip_and_main(resp.text)
-    assert 'href="/contacts/partners" aria-current="page">Partners</a>' in resp.text
+    assert 'href="/contacts/partners" aria-current="page">Contacts</a>' in resp.text
     assert 'href="/actions/calls" aria-current="page"' not in resp.text
 
 
@@ -30,14 +30,6 @@ def test_pipeline_nav_marks_current_page(logged_in_client):
     _assert_skip_and_main(resp.text)
     assert 'href="/crm/pipeline" aria-current="page">Pipeline</a>' in resp.text
     assert 'href="/contacts/partners" aria-current="page"' not in resp.text
-    assert 'href="/crm/pipeline">CRM</a>' in resp.text  # the group label itself must not also get aria-current
-
-
-def test_crm_nav_order(logged_in_client):
-    html = logged_in_client.get("/crm/pipeline").text
-    positions = [html.index(f'href="/crm/{path}"', html.index('>CRM</a>'))
-                 for path in ("campaigns", "leads", "pipeline", "deals")]
-    assert positions == sorted(positions)
 
 
 def test_leads_nav_marks_current_page(logged_in_client):
@@ -45,7 +37,6 @@ def test_leads_nav_marks_current_page(logged_in_client):
     assert resp.status_code == 200
     _assert_skip_and_main(resp.text)
     assert 'href="/crm/leads" aria-current="page">Leads</a>' in resp.text
-    assert 'href="/crm/deals" aria-current="page"' not in resp.text
 
 
 def test_login_error_is_announced(client):
@@ -69,5 +60,4 @@ def test_call_view_marks_calls_nav_current(logged_in_client, db):
     resp = logged_in_client.get(f"/actions/deals/{deal_id}/call")
     assert resp.status_code == 200
     _assert_skip_and_main(resp.text)
-    assert 'href="/actions/calls" aria-current="page">Calls</a>' in resp.text
-    assert 'href="/crm/deals" aria-current="page"' not in resp.text
+    assert 'href="/actions/calls" aria-current="true">Calls</a>' in resp.text

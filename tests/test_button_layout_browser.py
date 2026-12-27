@@ -1,4 +1,5 @@
-"""Real-browser layout check for button-like controls on every page.
+"""Real-browser checks: button layout on every page, menus on a phone, and
+the contrast of controls whose colours come from vendor CSS.
 
 test_button_sizing.py only greps style.css, so it can't see a rule being
 overridden by a more specific one (e.g. .btn-secondary's anchor margin
@@ -19,6 +20,7 @@ from pathlib import Path
 import pytest
 import uvicorn
 
+from app.services.partners import create_partner
 from app.services.stage_automations import create_automation
 
 playwright_sync = pytest.importorskip("playwright.sync_api")
@@ -124,3 +126,107 @@ def test_buttons_are_uniform_on_every_page(page, logged_in_client):
     # Guards against passing because nothing was rendered or logged in.
     assert {"/settings", "/definitions/stages", "/definitions/automations"} <= measured
     assert not problems, "\n".join(problems)
+
+
+def test_menus_fit_a_phone(page):
+    """At 390px the bar and the Settings menu line up in columns, with nothing
+    cut off and every target big enough to tap."""
+    page.set_viewport_size({"width": 390, "height": 844})
+    page.goto("/definitions/icp")
+    menus = page.evaluate("""() => [...document.querySelectorAll('nav')].map(nav => ({
+      overflow: nav.scrollWidth - nav.clientWidth,
+      items: [...nav.querySelectorAll('a, button')].map(e => {
+        const r = e.getBoundingClientRect();
+        return {top: Math.round(r.top), right: r.right, height: r.height, cut: e.scrollWidth > e.clientWidth};
+      }),
+    }))""")
+    assert len(menus) == 2
+    for menu, rows in zip(menus, (2, 4)):
+        assert menu["overflow"] <= 0
+        assert len({item["top"] for item in menu["items"]}) == rows
+        assert all(i["right"] <= 390 and i["height"] >= 24 and not i["cut"] for i in menu["items"])
+
+
+# WCAG contrast of an element's text and border against the nearest opaque
+# background, read back through a canvas so any colour syntax works.
+CONTRAST_JS = """(els) => {
+  const cv = document.createElement('canvas').getContext('2d', {willReadFrequently: true});
+  const px = c => { cv.clearRect(0, 0, 1, 1); cv.fillStyle = c; cv.fillRect(0, 0, 1, 1);
+                    return [...cv.getImageData(0, 0, 1, 1).data]; };
+  const lin = v => (v /= 255) <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
+  const lum = c => 0.2126 * lin(c[0]) + 0.7152 * lin(c[1]) + 0.0722 * lin(c[2]);
+  const ratio = (a, b) => (Math.max(lum(a), lum(b)) + 0.05) / (Math.min(lum(a), lum(b)) + 0.05);
+  const bg = e => { for (; e; e = e.parentElement) {
+    const c = px(getComputedStyle(e).backgroundColor); if (c[3] === 255) return c; }
+    return px('Canvas'); };
+  return els.map(e => { const s = getComputedStyle(e); return {
+    what: `${e.tagName} ${e.className} ${e.name || ''} ${e.textContent.trim().slice(0, 20)}`,
+    text: ratio(px(s.color), bg(e)),
+    border: parseFloat(s.borderTopWidth) ? ratio(px(s.borderTopColor), bg(e.parentElement)) : 0,
+    tick: ratio(px('#fff'), bg(e)),
+    bg: bg(e).slice(0, 3),
+  }; });
+}"""
+
+
+@pytest.mark.parametrize("scheme", ["light", "dark"])
+def test_the_open_partner_picker_is_readable(page, scheme):
+    create_partner("Jane Doe")
+    create_partner("John Smith")
+    page.emulate_media(color_scheme=scheme, reduced_motion="reduce")
+    page.goto("/crm/deals/new")
+
+    def measure(selector):
+        found = page.eval_on_selector_all(selector, CONTRAST_JS)
+        assert found, selector
+        return found
+
+    closed_bg = measure(".ts-control")[0]["bg"]
+    page.click(".ts-control")
+    page.wait_for_selector(".ts-wrapper.input-active.dropdown-active")
+    page.wait_for_timeout(300)  # Pico fades colours in
+    control = measure(".ts-control")[0]
+    assert control["bg"] == closed_bg
+    page.fill(".dropdown-input", "J")
+    page.wait_for_selector(".ts-dropdown .highlight")
+    for item in [control, *measure(".ts-dropdown, .ts-dropdown .option, .dropdown-input")]:
+        assert item["text"] >= 4.5, item
+    for item in [control, *measure(".ts-dropdown, .dropdown-input")]:
+        assert item["border"] >= 3, item
+
+
+@pytest.mark.parametrize("scheme", ["light", "dark"])
+def test_ticked_boxes_are_visible(page, scheme):
+    page.emulate_media(color_scheme=scheme, reduced_motion="reduce")
+    page.goto("/definitions/icp")
+    box = page.locator("input[type=checkbox]:checked").last
+    for focused in (False, True):
+        if focused:
+            box.focus()
+        page.wait_for_timeout(300)
+        shown = box.evaluate(f"e => ({CONTRAST_JS})([e])")[0]
+        assert shown["tick"] >= 3 and shown["border"] >= 3, (focused, shown)
+
+
+def test_a_browser_without_light_dark_stays_readable_in_dark_mode(page):
+    """Serves the stylesheet as such a browser reads it: the function is
+    unknown and the @supports block applies."""
+    def old_browser(route):
+        css = route.fetch().text()
+        css = css.replace("@supports not (color: light-dark(#000, #fff))", "@supports (color: red)")
+        route.fulfill(body=css.replace("light-dark(", "unknown("), content_type="text/css")
+
+    page.route("**/static/style.css", old_browser)
+    page.emulate_media(color_scheme="dark", reduced_motion="reduce")
+    for path in ("/crm/deals/new", "/definitions/icp", "/crm/pipeline"):
+        page.goto(path)
+        for item in page.eval_on_selector_all(
+                "h1, p, th, label, main a, nav a, button, input:not([type=hidden], [type=checkbox]), select", CONTRAST_JS):
+            assert item["text"] >= 4.5, (path, item)
+        for item in page.eval_on_selector_all("main input:not([type=hidden]), main select", CONTRAST_JS):
+            assert item["border"] == 0 or item["border"] >= 3, (path, item)
+    page.goto("/definitions/icp")
+    page.keyboard.press("Tab")
+    page.keyboard.press("Tab")
+    ring = page.evaluate("getComputedStyle(document.activeElement).outline")
+    assert "2px" in ring and "solid" in ring

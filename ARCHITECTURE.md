@@ -5,6 +5,11 @@ services, templates), `scripts/` (CLI jobs), `tests/` (pytest;
 `test_button_layout_browser.py` renders pages in Chromium through Playwright, a
 dev-only dependency).
 
+The interface colours are tokens at the top of `app/static/style.css`, one
+`light-dark()` line each (Chrome or Edge 123, Safari 17.5, Firefox 120), with a
+light-only fallback for older browsers. `tests/test_palette.py` checks their
+contrast.
+
 ## 1. What exists
 
 ```
@@ -22,6 +27,7 @@ One process, one sqlite database. No queue, no second service.
 | Component | Owns |
 |---|---|
 | `app/routers/admin.py`, templates | Operator web UI (HTML forms, CSRF) |
+| `app/dates.py` | How the web UI shows dates and times: stored UTC in the `TZ` timezone, date-only values unconverted |
 | `app/routers/messages.py` | The one message a page shows about the last action: `flash()` in a route, delivered by the middleware (signed cookie after a redirect, `HX-Trigger` for htmx) |
 | `app/routers/auth.py`, `services/auth.py` | Login, sessions, passwords, rate limits |
 | `app/routers/api.py` | `/api/v1` REST: lead ingest, pipeline stages |
@@ -52,7 +58,8 @@ Existing exceptions are tracked in #223: `services/deal_tags.py` imports from
 
 - **Operator action:** form POST → `admin.py` (session + CSRF check) →
   service → sqlite → redirect/re-render. Every route that changes something
-  calls `flash()` with a message naming the record.
+  calls `flash()` with a message naming the record. A form refused for what was
+  typed comes back with it and its error, and does not flash.
 - **Moving a deal in the web UI:** a move to Won or Lost without an answer gets
   409 and the question (`admin/_confirm_move.html`), which `app.js` opens in a
   `<dialog>` and a plain form post shows as a page. A new control that sets a

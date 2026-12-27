@@ -127,6 +127,26 @@ as `vX.Y.Z` and `latest`, as documented in the README.
   refuses both without an answer. `/api/v1` is unchanged (#275).
 - A lead can no longer be converted straight into the Lost stage in the web
   app. Use Mark lost, which records the reason.
+- One navigation bar on every page (Calls, Leads, Pipeline, Contacts,
+  Campaigns, Settings) replaces the Apps page; `/apps` redirects to the
+  landing page. The Definitions pages keep their addresses and sit in a second
+  menu under Settings. Board and List buttons switch between Pipeline and
+  Deals (#289).
+- One accent colour instead of one per section. The colours are three
+  analogous hues calculated in OKLCH from the original blue, listed at the top
+  of `style.css`. Text and button labels reach 4.5:1, control borders and
+  focus rings 3:1, in light and dark; `tests/test_palette.py` checks the
+  ratios (#279, #289). Browsers older than Chrome 123, Safari 17.5 or
+  Firefox 120 get the light colours only.
+- The screens say "deal" everywhere instead of "opportunity", and show words
+  instead of internal codes. API names and database values are unchanged (#289).
+- The offer picker, call note and New offer fields on the call page have
+  labels (#279).
+- Times in the web UI read "2 hours ago" for the last day, then "27 Dec" (with
+  the year when it isn't this year). Hovering shows the full time in the
+  install's timezone (`TZ`) instead of raw UTC. Date-only values such as a
+  follow-up date are never converted. The API still returns stored values
+  (part of #292).
 - The open-deal duplicate check (`POST /api/v1/deals`, lead ingest, client
   import, lead convert) compares the card title when a title field is
   defined, so one partner can have several open deals for a service, one
@@ -152,6 +172,29 @@ as `vX.Y.Z` and `latest`, as documented in the README.
   moved card goes back to its place. A refused move is a 4xx for htmx, not a
   200, and an expired form or a signed-out session is an error, not silence (#274).
 - Forms on the page shown after a password change work (#212).
+- An empty note, or a new offer without a name on the call page, comes back with
+  what was typed and an error beside the field.
+- A renamed stage shows its new label everywhere in the web UI: the deals
+  list, partner, deal, campaign, call and automation pages, and stage changes
+  on a timeline. Stored history and the API keep the stage key. `{stage}` in
+  an automation's task title or brief is now the label too; existing tasks
+  keep their text. Stage pills show the label exactly as typed (#277).
+- Amounts use Settings → Currency, with thousands separators (`€25,000`), and
+  are right-aligned in tables. Forms name the currency's code. An offer added
+  in the web UI starts in that currency, and a price anchor filled from the
+  price uses the offer's own currency instead of always `$` (#278).
+- A rejected form comes back with everything you typed. The deal forms lost
+  most fields on an invalid tag, parent, offer, service or custom field, and
+  the lead edit, lead convert, partner, service and partner reading forms had
+  the same fault. The message says which field is wrong, and the field is
+  marked for screen readers (#273).
+- The quick next-action form on the partner page shows an error for a date it
+  can't read and keeps the saved one, instead of clearing it (#264).
+- Saving a deal or lead no longer clears a stored next-action date such as
+  `2026/9/1`: the form shows it as `2026-09-01`. A stored value that can't be
+  read as a date, such as `1/9/2026`, shows as text with a hint and is kept
+  until you change it. The deal and lead forms reject a new date they can't
+  read (#265).
 - Tag descriptions are cleaned and capped at 300 characters in the UI and
   REST. Descriptions already stored over 300 characters are not shortened.
 - Long names cut at a length limit no longer keep a trailing space, so a

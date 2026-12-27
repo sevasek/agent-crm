@@ -8,7 +8,7 @@ import pytest
 from app.services.activities import list_activities_for_deal
 from app.services.catalog import create_service
 from app.services.deal_tags import apply_deal_tags, tags_for_deal
-from app.services.deals import create_deal, get_deal, mark_lost
+from app.services.deals import create_deal, get_deal, list_deals, mark_lost
 from app.services.partners import create_partner
 from tests.test_button_layout_browser import base_url, page, playwright_sync  # noqa: F401  (fixtures)
 
@@ -32,16 +32,17 @@ def _select(page, deal_id):
 def _drag(page, deal_id, stage):
     """SortableJS runs with forceFallback, so plain mouse moves drive it."""
     page.set_viewport_size({"width": 1900, "height": 900})
+    # SortableJS ignores a press on a card that is still sliding into place.
+    page.wait_for_function("id => !document.querySelector(`[data-deal-id='${id}']`).animated", arg=deal_id)
     card = page.locator(f'[data-deal-id="{deal_id}"]').bounding_box()
     target = page.locator(f"#pipeline-col-{stage}").bounding_box()
     page.mouse.move(card["x"] + 5, card["y"] + 5)
-    # SortableJS ignores a press on a card that is still sliding from its last drop.
-    page.wait_for_function("id => !document.querySelector(`[data-deal-id='${id}']`).animated", arg=deal_id)
     page.mouse.down()
     page.mouse.move(card["x"] + 30, card["y"] + 20, steps=4)
     page.mouse.move(target["x"] + 60, target["y"] + 60, steps=12)
     # SortableJS checks what is under the pointer every 50 ms, if it has moved.
-    landed = page.locator(f'#pipeline-col-{stage} [data-deal-id="{deal_id}"]')
+    # The drop point is the top of the column.
+    landed = page.locator(f'#pipeline-col-{stage} .pipeline-card:first-child[data-deal-id="{deal_id}"]')
     for nudge in range(20):
         if landed.count():
             break
@@ -70,7 +71,7 @@ def test_failed_move_puts_the_card_back_and_says_why(page, deal, move, failure):
         _select(page, deal).select_option("contacted")
     else:
         _drag(page, deal, "contacted")
-    expect(page.get_by_role("alert").locator(".message")).to_contain_text("may not have been saved")
+    expect(page.get_by_role("alert").locator(".message")).to_contain_text("the change to Jane Doe may not have been saved")
     expect(_select(page, deal)).to_have_value("qualified")
     expect(_column(page, "contacted")).to_have_count(0)
     # Back in its own place, above the other card.
@@ -117,13 +118,13 @@ def test_drag_to_lost_asks_then_moves_and_undo_puts_it_back(page, deal):
     expect(dialog).to_be_visible()
     dialog.get_by_label("Lost reason").select_option("Not a fit")
     dialog.get_by_role("button", name="Mark lost").click()
-    status = page.get_by_role("status")
+    status = page.locator("#messages").get_by_role("status")
     expect(status).to_contain_text("to Lost. Lost: Not a fit.")
     expect(_select(page, deal)).to_have_count(0)
     assert get_deal(deal)["active"] == 0
 
     status.get_by_role("button", name="Undo").click()
-    expect(page.get_by_role("status")).to_contain_text("is back in Qualified")
+    expect(page.locator("#messages").get_by_role("status")).to_contain_text("is back in Qualified")
     expect(_select(page, deal)).to_have_value("qualified")
 
 
@@ -141,7 +142,7 @@ def test_won_from_the_call_list_waits_for_an_answer(page, deal):
 
     row.get_by_role("button", name="Won").click()
     dialog.get_by_role("button", name="Mark won").click()
-    expect(page.get_by_role("status")).to_contain_text("Logged Won for Jane Doe")
+    expect(page.locator("#messages").get_by_role("status")).to_contain_text("Logged Won for Jane Doe")
     expect(page.locator("#calls-table")).to_have_count(1)
     expect(row).to_have_count(0)
     assert get_deal(deal)["stage"] == "won"
@@ -154,7 +155,7 @@ def test_partner_page_select_asks_and_then_shows_the_message(page, deal):
     page.get_by_role("dialog").get_by_text("Cancel").click()
     expect(_select(page, deal)).to_have_value("qualified")
     _select(page, deal).select_option("contacted")
-    expect(page.get_by_role("status")).to_contain_text("Moved Jane Doe (Consulting) to Contacted.")
+    expect(page.locator("#messages").get_by_role("status")).to_contain_text("Moved Jane Doe (Consulting) to Contacted.")
     expect(_select(page, deal)).to_have_value("contacted")
     page.get_by_label("Dismiss message").click()
     expect(page.locator(".message")).to_have_count(0)
@@ -221,7 +222,7 @@ def test_question_is_asked_after_an_earlier_move_redrew_the_card(page, deal, oth
         dialog.get_by_label("Lost reason").select_option("Not a fit")
         dialog.get_by_role("button", name="Mark lost").click()
         gate.answer(index * 2 + 1)
-        expect(page.get_by_role("status")).to_contain_text(f"Moved {name}")
+        expect(page.locator("#messages").get_by_role("status")).to_contain_text(f"Moved {name}")
         assert get_deal(deal_id)["active"] == 0
     expect(page.locator(".pipeline-card")).to_have_count(0)
 
@@ -234,7 +235,7 @@ def test_failure_after_an_earlier_move_redrew_the_card_is_shown(page, deal, othe
     gate.answer(0)
     gate.answer(1, status=500, body="no")
     expect(page.get_by_role("alert").locator(".message")).to_contain_text("may not have been saved")
-    expect(page.get_by_role("status")).to_contain_text("Moved Jane Doe")  # both are told
+    expect(page.locator("#messages").get_by_role("status")).to_contain_text("Moved Jane Doe")  # both are told
     expect(_column(page, "contacted")).to_have_count(1)
     expect(_select(page, other)).to_have_value("qualified")
     # The card still works, and the failed drop's position is not sent again.
@@ -272,7 +273,7 @@ def test_call_outcome_and_its_note_survive_a_redrawn_list(page, deal, other):
     gate.answer(2)
     dialog.get_by_role("button", name="Mark won").click()
     gate.answer(3)
-    expect(page.get_by_role("status")).to_contain_text("Logged Won for Bo Li")
+    expect(page.locator("#messages").get_by_role("status")).to_contain_text("Logged Won for Bo Li")
     expect(row).to_have_count(0)
     assert any("Signed today" in a["body"] for a in list_activities_for_deal(other))
 
@@ -436,7 +437,7 @@ def test_partner_page_keeps_an_error_when_the_other_move_works(two_deals_page, f
         gate.answer(index, **({"status": 500} if index == failing else {}))
     page.wait_for_timeout(500)
     expect(page.get_by_role("alert").locator(".message")).to_contain_text("may not have been saved")
-    expect(page.get_by_role("status")).to_contain_text("other changes were saved")
+    expect(page.locator("#messages").get_by_role("status")).to_contain_text("other changes were saved")
     expect(_select(page, deals[failing])).to_have_value("qualified")
     expect(_select(page, deals[1 - failing])).to_have_value("contacted")
     # The next move, with nothing failing, reloads the page as usual.
@@ -453,7 +454,7 @@ def test_partner_page_shows_both_messages_after_two_moves(two_deals_page):
     _select(page, second).select_option("proposal")
     gate.answer(0)
     gate.answer(1)
-    messages = page.get_by_role("status").locator(".message")
+    messages = page.locator("#messages").get_by_role("status").locator(".message")
     expect(messages).to_have_count(2)
     messages.filter(has_text="Consulting").get_by_role("button", name="Undo").click()
     expect(messages).to_contain_text("Undone")
@@ -474,7 +475,7 @@ def test_change_to_a_card_that_has_gone_is_reported_and_the_rest_are_sent(page, 
     dialog.get_by_role("button", name="Mark lost").click()
     gate.answer(1)
     gate.answer(2)
-    expect(page.get_by_role("alert").locator(".message")).to_contain_text("The change to Jane Doe was not saved")
+    expect(page.get_by_role("alert").locator(".message")).to_contain_text("Not saved: the change to Jane Doe.")
     expect(_column(page, "contacted")).to_have_count(1)
     assert get_deal(other)["stage"] == "contacted"
     assert asked == []
@@ -490,7 +491,7 @@ def test_note_for_a_call_that_has_left_the_list_is_shown(page, deal, other):
     mark_lost(other, lost_reason="Not a fit")
     gate.answer(0)
     expect(page.get_by_role("alert").locator(".message")).to_contain_text(
-        re.compile("Bo Li was not saved.*Your note was: Ring after 5"))
+        re.compile("Not saved: the change to Bo Li.*Your note was: Ring after 5"))
     assert len(gate.routes) == 1
 
 
@@ -522,9 +523,51 @@ def test_moves_not_sent_before_leaving_are_reported_after_back(base_url, page, d
     page.on("dialog", lambda d: d.accept())
     page.goto("/crm/deals")
     page.evaluate("history.back()")  # go_back() waits for a load that never comes
-    expect(page.get_by_role("alert").locator(".message")).to_contain_text("The change to Bo Li was not saved")
+    expect(page.get_by_role("alert").locator(".message")).to_contain_text("Not saved: the change to Bo Li.")
     expect(_select(page, other)).to_have_value("qualified")
     gate.answer(0)  # sent before leaving, so the browser still delivers its answer
-    expect(page.get_by_role("status")).to_contain_text("Moved Jane Doe")
+    expect(page.locator("#messages").get_by_role("status")).to_contain_text("Moved Jane Doe")
     assert len(gate.routes) == 1
     browser.close()
+
+
+@pytest.mark.parametrize("where", ["partner page", "board"])
+@pytest.mark.parametrize("failing", [0, 1])
+def test_dropdown_shows_what_was_saved_when_one_of_two_quick_moves_fails(page, deal, failing, where):
+    page.goto("/crm/pipeline" if where == "board" else f"/contacts/partners/{get_deal(deal)['partner_id']}")
+    gate = Gate(page)
+    _select(page, deal).select_option("contacted")
+    _select(page, deal).select_option("proposal")
+    for index in (0, 1):
+        gate.answer(index, **({"status": 500} if index == failing else {}))
+    saved = get_deal(deal)["stage"]
+    assert saved == ("proposal" if failing == 0 else "contacted")
+    expect(_select(page, deal)).to_have_value(saved)
+    if failing == 1:  # choosing it again must send it again
+        _select(page, deal).select_option("proposal")
+        gate.answer(2)
+        assert get_deal(deal)["stage"] == "proposal"
+
+
+def test_partner_page_shows_a_confirmed_stage_when_the_next_move_fails(two_deals_page):
+    page, deal, _second = two_deals_page
+    gate = Gate(page)
+    _select(page, deal).select_option("won")
+    _select(page, deal).select_option("contacted")
+    gate.answer(0)
+    page.get_by_role("dialog").get_by_role("button", name="Mark won").click()
+    gate.answer(1)
+    gate.answer(2, status=500)
+    assert get_deal(deal)["stage"] == "won"
+    expect(_select(page, deal)).to_have_value("won")
+
+
+def test_dragging_a_card_to_the_top_twice_sends_both(page, deal, other):
+    page.goto("/crm/pipeline")
+    gate = Gate(page)
+    for deal_id in (deal, other, deal):
+        _drag(page, deal_id, "contacted")
+    sent = [gate.answer(index) or gate.routes[index].request.post_data for index in range(3)]
+    assert all("stage=contacted" in body and "position=0" in body for body in sent)
+    assert [d["id"] for d in list_deals(stage="contacted", order="board")] == [deal, other]
+    expect(_column(page, "contacted").first).to_have_attribute("data-deal-id", str(deal))

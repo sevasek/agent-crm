@@ -3,6 +3,7 @@ from urllib.parse import urlparse
 
 from app.database import get_db
 from app.services.auth import clean_owner_key, sanitize_text
+from app.services.matching import matcher
 from app.services.phone import phone_digits
 
 # Not schema-enforced (same convention as activities.VALID_TYPES) — an
@@ -288,17 +289,12 @@ _SORT_COLUMNS = {
 
 
 def list_partners(search: str = "", tags=None, sort: str = "name", direction: str = "asc"):
-    """`tags` is an AND filter: a partner must carry every listed tag."""
+    """`search` looks at name, email, phone, website and company name.
+    `tags` is an AND filter: a partner must carry every listed tag."""
     sort_col = _SORT_COLUMNS.get(sort, _SORT_COLUMNS["name"])
     order_dir = "DESC" if direction == "desc" else "ASC"
     where_clauses = []
     params = []
-    if search:
-        like = f"%{search.strip()}%"
-        where_clauses.append(
-            "(p.name LIKE ? OR p.email LIKE ? OR IFNULL(p.phone, '') LIKE ? OR IFNULL(p.website, '') LIKE ?)"
-        )
-        params.extend([like, like, like, like])
     wanted_tags = [t for t in (tags or []) if t]
     if wanted_tags:
         placeholders = ",".join("?" * len(wanted_tags))
@@ -320,7 +316,13 @@ def list_partners(search: str = "", tags=None, sort: str = "name", direction: st
             {where_sql}
             ORDER BY {sort_col} {order_dir}, p.name COLLATE NOCASE ASC
         """, params).fetchall()
-        return [dict(r) for r in rows]
+    if search:
+        matches = matcher(search)
+        rows = [
+            r for r in rows
+            if matches((r["phone"],), (r["name"], r["email"], r["website"], r["company_name"]))
+        ]
+    return [dict(r) for r in rows]
 
 
 def get_children(parent_id: int):

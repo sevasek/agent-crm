@@ -23,3 +23,23 @@ def has_callable_phone(phone: str) -> bool:
     """True if the sanitized phone has at least one digit — a phone field
     like "---" or "(ext)" sanitizes to nothing dialable."""
     return bool(phone_digits(phone))
+
+
+def phone_matches(typed: str, stored: str) -> bool:
+    """True if `typed` is part of `stored`, however either is punctuated.
+
+    A leading 0 and a country code count as the same: 0412 345 678 finds
+    +61 412 345 678, and the other way round. There is no list of country
+    codes, so with a code typed against a number stored without one, only the
+    whole number matches.
+    """
+    # "+61 (0)412 ...": the 0 is not dialled after a country code.
+    has_code = (stored or "").strip().startswith(("+", "00"))
+    typed, stored = (phone_digits((p or "").replace("(0)", "")) for p in (typed, stored))
+    if not typed or not stored:
+        return False
+    if typed in stored:
+        return True
+    typed_local, stored_local = typed.lstrip("0"), stored.lstrip("0")
+    return (len(typed_local) >= 6 and typed_local in stored) or (
+        not has_code and len(stored_local) >= 8 and typed.endswith(stored_local))

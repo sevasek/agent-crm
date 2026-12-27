@@ -79,8 +79,6 @@
     --pico-form-element-background-color: var(--surface);
     --pico-form-element-active-background-color: var(--surface);
     --pico-form-element-border-color: var(--control-border);
-    --pico-form-element-invalid-border-color: var(--error);
-    --pico-form-element-invalid-active-border-color: var(--error);
     --pico-form-element-color: var(--fg);
     --pico-form-element-placeholder-color: var(--muted);
     --pico-primary: var(--accent);

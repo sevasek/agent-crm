@@ -27,6 +27,13 @@ as `vX.Y.Z` and `latest`, as documented in the README.
 
 ### Added
 
+- A page for each deal, `/crm/deals/{id}`: stage, card title, company, value and
+  next action to change in place, Won and Lost buttons, a box to log activity,
+  and the deal's details and timeline. Board cards, list rows, search and the
+  other pages open it, with the partner as a second link. An unknown id is a 404
+  page. A new or converted deal opens there too (#280).
+- The browser asks before leaving a deal or partner page with a half-typed note
+  or unsaved deal fields (#280).
 - A search box in the bar on every page, for partners, leads, deals and
   campaigns: name, company, email, phone, deal card title. `/` or Ctrl+K
   (Cmd+K on a Mac) goes to it, results show while typing, and without
@@ -136,6 +143,8 @@ as `vX.Y.Z` and `latest`, as documented in the README.
 
 ### Changed
 
+- Saving the full deal form returns to the page it was opened from, not always
+  the partner (#280).
 - The Partners and Leads searches, and `q` / `query` in
   `GET /api/v1/partners` and `/leads`, use the same rule as the new search:
   every word must match, in any field, whatever its case or accents,
@@ -187,6 +196,9 @@ as `vX.Y.Z` and `latest`, as documented in the README.
 
 ### Fixed
 
+- Saving a deal without touching its value keeps the cents, and the deal and
+  lead convert forms accept them. A value that is not a number is refused with
+  a message; the edit form used to ignore it and the new deal form failed (#304).
 - A stage move, call outcome or tag removal that fails now shows why, and a
   moved card goes back to its place. A refused move is a 4xx for htmx, not a
   200, and an expired form or a signed-out session is an error, not silence (#274).

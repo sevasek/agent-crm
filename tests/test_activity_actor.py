@@ -302,7 +302,7 @@ def test_activity_page_filters_and_links_each_entry(web, agent, deal):
         text = _page(web.client, "/activity" + query)
         assert [n for n in notes if n in text] == list(shown), query
     html = web.client.get("/activity").text
-    assert f'<a href="/crm/deals/{deal}/edit">Jane Doe · Consulting</a>' in html
+    assert f'<a href="/crm/deals/{deal}">Jane Doe · Consulting</a>' in html
     assert f'<a href="/crm/leads/{lead["id"]}">Bolt</a>' in html
     assert f'<a href="/contacts/partners/{partner_id}">Jane Doe</a>' in html
 

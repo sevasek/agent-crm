@@ -23,6 +23,7 @@ The search box in the bar finds partners, leads, deals and campaigns by name, co
 - **Calls** — who to phone, with the offer to pitch and buttons for the outcome. It is laid out for a phone browser.
 - **Pipeline** — the board. Drag a deal from one column to another. Tags show on each card. Click a tag to list the deals that have it, or its × to take it off that deal. A tag with a colour (set under Settings → Tags) shows in that colour, and hovering it shows its description.
 - **Deals** — the same deals as a list. Due and overdue follow-ups show here.
+- **A deal's page** — click a deal's name on the board, in the list or in search. Change its stage, card title, company, value and next step there, mark it Won or Lost, and log a note, call, email or meeting on its timeline. The company belongs to the contact, so changing it changes all of that contact's deals. Edit all fields opens the full form, and saving that takes you back to the page you came from.
 - **Leads** — people you are still researching. Open a lead to add notes, or turn it into a deal when you want to pursue it.
 - **Campaigns** — a planned push with one audience, one offer, and one opener. Deals and leads join a campaign when they have its tag (`campaign:` plus the slug). The list shows status, deadline, how much of the target is done, whether the pace is ahead or behind, and win/loss. Open a campaign to read the script, the counts, and the deals. Start calls from there to phone the campaign. Notes about one lead stay on that lead. The period table can be grouped by week, month, or year. Hover a number to see what went into it. Weeks start on Monday, and the dates use the timezone chosen when the CRM was installed.
 - **Activity** — what was logged on every record, newest first, with a link to each one. Show everything, or only what agents did, what you did, or what the system did. Most edits to a record's details are not logged, so they are not here.
@@ -74,7 +75,7 @@ After you save, move or delete something, a message at the top of the page says 
 
 After a move the message can offer **Undo**. It puts the deal back in its old stage and place, and replaces the timeline entries from the move with one line that says it was undone. Undo is not offered when the move notified another tool or ran an automation, because those can't be taken back. It stops working once the deal has been changed again, or after an hour.
 
-Won and Lost ask first everywhere: the call list, the call page, the pipeline and the partner page. Lost always needs one of your lost reasons.
+Won and Lost ask first everywhere: the call list, the call page, the pipeline, the deal page and the partner page. Lost always needs one of your lost reasons.
 
 ## What an agent can do
 

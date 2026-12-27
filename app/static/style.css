@@ -357,6 +357,17 @@ a.pill-tag:hover, .pill-tag-on { background: var(--structure-strong); color: var
 .next-action-form input[type=date] { width: auto; }
 .next-action-form button { width: auto; }
 .deal-card { border: 1px solid var(--border); border-radius: var(--pico-border-radius, 6px); padding: 0.75rem; margin-bottom: 0.75rem; }
+/* The deal page: stage, Won, Lost and Edit in one row, then its fields. */
+.deal-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; margin-bottom: 1.5rem; }
+.deal-actions form { display: flex; gap: 0.5rem; align-items: center; margin: 0; }
+.deal-actions :is(select, button, .btn, label) { width: auto; margin: 0; }
+.deal-actions select { min-width: 0; }
+.deal-fields, .deal-details { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(15rem, 100%), 1fr)); gap: 0 1.25rem; align-items: start; }
+.deal-fields button { justify-self: start; grid-column: 1 / -1; }
+.deal-details { gap: 0.75rem 1.25rem; margin: 0 0 1rem; }
+.deal-details dt { font-weight: 600; font-size: 0.9rem; }
+.deal-details dd { margin: 0; overflow-wrap: anywhere; }
+.deal-details .as-typed { white-space: pre-line; }
 .pill-due { background: var(--warning-bg); color: var(--warning); }
 .pill-overdue { background: var(--error-bg); color: var(--error); }
 .pill-lost { background: var(--error-bg); color: var(--error); text-transform: lowercase; }

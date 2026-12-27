@@ -89,6 +89,27 @@ document.addEventListener("submit", function (event) {
     if (!window.confirm(message)) event.preventDefault();
 });
 
+// <form data-warn-unsaved>: a page can hold several forms. The browser asks
+// before one of them, or a link, throws away what was typed in another.
+(function () {
+    var submitted = null;
+    function edited(form) {
+        return Array.prototype.some.call(form.elements, function (el) {
+            if (el.tagName !== "SELECT") return "defaultValue" in el && el.value !== el.defaultValue;
+            var saved = Array.prototype.filter.call(el.options, function (o) { return o.defaultSelected; }).pop();
+            return el.selectedIndex !== (saved ? saved.index : 0);
+        });
+    }
+    document.addEventListener("submit", function (event) { submitted = event.target; });
+    window.addEventListener("beforeunload", function (event) {
+        var lost = Array.prototype.some.call(document.querySelectorAll("form[data-warn-unsaved]"), function (form) {
+            return form !== submitted && edited(form);
+        });
+        submitted = null;
+        if (lost) event.preventDefault();
+    });
+})();
+
 // <input data-tag-suggest list="..."> holds comma-separated tags. A native
 // datalist only matches the whole value, so prefix each suggestion with the
 // tags already typed: the list then completes the tag being typed.

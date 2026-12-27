@@ -248,7 +248,7 @@ def test_results_page_links_each_record_and_works_as_a_plain_form(logged_in_clie
     html = logged_in_client.get("/search?q=acme").text
     assert "5 results" in html and 'value="acme"' in html
     for href in (f"/contacts/partners/{records['person']}", f"/crm/leads/{records['lead']}",
-                 f"/crm/deals/{records['deal']}/edit", f"/crm/campaigns/{records['campaign']}"):
+                 f"/crm/deals/{records['deal']}", f"/crm/campaigns/{records['campaign']}"):
         assert f'<a href="{href}">' in html
         assert logged_in_client.get(href, follow_redirects=False).status_code == 200
     assert "No results" in logged_in_client.get("/search?q=nobody").text

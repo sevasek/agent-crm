@@ -119,7 +119,7 @@
         <td><a href="/contacts/partners/{{ c.id }}">{{ c.name }}</a></td><td>{{ c.title or "" }}</td><td>{{ c.email or "" }}</td>
         <td>
             {% for d in people_deals.get(c.id, []) %}
-            <a href="/crm/deals/{{ d.id }}/edit">{% if d.card_title %}{{ d.card_title }} · {% endif %}{{ d.service_name }}</a> <span class="pill pill-stage">{{ d.stage|stage_label }}</span>{% if not loop.last %} · {% endif %}
+            <a href="/crm/deals/{{ d.id }}">{% if d.card_title %}{{ d.card_title }} · {% endif %}{{ d.service_name }}</a> <span class="pill pill-stage">{{ d.stage|stage_label }}</span>{% if not loop.last %} · {% endif %}
             {% else %}<span class="muted">—</span>{% endfor %}
         </td>
     </tr>
@@ -155,7 +155,7 @@
 <h2>Deals</h2>
 {% for d in deals %}
 <div class="deal-card" data-record="{{ d.card_title or d.service_name }}">
-    <strong>{% if d.card_title %}{{ d.card_title }} · {% endif %}{{ d.service_name }}</strong> — {% set record = d %}{% include "admin/_record_badges.html" %} <span class="pill pill-stage">{{ d.stage|stage_label }}</span>
+    <strong><a href="/crm/deals/{{ d.id }}">{% if d.card_title %}{{ d.card_title }} · {% endif %}{{ d.service_name }}</a></strong> — {% set record = d %}{% include "admin/_record_badges.html" %} <span class="pill pill-stage">{{ d.stage|stage_label }}</span>
     {% if d.value_estimate %}· {{ d.value_estimate|money }}{% endif %}
     {% if d.offer_name %}· {{ d.offer_name }}{% endif %}
     {% if d.owner_key %}· owner {{ d.owner_key }}{% endif %}
@@ -165,7 +165,7 @@
     {% for link in d.campaign_links %}
     · {% if link.campaign %}<a href="/crm/campaigns/{{ link.campaign.id }}">{{ link.campaign.name }}</a>{% else %}<span class="muted">{{ link.tag }}</span>{% endif %}
     {% endfor %}
-    {% if d.parent_deal_id %}<span class="muted"> · follow-on of <a href="/crm/deals/{{ d.parent_deal_id }}/edit">deal #{{ d.parent_deal_id }}</a></span>{% endif %}
+    {% if d.parent_deal_id %}<span class="muted"> · follow-on of <a href="/crm/deals/{{ d.parent_deal_id }}">deal #{{ d.parent_deal_id }}</a></span>{% endif %}
     {% set kids = deals | selectattr("parent_deal_id", "equalto", d.id) | list %}
     {% if kids %}
     <span class="muted"> · ladder:
@@ -209,22 +209,7 @@
 {% endif %}
 
 <h2>Activity</h2>
-<form method="post" action="/contacts/partners/{{ partner.id }}/activities" style="margin-bottom:1rem;">
-    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-    <div class="form-row">
-        <select name="type" style="width:auto;" aria-label="Activity type">
-            <option value="note">Note</option>
-            <option value="call"{% if note_form and note_form.type == "call" %} selected{% endif %}>Call</option>
-            <option value="email"{% if note_form and note_form.type == "email" %} selected{% endif %}>Email</option>
-            <option value="meeting"{% if note_form and note_form.type == "meeting" %} selected{% endif %}>Meeting</option>
-        </select>
-    </div>
-    <div class="form-row">
-        {% if note_form %}<p class="error" id="note-error" role="alert">Write a note first. Nothing was added.</p>{% endif %}
-        <textarea name="body" placeholder="What happened?" aria-label="Activity note" required{% if note_form %} aria-invalid="true" aria-describedby="note-error"{% endif %}></textarea>
-    </div>
-    <button type="submit">Add</button>
-</form>
+{% set activity_action = "/contacts/partners/" ~ partner.id ~ "/activities" %}{% include "admin/_activity_form.html" %}
 {% for a in activities %}
 <div class="activity">
     <span class="pill">{{ a.type | words }}</span> {{ a|activity_text }}

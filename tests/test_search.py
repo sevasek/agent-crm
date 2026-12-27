@@ -10,6 +10,7 @@ from app.services.campaigns import create_campaign, update_campaign
 from app.services.catalog import create_service
 from app.services.deals import create_deal, mark_lost
 from app.services.lead_records import create_lead, list_leads, merge_leads
+from app.services.matching import matcher
 from app.services.partners import create_partner, list_partners
 from app.services.phone import phone_matches
 from app.services.search import MAX_QUERY, PER_KIND, search_all
@@ -74,7 +75,7 @@ def test_phone_matches(typed, stored, same):
 @pytest.mark.parametrize("name, queries", [
     ("Zoë Quist", ["zoe quist", "ZOË", "zoe\u0308"]),
     ("Rene\u0301 Blanc", ["ren\u00e9", "rene blanc"]),
-    ("Pat O'Brien", ["o\u2019brien", "O'BRIEN"]),
+    ("Pat O'Brien", ["o\u2019brien", "O'BRIEN", "o\u2018brien", "o\u00b4brien"]),
     ("Kim O\u2019Dea", ["o'dea"]),
 ])
 def test_accents_and_apostrophes_match_however_they_are_typed(db, name, queries):
@@ -92,6 +93,40 @@ def test_a_name_and_a_spaced_phone_number(db):
         assert pat in _found(typed)["partners"], typed
     unit = create_partner("Suite 100 Tower 200")
     assert _found("suite 100 200") == {"partners": [unit]}
+
+
+@pytest.mark.parametrize("name, queries", [
+    ("Studio 54", ["studio 54 0412345678", "0412345678 54", "studio 54 0412 345 678",
+                   "studio 54 +61412345678", "54 0412 345 678 studio", "0412345678 0298765432",
+                   "0412 345 678 02 9876 5432", "0412 345 678"]),
+    ("Unit 5 Cafe", ["unit 5 0412345678"]),
+    ("Acme 2026", ["acme 2026 0412345678"]),
+    ("Pat Lee", ["pat 0412 345 678"]),
+    ("12 Smith St", ["12 smith st"]),
+    ("2026 Budget", ["2026 budget", "budget 2026"]),
+])
+def test_numbers_in_a_name_beside_a_phone_number(db, name, queries):
+    found = create_partner(name, phone="+61 412 345 678 / 02 9876 5432")
+    create_partner("Other 54 2026", phone="+61 412 345 999")
+    for query in queries:
+        assert _found(query) == {"partners": [found]}, query
+    assert _found("0412 345 678 77") == {}
+
+
+@pytest.mark.parametrize("query", ["\u00b4", "\u00a8", "\u02dc", "\u0301", " \u00b4 \u00a8 "])
+def test_a_query_of_only_accents_finds_nothing_and_a_blank_one_lists_all(records, query):
+    create_partner("Pat O'Brien")
+    assert _found(query) == {}
+    assert list_partners(query) == list_leads(query=query) == []
+    assert len(list_partners(" ")) == 3 and len(list_leads(query=" ")) == 1
+
+
+def test_a_long_run_of_digits_is_quick():
+    matches = matcher(" ".join(str(i % 10) for i in range(50)))
+    started = time.perf_counter()
+    for _ in range(1000):
+        assert not matches(("+61 412 345 678",), ("Pat Lee",))
+    assert time.perf_counter() - started < 1
 
 
 def test_wildcards_are_plain_text(records):

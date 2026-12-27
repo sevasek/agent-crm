@@ -1,4 +1,5 @@
 import re
+from functools import lru_cache
 
 
 def to_tel_href(phone: str) -> str:
@@ -25,6 +26,12 @@ def has_callable_phone(phone: str) -> bool:
     return bool(phone_digits(phone))
 
 
+@lru_cache(maxsize=1024)  # a search compares the same few numbers over and over
+def _dialled(phone) -> str:
+    """The digits, without the (0) of "+61 (0)412 ...", not dialled after a country code."""
+    return phone_digits((phone or "").replace("(0)", ""))
+
+
 def phone_matches(typed: str, stored: str) -> bool:
     """True if `typed` is part of `stored`, however either is punctuated.
 
@@ -33,9 +40,8 @@ def phone_matches(typed: str, stored: str) -> bool:
     codes, so with a code typed against a number stored without one, only the
     whole number matches.
     """
-    # "+61 (0)412 ...": the 0 is not dialled after a country code.
     has_code = (stored or "").strip().startswith(("+", "00"))
-    typed, stored = (phone_digits((p or "").replace("(0)", "")) for p in (typed, stored))
+    typed, stored = _dialled(typed), _dialled(stored)
     if not typed or not stored:
         return False
     if typed in stored:

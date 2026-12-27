@@ -271,6 +271,30 @@ def test_reapplying_the_live_version_keeps_the_rollback_target(dep):
     assert dep.git(dep.server, "config", "crm-deploy.backup") == backup
 
 
+def test_failed_reapply_of_a_healthy_version_keeps_it_as_the_next_rollback_target(dep):
+    v2 = dep.release(schema=2)
+    dep.deploy(v2)
+    first_backup = dep.git(dep.server, "config", "crm-deploy.backup")
+    dep.fail(" up ")
+    assert dep.deploy(v2).returncode == 1
+    dep.fail()
+    assert dep.deploy(dep.release(schema=3)).returncode == 0
+    assert dep.git(dep.server, "config", "crm-deploy.previous") == v2
+    assert dep.git(dep.server, "config", "crm-deploy.backup") != first_backup
+
+
+def test_failed_rollback_keeps_its_target_and_backup(dep):
+    """The database may still be the newer one, so a new backup would not fit the old code."""
+    dep.deploy(dep.release(schema=2))
+    backup = dep.git(dep.server, "config", "crm-deploy.backup")
+    dep.fail("--restore ")
+    assert dep.cd("--rollback", "--restore-db").returncode == 1
+    dep.fail()
+    assert dep.deploy(dep.release(schema=3)).returncode == 0
+    assert dep.git(dep.server, "config", "crm-deploy.previous") == dep.v1
+    assert dep.git(dep.server, "config", "crm-deploy.backup") == backup
+
+
 def test_dry_run_when_the_live_commit_is_not_in_this_repo(dep):
     dep.git(dep.server, "commit", "-q", "--allow-empty", "-m", "made on the server")
     v2 = dep.release(schema=2)

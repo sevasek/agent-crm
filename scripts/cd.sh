@@ -146,9 +146,11 @@ main() {
       git fetch -q origin
       take_backup || die "backup failed; nothing was changed"
       prepare "$target"
-      # Keep the recorded version when rebuilding the live one, and after a failed
-      # deploy: the version to go back to is still the one before it.
-      if [[ $live != "$target" && $(noted unfinished) != "$live" ]]; then
+      [[ $(noted unfinished) == "$live" ]] || note healthy "$live"
+      # Going back means going to the last version that was healthy. That is the
+      # live one, unless its first deploy failed; then keep what is recorded, as
+      # when only rebuilding the live version.
+      if [[ $live != "$target" && $(noted healthy) == "$live" ]]; then
         note previous "$live"
         note backup "$backup"
       fi
@@ -179,6 +181,8 @@ main() {
           die "could not back up the stopped database, so nothing was restored and $live was started again"
         fi
       fi
+      # If this rollback fails, its target and backup must stay as they are.
+      forget healthy
       note unfinished "$previous"
       if [[ $restore_db == 1 ]]; then
         job -m app.backup --restore "$(noted backup)" --restore-dest data/crm.db \

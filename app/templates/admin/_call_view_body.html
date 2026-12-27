@@ -59,14 +59,15 @@
         <button type="submit">Save</button>
     </form>
     {% endif %}
-    <details class="call-view-new-offer">
+    <details class="call-view-new-offer"{% if offer_error %} open{% endif %}>
         <summary class="muted">+ New offer</summary>
         <form method="post" action="/actions/deals/{{ deal.id }}/offer/new">
             <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-            <div class="form-row"><label for="new_offer_name">Offer name</label><input type="text" id="new_offer_name" name="name" required></div>
-            <div class="form-row"><label for="new_offer_pitch">Pitch</label><input type="text" id="new_offer_pitch" name="pitch"></div>
-            <div class="form-row"><label for="new_offer_proof_point">Proof point</label><input type="text" id="new_offer_proof_point" name="proof_point"></div>
-            <div class="form-row"><label for="new_offer_price_anchor">Price anchor</label><input type="text" id="new_offer_price_anchor" name="price_anchor"></div>
+            {% if offer_error %}<p class="error" id="new-offer-error" role="alert">The offer was not created. {{ offer_error }}</p>{% endif %}
+            <div class="form-row"><label for="new_offer_name">Offer name</label><input type="text" id="new_offer_name" name="name" value="{{ offer_form.name }}" required{% if offer_error %} aria-invalid="true" aria-describedby="new-offer-error"{% endif %}></div>
+            <div class="form-row"><label for="new_offer_pitch">Pitch</label><input type="text" id="new_offer_pitch" name="pitch" value="{{ offer_form.pitch }}"></div>
+            <div class="form-row"><label for="new_offer_proof_point">Proof point</label><input type="text" id="new_offer_proof_point" name="proof_point" value="{{ offer_form.proof_point }}"></div>
+            <div class="form-row"><label for="new_offer_price_anchor">Price anchor</label><input type="text" id="new_offer_price_anchor" name="price_anchor" value="{{ offer_form.price_anchor }}"></div>
             <button type="submit">Create &amp; use</button>
         </form>
     </details>

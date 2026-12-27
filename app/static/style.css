@@ -81,6 +81,11 @@
     --pico-form-element-border-color: var(--control-border);
     --pico-form-element-color: var(--fg);
     --pico-form-element-placeholder-color: var(--muted);
+    /* Pico's matching focus rings follow the "active" colours. */
+    --pico-form-element-invalid-border-color: var(--error);
+    --pico-form-element-invalid-active-border-color: var(--error);
+    --pico-form-element-valid-border-color: var(--success);
+    --pico-form-element-valid-active-border-color: var(--success);
     --pico-primary: var(--accent);
     --pico-primary-background: var(--accent);
     --pico-primary-border: var(--accent);
@@ -99,6 +104,8 @@
     --pico-primary-background: var(--check);
     --pico-primary-border: var(--check);
 }
+/* Pico fills these with the error colour, which hides the tick in dark mode. */
+[type=checkbox][aria-invalid="true"]:checked { background-color: var(--check); }
 
 body {
     font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
@@ -241,6 +248,29 @@ main > article > form > button.btn-secondary:last-child { margin-bottom: var(--p
 
 .error { color: var(--error); margin-bottom: 1rem; }
 .muted { color: var(--muted); }
+
+/* The message about the last action (base.html, app.js). Sticks to the top of
+   the window so it is seen from the bottom of a long board or list. */
+#messages { position: sticky; top: 0.5rem; z-index: 30; }
+.message {
+    display: flex; align-items: center; gap: 0.75rem;
+    margin-bottom: 1rem; padding: 0.5rem 0.5rem 0.5rem 1rem;
+    border: 1px solid var(--success); border-left-width: 4px; border-radius: 6px;
+    background: var(--success-bg); color: var(--fg); overflow-wrap: anywhere;
+}
+.message-error { background: var(--error-bg); border-color: var(--error); }
+.message-text, .message-undo, .message button { margin: 0; }
+.message-text { flex: 1; min-width: 0; }
+/* Opt out of --control-height, so the message stays one line high. */
+.message-undo button { height: auto; padding: 0.25rem 0.75rem; }
+.message-dismiss {
+    flex: none; align-self: flex-start;
+    height: 28px; width: 28px; padding: 0; border: none; background: none;
+    color: inherit; font-size: 1.25rem; line-height: 1;
+}
+#confirm-move-title { margin-top: 0; }
+.confirm-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; justify-content: flex-end; }
+.confirm-actions .btn, .confirm-actions button { margin: 0; }
 .pill {
     display: inline-block; padding: 0.2rem 0.65rem; border-radius: 999px;
     background: var(--structure); font-size: 0.8rem; line-height: 1.3; text-transform: capitalize;
@@ -451,6 +481,16 @@ code { background: var(--structure); padding: 0.1rem 0.4rem; border-radius: 3px;
     padding: 0.4rem 0.6rem;
     width: 100%;
 }
+/* Pico marks only real form fields as invalid. The rules above draw the picker
+   from these, so changing them here covers it closed, focused and open. */
+.ts-control[aria-invalid="true"],
+.dropdown-input[aria-invalid="true"] {
+    --pico-form-element-border-color: var(--pico-form-element-invalid-border-color);
+    --pico-primary-border: var(--pico-form-element-invalid-active-border-color);
+    --pico-primary-focus: var(--pico-form-element-invalid-focus-color);
+}
+/* No error icon, as on a select: Tom Select's CSS would tile it. */
+.ts-dropdown .dropdown-input[aria-invalid] { background-image: none; }
 .ts-dropdown .option,
 .ts-dropdown .no-results {
     padding: 0.5rem 0.75rem;

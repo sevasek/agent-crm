@@ -58,13 +58,21 @@ Something from the last day shows as "2 hours ago". Older entries show the date,
 
 Calls are ordered by a score out of 100. The points come from the deal value, where the contact came from, how complete the contact details are, and how recently the stage changed. The formula does not change on its own, and it does not decide who you should pursue.
 
-Each call has a one-tap outcome button:
+Each call has an outcome button. The first three apply on one tap; Won and Lost ask first:
 
 - **No answer** — leaves the deal where it is, so it comes back up in today's call list for a same-day retry.
 - **Warm** — the contact is interested but not ready yet. Moves the deal into nurture.
 - **Meeting Scheduled** — you have a meeting booked. Moves the deal to the Proposal stage.
-- **Won** — the contact became a customer. Moves the deal to the Won stage.
-- **Lost** — the contact is not interested. Moves the deal to the Lost stage.
+- **Won** — the contact became a customer. Asks you to confirm, because it can notify another tool, then moves the deal to the Won stage.
+- **Lost** — the contact is not interested. Asks for a lost reason, then takes the deal off the open board.
+
+## Messages and undo
+
+After you save, move or delete something, a message at the top of the page says what was done and to which record. If something was not saved, the message says so, and a card you moved goes back to its column.
+
+After a move the message can offer **Undo**. It puts the deal back in its old stage and place, and replaces the timeline entries from the move with one line that says it was undone. Undo is not offered when the move notified another tool or ran an automation, because those can't be taken back. It stops working once the deal has been changed again, or after an hour.
+
+Won and Lost ask first everywhere: the call list, the call page, the pipeline and the partner page. Lost always needs one of your lost reasons.
 
 ## What an agent can do
 

@@ -79,6 +79,8 @@ def test_create_and_revoke_api_key_via_settings_page(logged_in_client):
         follow_redirects=False,
     )
     assert deleted.status_code == 303
+    said = logged_in_client.get("/settings").text  # shows the message, once
+    assert "Deleted the API key importer bot." in said
     listing = logged_in_client.get("/settings")
     assert "importer bot" not in listing.text
 

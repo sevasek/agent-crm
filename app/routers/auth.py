@@ -48,7 +48,8 @@ class _LazyCookieSigner:
     callers that imported `cookie_signer` at module load.
     """
 
-    def __init__(self):
+    def __init__(self, salt):
+        self._salt = salt
         self._signer = None
         self._material = None
 
@@ -56,7 +57,7 @@ class _LazyCookieSigner:
         material = _session_signing_secret()
         if self._signer is None or self._material != material:
             self._material = material
-            self._signer = URLSafeTimedSerializer(material, salt="session")
+            self._signer = URLSafeTimedSerializer(material, salt=self._salt)
         return self._signer
 
     def dumps(self, *args, **kwargs):
@@ -66,7 +67,7 @@ class _LazyCookieSigner:
         return self._get().loads(*args, **kwargs)
 
 
-cookie_signer = _LazyCookieSigner()
+cookie_signer = _LazyCookieSigner("session")
 
 
 def session_cookie_name() -> str:
@@ -121,12 +122,19 @@ PASSWORD_CHANGE_ROUTES = {("GET", "/settings"), ("POST", "/settings/password")}
 
 
 def require_login(request: Request):
+    from app.routers.messages import SIGNED_OUT, flash
+
+    is_htmx = "hx-request" in request.headers
     user = get_current_user(request)
     if not user:
+        if is_htmx and request.method != "GET":
+            # htmx would follow a redirect and take the login page for success.
+            flash(request, SIGNED_OUT, "error")
+            raise HTTPException(status_code=401, detail=SIGNED_OUT)
         location = "/auth/login"
         # Only a plain GET is safe to return to: replaying a POST after login
         # is wrong, and an htmx GET is a fragment, not a page to land on.
-        if request.method == "GET" and "hx-request" not in request.headers:
+        if request.method == "GET" and not is_htmx:
             query = request.url.query
             next_url = safe_return_to(f"{request.url.path}?{query}" if query else request.url.path)
             if next_url:
@@ -134,6 +142,9 @@ def require_login(request: Request):
         raise HTTPException(status_code=303, headers={"Location": location})
     if password_change_required(user) and (request.method, request.url.path) not in PASSWORD_CHANGE_ROUTES:
         # A one-time password only gets as far as choosing a real one.
+        if is_htmx and request.method != "GET":
+            flash(request, "Choose your own password in Settings first. Nothing was saved.", "error")
+            raise HTTPException(status_code=403, detail="Password change required.")
         raise HTTPException(status_code=303, headers={"Location": PASSWORD_CHANGE_URL})
     return user
 
@@ -230,6 +241,8 @@ async def logout(request: Request, csrf_token: str = Form("")):
     # not reject requests that omit both headers, so this also requires the
     # session-bound CSRF token from the nav form.
     if not validate_csrf_token(csrf_token, get_session_cookie(request)):
+        from app.routers.messages import flash
+        flash(request, "This page had expired, so you are still signed in. Please try again.", "error")
         return RedirectResponse("/contacts/partners", status_code=303)
     response = RedirectResponse("/auth/login", status_code=303)
     clear_session_cookie(response)

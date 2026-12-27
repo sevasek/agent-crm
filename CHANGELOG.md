@@ -34,6 +34,10 @@ as `vX.Y.Z` and `latest`, as documented in the README.
   returns it as a read-only `actor` on activities. Existing entries show no
   author. The "System" label on entries such as a stage move is now "Update",
   because a person or an agent may have made it (#283).
+- A message after every create, save, move and delete in the web app names the
+  record. It is announced to screen readers and shown once (#284).
+- Undo in the message after a stage move or call outcome, unless the move ran
+  a webhook or an automation (#275).
 - Definitions → Deal fields: custom fields on deals (migration 19,
   `deal_fields` plus `deals.custom_fields`). Types: text, long text,
   number, date, yes/no, choice, multi-choice. A field can apply to every
@@ -53,6 +57,9 @@ as `vX.Y.Z` and `latest`, as documented in the README.
   wording on the partner pages, and `GET /api/v1/catalog` and
   `GET /api/v1/partners/{id}` return it as `organisation_label`. Default
   Company / Companies (#204).
+- `scripts/ci.sh` runs every pre-merge check locally (`--quick` while coding), and
+  `scripts/cd.sh` deploys the live instance with a dry run, `--apply`, `--status`
+  and `--rollback` (#294).
 - `GET /api/v1/openapi.json`: the `/api/v1` schema behind a `read` key, because
   production hides `/openapi.json` (#251). The CLI reads it.
 - `crm` CLI (`scripts/crm.py`, stdlib only, #219): `crm <resource> <action>`
@@ -125,6 +132,11 @@ as `vX.Y.Z` and `latest`, as documented in the README.
 
 ### Changed
 
+- Lost asks for one of the configured lost reasons on every screen, and Won
+  asks for confirmation before any webhook or automation runs. The server
+  refuses both without an answer. `/api/v1` is unchanged (#275).
+- A lead can no longer be converted straight into the Lost stage in the web
+  app. Use Mark lost, which records the reason.
 - One navigation bar on every page (Calls, Leads, Pipeline, Contacts,
   Campaigns, Settings) replaces the Apps page; `/apps` redirects to the
   landing page. The Definitions pages keep their addresses and sit in a second
@@ -166,6 +178,12 @@ as `vX.Y.Z` and `latest`, as documented in the README.
 
 ### Fixed
 
+- A stage move, call outcome or tag removal that fails now shows why, and a
+  moved card goes back to its place. A refused move is a 4xx for htmx, not a
+  200, and an expired form or a signed-out session is an error, not silence (#274).
+- Forms on the page shown after a password change work (#212).
+- An empty note, or a new offer without a name on the call page, comes back with
+  what was typed and an error beside the field.
 - A renamed stage shows its new label everywhere in the web UI: the deals
   list, partner, deal, campaign, call and automation pages, and stage changes
   on a timeline. Stored history and the API keep the stage key. `{stage}` in

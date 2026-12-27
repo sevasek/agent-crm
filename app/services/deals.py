@@ -6,10 +6,12 @@ from app.services.auth import clean_owner_key, sanitize_text
 from app.services.deal_tags import (
     apply_deal_tags, attach_tags, coerce_tag_filter, parse_tag_list, tags_for_deal,
 )
+from app.services.actor import current_actor
 from app.services.activities import insert_activity, log_activity, log_system_activity
 from app.services.catalog import get_service
 from app.services.partners import get_partner
 from app.services.nurture import SENT as NURTURE_SENT, SKIPPED as NURTURE_SKIPPED, enroll_partner_in_nurture
+from app.services.nurture import is_configured as nurture_configured
 from app.services.won_webhook import SENT as WON_SENT, SKIPPED as WON_SKIPPED, notify_deal_won
 from app.services import deal_fields, pipeline_stages
 from app.services.offers import default_offer_id, get_offer
@@ -49,6 +51,10 @@ _CALL_OUTCOME_MAP = {key: (label, target) for key, label, target in CALL_OUTCOME
 # both writer and LIKE pattern would silently zero every recency score.
 STAGE_CHANGED_PREFIX = "Stage changed: "
 STAGE_CHANGED_SEP = " -> "
+
+# One line for a move that was undone, quoting the entries it replaces.
+UNDONE_PREFIX = "Undone: "
+UNDONE_SEP = "; "
 
 # Same shape as a stage change: old value, then new. Slugs, not display names,
 # so the line stays stable when a service is renamed.
@@ -841,6 +847,12 @@ def _compact_board_order(db, stage: str, active=1) -> None:
 
 
 def set_deal_stage(deal_id: int, new_stage: str, position=None) -> bool:
+    """`_change_stage` for callers that only need to know it was accepted."""
+    return _change_stage(deal_id, new_stage, position)[0]
+
+
+def _change_stage(deal_id: int, new_stage: str, position=None, *,
+                  lost_reason="Lost stage (migrated)", note=""):
     """Move a deal to a new stage. Fires nurture enrollment when the target
     stage has `triggers_nurture` set (not on every save), fires the deal-won
     webhook when entering `is_won` from a non-won stage, sets `closed_at`
@@ -849,19 +861,23 @@ def set_deal_stage(deal_id: int, new_stage: str, position=None) -> bool:
     `position` is an optional 0-based index in the destination column. A
     same-stage call with a position only reorders the board (no activity,
     no automations). A stage change without a position appends the card.
+
+    Returns (accepted, reached_out). `reached_out` is True when the move ran a
+    webhook or an automation, so putting the deal back would not undo
+    everything the move did.
     """
     stage_meta = pipeline_stages.get_stage(new_stage)
     if not stage_meta:
-        return False
+        return False, False
 
     deal = get_deal(deal_id)
     if not deal:
-        return False
+        return False, False
     old_stage = deal["stage"]
     parsed_position = _coerce_board_position(position)
     stage_changed = old_stage != new_stage
     if not stage_changed and parsed_position is None:
-        return True
+        return True, False
 
     now = datetime.now(timezone.utc).replace(tzinfo=None).isoformat()
     if stage_changed:
@@ -882,22 +898,25 @@ def set_deal_stage(deal_id: int, new_stage: str, position=None) -> bool:
                 db, deal_id, new_stage, parsed_position, active=deal.get("active", 1),
             )
             db.commit()
-        return True
+        return True, False
 
+    reached_out = False
     log_activity(deal["partner_id"], "system", stage_changed_body(old_stage, new_stage), deal_id=deal_id)
 
     if stage_meta["is_lost"] and deal.get("active", 1):
-        marked, lost_error = mark_lost(deal_id, lost_reason="Lost stage (migrated)")
+        marked, lost_error = mark_lost(deal_id, lost_reason=lost_reason, note=note)
         if lost_error and lost_error not in ("already_lost",):
             logger.warning("is_lost shim failed for deal %s: %s", deal_id, lost_error)
         if marked:
             deal = marked
+            reached_out = _nurture_ran(marked)
 
     if stage_meta["triggers_nurture"]:
         partner = get_partner(deal["partner_id"])
         service = get_service(deal["service_id"])
         status, message = enroll_partner_in_nurture(partner, service, deal_id=deal_id)
         if status != NURTURE_SKIPPED:
+            reached_out = reached_out or nurture_configured()
             log_system_activity(
                 deal["partner_id"],
                 "system",
@@ -915,6 +934,7 @@ def set_deal_stage(deal_id: int, new_stage: str, position=None) -> bool:
             partner, service, deal, new_stage, offer=offer,
         )
         if status != WON_SKIPPED:
+            reached_out = True
             log_system_activity(
                 deal["partner_id"],
                 "system",
@@ -926,14 +946,21 @@ def set_deal_stage(deal_id: int, new_stage: str, position=None) -> bool:
     # No automations are seeded, so this is a no-op until an operator adds one.
     try:
         from app.services.stage_automations import apply_stage_automations
-        apply_stage_automations(deal, old_stage, new_stage)
+        if apply_stage_automations(deal, old_stage, new_stage):
+            reached_out = True
     except Exception:
+        reached_out = True
         logger.exception("Stage automations failed for deal %s", deal_id)
 
-    return True
+    return True, reached_out
 
 
 def record_call_outcome(deal_id: int, outcome: str, note: str = "") -> bool:
+    """`_apply_call_outcome` for callers that only need to know it was accepted."""
+    return _apply_call_outcome(deal_id, outcome, note)[0]
+
+
+def _apply_call_outcome(deal_id: int, outcome: str, note: str = "", *, lost_reason="Not a fit"):
     """Log the result of a live call and move the deal's stage accordingly.
 
     One tap from the call queue: logs a `call` activity (with an optional
@@ -942,12 +969,14 @@ def record_call_outcome(deal_id: int, outcome: str, note: str = "") -> bool:
     _resolve_call_outcome_target). "No answer" is the exception — it leaves
     the stage unchanged, so it remains in today's queue (same rank/score)
     for a same-day retry rather than dropping off until tomorrow.
+
+    Returns (accepted, reached_out), as `_change_stage` does.
     """
     if outcome not in _CALL_OUTCOME_MAP:
-        return False
+        return False, False
     deal = get_deal(deal_id)
     if not deal:
-        return False
+        return False, False
 
     label, target = _CALL_OUTCOME_MAP[outcome]
     target_stage = _resolve_call_outcome_target(target)
@@ -966,15 +995,136 @@ def record_call_outcome(deal_id: int, outcome: str, note: str = "") -> bool:
 
     if outcome == "not_interested":
         if deal.get("active", 1):
-            marked, lost_error = mark_lost(deal_id, lost_reason="Not a fit", note=note)
+            marked, lost_error = mark_lost(deal_id, lost_reason=lost_reason, note=note)
             if lost_error and lost_error not in ("already_lost",):
                 logger.warning("not_interested mark_lost failed for deal %s: %s", deal_id, lost_error)
-        return True
+            return True, _nurture_ran(marked)
+        return True, False
 
     if target_stage and target_stage != deal["stage"]:
-        set_deal_stage(deal_id, target_stage)
+        return True, _change_stage(deal_id, target_stage)[1]
 
-    return True
+    return True, False
+
+
+def _nurture_ran(marked) -> bool:
+    """True when mark_lost handed the deal to the nurture webhook, sent or failed."""
+    return bool((marked or {}).get("nurture")) and nurture_configured()
+
+
+# ---- Moves made by a person in the web app: ask first, and offer undo ----
+
+def stage_question(deal, new_stage):
+    """What to ask before moving `deal` to `new_stage`: "lost", "won" or None."""
+    stage = pipeline_stages.get_stage(new_stage)
+    if not deal or not stage or stage["key"] == deal["stage"] or not deal.get("active", 1):
+        return None
+    return "lost" if stage["is_lost"] else "won" if stage["is_won"] else None
+
+
+def call_outcome_question(deal, outcome):
+    """`stage_question` for a call outcome."""
+    if not deal or outcome not in _CALL_OUTCOME_MAP:
+        return None
+    if outcome == "not_interested":
+        return "lost" if deal.get("active", 1) else None
+    return stage_question(deal, _resolve_call_outcome_target(_CALL_OUTCOME_MAP[outcome][1]))
+
+
+def move_deal(deal_id: int, new_stage: str, *, position=None, lost_reason="", note=""):
+    """Move a deal for a person who has answered `stage_question`.
+
+    Returns (undo, error). `undo` is what `undo_move` needs, or None when
+    there is nothing to undo or the move ran a webhook or an automation.
+    """
+    deal = get_deal(deal_id)
+    if stage_question(deal, new_stage) == "lost" and not _usable_lost_reason(lost_reason):
+        return None, "invalid_lost_reason"
+    return _with_undo(deal, lambda: _change_stage(
+        deal_id, new_stage, position, lost_reason=lost_reason, note=note,
+    ))
+
+
+def log_call_outcome(deal_id: int, outcome: str, note: str = "", *, lost_reason=""):
+    """`record_call_outcome` for a person. Returns (undo, error) like `move_deal`."""
+    deal = get_deal(deal_id)
+    if call_outcome_question(deal, outcome) == "lost" and not _usable_lost_reason(lost_reason):
+        return None, "invalid_lost_reason"
+    return _with_undo(deal, lambda: _apply_call_outcome(
+        deal_id, outcome, note, lost_reason=lost_reason,
+    ))
+
+
+def _usable_lost_reason(name) -> bool:
+    from app.services.lost_reasons import resolve_lost_reason
+
+    reason = resolve_lost_reason(lost_reason=name)
+    return bool(reason and reason["active"])
+
+
+def _with_undo(before, change):
+    if not before:
+        return None, "not_found"
+    with get_db() as db:
+        last_log = db.execute("SELECT COALESCE(MAX(id), 0) FROM activities").fetchone()[0]
+    accepted, reached_out = change()
+    if not accepted:
+        return None, "invalid_move"
+    after = get_deal(before["id"])
+    moved = after and (
+        after["stage"] != before["stage"] or after["active"] != before["active"]
+    )
+    # Only an open opportunity can be put back: that is all the web app moves.
+    if reached_out or not moved or not before["active"] or before["type"] != "opportunity":
+        return None, None
+    # Only what this person wrote: someone else, or an agent, may have added a note meanwhile.
+    actor = current_actor()
+    with get_db() as db:
+        log = [row[0] for row in db.execute(
+            """SELECT id FROM activities WHERE deal_id = ? AND id > ?
+               AND actor_type IS ? AND actor_id IS ? ORDER BY id""",
+            (before["id"], last_log, actor.type, actor.id),
+        ).fetchall()]
+    return {
+        "deal": before["id"], "stage": before["stage"], "closed_at": before["closed_at"],
+        "position": before["board_position"], "version": after["updated_at"], "log": log,
+    }, None
+
+
+def undo_move(undo):
+    """Put a deal back as it was before a move. Returns (deal, error).
+
+    Refuses ("changed") when the deal was saved again since: `updated_at` is
+    written by every change to a deal. Runs no webhook or automation. The
+    timeline entries the move wrote are replaced by one that quotes them, so
+    campaign numbers and call scores do not count a move that was undone.
+    """
+    deal = get_deal(undo["deal"])
+    if not deal:
+        return None, "not_found"
+    if not pipeline_stages.get_stage(undo["stage"]):
+        return None, "changed"
+    now = datetime.now(timezone.utc).replace(tzinfo=None).isoformat()
+    marks = ", ".join("?" for _ in undo["log"])
+    log_args = (deal["id"], *undo["log"])
+    with get_db() as db:
+        cursor = db.execute(
+            """UPDATE deals SET stage = ?, closed_at = ?, active = 1,
+                   lost_reason_id = NULL, lost_note = NULL, updated_at = ?
+               WHERE id = ? AND updated_at = ?""",
+            (undo["stage"], undo["closed_at"], now, deal["id"], undo["version"]),
+        )
+        if not cursor.rowcount:
+            return None, "changed"
+        _apply_board_order(db, deal["id"], undo["stage"], undo["position"])
+        _compact_board_order(db, deal["stage"])
+        undone = [row["body"] or "" for row in db.execute(
+            f"SELECT body FROM activities WHERE deal_id = ? AND id IN ({marks}) ORDER BY id", log_args,
+        ).fetchall()]
+        db.execute(f"DELETE FROM activities WHERE deal_id = ? AND id IN ({marks})", log_args)
+        db.commit()
+    log_activity(deal["partner_id"], "system", UNDONE_PREFIX + UNDONE_SEP.join(undone), deal_id=deal["id"])
+    return get_deal(deal["id"]), None
 
 
 def child_deal_summary(deal: dict) -> dict:

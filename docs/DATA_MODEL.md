@@ -297,6 +297,13 @@ conversion belongs to whoever asked for it, even though its `type` is `system`.
 the author was not recorded. It is read-only: it comes from the key that made the request, and
 sending it to `POST /api/v1/activities` is a 422.
 
+Undoing a stage move or call outcome in the web app (`undo_move` in
+`app/services/deals.py`) deletes the rows that move wrote and adds one `system`
+row, `Undone: ...`, that quotes them, so campaign numbers and call scores do
+not count it. It also restores `stage`, `closed_at`, `board_position` and the
+lost fields. It is refused when `deals.updated_at` has changed since the move,
+and not offered when the move ran a webhook or an automation.
+
 ### `pipeline_stages`
 
 The pipeline itself, in board-column order. `deals.stage` stores the `key`.
@@ -310,7 +317,7 @@ The pipeline itself, in board-column order. `deals.stage` stores the `key`.
 | `is_default` | INTEGER NOT NULL DEFAULT 0 | Where a new deal starts. Setting it clears the flag elsewhere. |
 | `is_qualified_pool` | INTEGER NOT NULL DEFAULT 0 | Deals here are candidates for the call queue. |
 | `triggers_nurture` | INTEGER NOT NULL DEFAULT 0 | Entering this stage fires the nurture webhook. |
-| `is_won`, `is_lost` | INTEGER NOT NULL DEFAULT 0 | `is_won` still closes an opportunity and can fire the deal-won webhook. `is_lost` is deprecated: lost is `active = 0` plus a lost reason. Creating a new lost stage is refused. A move into an existing lost stage also runs `mark_lost`. |
+| `is_won`, `is_lost` | INTEGER NOT NULL DEFAULT 0 | `is_won` still closes an opportunity and can fire the deal-won webhook. `is_lost` is deprecated: lost is `active = 0` plus a lost reason. Creating a new lost stage is refused. A move into an existing lost stage also runs `mark_lost`: with the reason the person picked in the web app, or "Lost stage (migrated)" through `/api/v1`. |
 | `created_at`, `updated_at` | TEXT | |
 
 Seeded once on first start, then just data. Edit it in `/admin/stages`, or with

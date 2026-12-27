@@ -1,0 +1,36 @@
+{# The question asked before a deal is moved to Lost or Won. app.js shows it in a <dialog>; confirm_move.html shows it as a page. #}
+<form method="post" action="{{ action }}">
+    {% set tag = heading_tag | default("h2") %}<{{ tag }} id="confirm-move-title">Mark {{ deal_name }} as {{ question }}?</{{ tag }}>
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    {% for name, value in fields.items() %}
+    <input type="hidden" name="{{ name }}" value="{{ value }}">
+    {% endfor %}
+    {% if question == "lost" %}
+    {% if error %}<p class="error" id="confirm-error" role="alert">{{ error }}</p>{% endif %}
+    {% if lost_reasons %}
+    <div class="form-row">
+        <label for="confirm-lost-reason">Lost reason</label>
+        <select id="confirm-lost-reason" name="lost_reason" required autofocus{% if error %} aria-invalid="true" aria-describedby="confirm-error"{% endif %}>
+            <option value="">— select —</option>
+            {% for r in lost_reasons %}
+            <option value="{{ r.name }}">{{ r.name }}{% if r.is_disqualification %} (disqualification){% endif %}{% if r.triggers_nurture %} (starts nurture){% endif %}</option>
+            {% endfor %}
+        </select>
+    </div>
+    {% else %}
+    <p>There are no lost reasons to pick from. Add one under <a href="/definitions/lost-reasons">Lost reasons</a> first.</p>
+    {% endif %}
+    <div class="form-row">
+        <label for="confirm-note">Note (optional)</label>
+        <textarea id="confirm-note" name="note" rows="2">{{ note }}</textarea>
+    </div>
+    {% else %}
+    <p>This closes the deal. Any webhook or automation set up for won deals runs straight away and can't be undone.</p>
+    <input type="hidden" name="confirm" value="won">
+    <input type="hidden" name="note" value="{{ note }}">
+    {% endif %}
+    <div class="confirm-actions">
+        <a class="btn btn-secondary" href="{{ back }}" data-cancel{% if question == "won" %} autofocus{% endif %}>Cancel</a>
+        <button type="submit"{% if question == "lost" and not lost_reasons %} disabled{% endif %}>Mark {{ question }}</button>
+    </div>
+</form>

@@ -121,6 +121,212 @@ document.addEventListener("keydown", function (event) {
     event.preventDefault();
 });
 
+// Messages, failed requests, and the question before Won and Lost. None of
+// this depends on a page's markup: it works for any htmx request, and any
+// request that sets a stage.
+(function () {
+    var region = document.getElementById("messages");
+    var dialog = document.getElementById("confirm-move");
+    if (!region || !dialog || !window.htmx) return;
+
+    // Screen readers announce text added to a live region, not text that was
+    // there from the start, so the message goes in a moment later. Messages
+    // from requests made close together stack up, so none hides another.
+    var fresh = true;  // the next message starts over
+    function announce(message, role) {
+        if (fresh) Array.prototype.forEach.call(region.children, function (box) { box.textContent = ""; });
+        fresh = false;
+        var dismiss = message.querySelector(".message-dismiss");
+        dismiss.hidden = false;
+        dismiss.addEventListener("click", function () { message.remove(); });
+        window.setTimeout(function () {
+            region.querySelector("[role=" + role + "]").appendChild(message);
+        }, 50);
+    }
+
+    function show(text, level, undo) {
+        var message = document.getElementById("message-template").content.cloneNode(true).querySelector(".message");
+        message.className = "message message-" + level;
+        message.querySelector(".message-text").textContent = text;
+        var form = message.querySelector(".message-undo");
+        if (undo) form.elements.token.value = undo; else form.remove();
+        announce(message, level === "error" ? "alert" : "status");
+    }
+
+    var first = region.querySelector(".message");
+    if (first) announce(first, first.parentElement.getAttribute("role"));
+
+    // The server's HX-Trigger header (app/routers/messages.py).
+    document.addEventListener("crm:message", function (event) {
+        show(event.detail.text, event.detail.level, event.detail.undo);
+    });
+
+    // Show what is really saved: the select's old value, and a dragged card
+    // back in its column (the drag code listens for crm:put-back).
+    function putBack(elt) {
+        if (elt.tagName === "SELECT") {
+            Array.prototype.forEach.call(elt.options, function (option) {
+                option.selected = option.defaultSelected;
+            });
+        }
+        document.dispatchEvent(new CustomEvent("crm:put-back", { detail: { elt: elt } }));
+    }
+
+    // htmx POSTs go out one at a time, and a Won or Lost question counts as
+    // part of its request. A response can redraw the element that another
+    // request came from, and htmx reports nothing for an element that is gone.
+    // So a job keeps its own copy of the values, and finds its element again
+    // when its turn comes.
+    var jobs = [];
+    var current = null;   // the job being sent
+    var asking = null;    // the job whose question is open
+    var sending = false;  // our own htmx.ajax call, not a new action
+    var goTo = "";        // HX-Redirect, followed once every job is done
+
+    document.addEventListener("htmx:confirm", function (event) {
+        if (sending || event.detail.verb !== "post") return;
+        event.preventDefault();
+        if (!current && !asking && !jobs.length) fresh = true;
+        jobs.push({
+            elt: event.detail.elt,
+            path: event.detail.path,
+            values: Object.assign({}, window.htmx.values(event.detail.elt, "post"))
+        });
+        next();
+    });
+
+    // The job's element as it is on the page now, or null. Its hidden fields
+    // tell apart forms that post to the same URL, such as a deal's tags.
+    function findElement(job) {
+        if (job.elt.isConnected) return job.elt;
+        var found = Array.prototype.find.call(document.querySelectorAll("[hx-post]"), function (elt) {
+            if (elt.getAttribute("hx-post") !== job.path) return false;
+            var hidden = (elt.form || elt).querySelectorAll("input[type=hidden]");
+            return Array.prototype.every.call(hidden, function (input) {
+                return input.name === "csrf_token" || input.value === job.values[input.name];
+            });
+        });
+        if (!found) return null;
+        var note = found.elements && found.elements.note;
+        if (note && !note.value) note.value = job.values.note || "";
+        return found;
+    }
+
+    function next() {
+        if (current || asking) return;
+        var job = jobs.shift();
+        if (!job) {
+            var url = goTo;
+            goTo = "";
+            if (url) window.location.href = url;
+            return;
+        }
+        var elt = findElement(job);
+        if (!elt) {
+            putBack(job.elt);  // a dragged card, gone with the column it was dropped in
+            elt = findElement(job);
+        }
+        if (!elt) {
+            submitPage(job);
+            return;
+        }
+        job.elt = elt;
+        current = job;
+        sending = true;
+        var sent = window.htmx.ajax("POST", job.path, { source: elt, values: job.values });
+        sending = false;
+        function done() {
+            if (current !== job) return;
+            current = null;
+            next();
+        }
+        sent.then(done, done);
+    }
+
+    // Nothing on the page can send it any more, so post it as a plain form.
+    function submitPage(job) {
+        var form = document.createElement("form");
+        form.method = "post";
+        form.action = job.path;
+        Object.keys(job.values).forEach(function (name) {
+            var input = document.createElement("input");
+            input.type = "hidden";
+            input.name = name;
+            input.value = job.values[name];
+            form.appendChild(input);
+        });
+        document.body.appendChild(form);
+        form.submit();
+    }
+
+    window.addEventListener("beforeunload", function (event) {
+        if (jobs.length) event.preventDefault();  // not sent yet
+    });
+
+    document.addEventListener("htmx:beforeOnLoad", function (event) {
+        var url = event.detail.xhr.getResponseHeader("HX-Redirect");
+        if (!url) return;
+        event.preventDefault();
+        goTo = url;
+        // Saved: this is the value to go back to if a later move fails.
+        var elt = event.detail.requestConfig.elt;
+        if (elt.tagName !== "SELECT") return;
+        var saved = elt.selectedIndex;
+        Array.prototype.forEach.call(elt.options, function (option, index) {
+            option.defaultSelected = index === saved;
+        });
+    });
+
+    document.addEventListener("htmx:responseError", function (event) {
+        var xhr = event.detail.xhr;
+        if (xhr.getResponseHeader("X-Confirm-Move")) {
+            asking = current;
+            dialog.firstElementChild.innerHTML = xhr.responseText;
+            dialog.showModal();
+            return;
+        }
+        failed(event, xhr.getResponseHeader("HX-Trigger") ? "" : xhr.status >= 500
+            ? "The server had a problem, so that may not have been saved. Reload the page to check."
+            : "The server refused that, so nothing was saved. Reload the page and try again.");
+    });
+    ["htmx:sendError", "htmx:timeout"].forEach(function (name) {
+        document.addEventListener(name, function (event) {
+            failed(event, "The server did not answer, so that may not have been saved. "
+                + "Check your connection, then reload the page.");
+        });
+    });
+    // An empty text means the server's own message is already shown.
+    function failed(event, text) {
+        putBack(event.detail.requestConfig.elt);
+        goTo = "";  // stay, so the error can be read
+        if (text) show(text, "error");
+    }
+    // Without a limit, one stuck request would hold up the rest for good.
+    window.htmx.config.timeout = 60000;
+
+    dialog.addEventListener("submit", function (event) {
+        event.preventDefault();
+        var values = {};
+        new FormData(event.target).forEach(function (value, name) { values[name] = value; });
+        jobs.unshift({ elt: asking.elt, path: asking.path, values: values });
+        asking = null;
+        dialog.close();
+        next();
+    });
+    dialog.addEventListener("click", function (event) {
+        if (!event.target.closest("[data-cancel]")) return;
+        event.preventDefault();
+        dialog.close();
+    });
+    // Cancel and Escape both end here. An answer has already cleared `asking`.
+    dialog.addEventListener("close", function () {
+        if (!asking || dialog.open) return;
+        putBack(asking.elt);
+        asking = null;
+        next();
+    });
+})();
+
 // Pipeline kanban: SortableJS drop → the same hx-post the stage <select>
 // already uses (htmx-ext-sortable style). delayOnTouchOnly keeps board
 // scrolling from stealing every mobile gesture.
@@ -143,6 +349,7 @@ document.addEventListener("keydown", function (event) {
         if (!form || !select) return;
         var stage = destStage(evt.to);
         if (!stage) return;
+        if (!card.cameFrom) card.cameFrom = { stage: destStage(evt.from), index: evt.oldIndex };
         var pos = form.querySelector("input[name=position]");
         if (!pos) {
             pos = document.createElement("input");
@@ -153,11 +360,28 @@ document.addEventListener("keydown", function (event) {
         pos.value = String(evt.newIndex);
         select.value = stage;
         if (window.htmx) {
-            window.htmx.trigger(select, "change");
+            window.htmx.trigger(select, "change");  // reads the form straight away
+            pos.remove();  // a later dropdown change must append, not reuse this slot
         } else {
             form.submit();
         }
     }
+
+    // The move did not happen. Look the column up again: another card's move
+    // may have redrawn it, with this card already in it.
+    document.addEventListener("crm:put-back", function (event) {
+        var card = event.detail.elt.closest(".pipeline-card");
+        if (!card || !card.cameFrom) return;
+        var from = card.cameFrom;
+        delete card.cameFrom;
+        var column = document.getElementById("pipeline-col-" + from.stage);
+        var list = column && column.querySelector(".pipeline-card-list");
+        if (!list) return;
+        card.remove();
+        if (document.querySelector('.pipeline-card[data-deal-id="' + card.getAttribute("data-deal-id") + '"]')) return;
+        list.insertBefore(card, list.children[from.index] || null);
+        window.htmx.process(card);  // htmx lets go of a card that was redrawn away
+    });
 
     function bindLists() {
         if (typeof Sortable === "undefined") return;
@@ -190,15 +414,4 @@ document.addEventListener("keydown", function (event) {
         bindLists();
     }
     document.body.addEventListener("htmx:afterSwap", bindLists);
-    // A drop's position input must not leak into a later dropdown submit:
-    // the stage select posts the whole form, and a stale index would place
-    // the card at an arbitrary slot in the destination column.
-    document.addEventListener("htmx:afterRequest", function (evt) {
-        var target = evt && evt.target;
-        if (!target || !target.closest) return;
-        var form = target.closest("form.stage-form");
-        if (!form) return;
-        var pos = form.querySelector("input[name=position]");
-        if (pos) pos.remove();
-    });
 })();

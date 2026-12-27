@@ -189,11 +189,14 @@
     <p><a class="btn btn-secondary" href="/crm/deals/{{ d.id }}/edit">Edit deal</a></p>
     <form class="stage-form" method="post" action="/crm/deals/{{ d.id }}/stage">
         <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-        <select name="stage" aria-label="Stage for deal #{{ d.id }}" data-autosubmit>
+        <select name="stage" aria-label="Stage for deal #{{ d.id }}"
+                hx-post="/crm/deals/{{ d.id }}/stage" hx-include="closest form" hx-swap="none" hx-trigger="change"
+                data-autosubmit>
             {% for s in stages %}
             <option value="{{ s.key }}" {% if d.stage == s.key %}selected{% endif %}>{{ s.label }}</option>
             {% endfor %}
         </select>
+        <noscript><button type="submit">Move</button></noscript>
     </form>
 </div>
 {% else %}
@@ -211,13 +214,14 @@
     <div class="form-row">
         <select name="type" style="width:auto;" aria-label="Activity type">
             <option value="note">Note</option>
-            <option value="call">Call</option>
-            <option value="email">Email</option>
-            <option value="meeting">Meeting</option>
+            <option value="call"{% if note_form and note_form.type == "call" %} selected{% endif %}>Call</option>
+            <option value="email"{% if note_form and note_form.type == "email" %} selected{% endif %}>Email</option>
+            <option value="meeting"{% if note_form and note_form.type == "meeting" %} selected{% endif %}>Meeting</option>
         </select>
     </div>
     <div class="form-row">
-        <textarea name="body" placeholder="What happened?" aria-label="Activity note"></textarea>
+        {% if note_form %}<p class="error" id="note-error" role="alert">Write a note first. Nothing was added.</p>{% endif %}
+        <textarea name="body" placeholder="What happened?" aria-label="Activity note" required{% if note_form %} aria-invalid="true" aria-describedby="note-error"{% endif %}></textarea>
     </div>
     <button type="submit">Add</button>
 </form>

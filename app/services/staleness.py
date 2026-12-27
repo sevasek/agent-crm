@@ -82,6 +82,9 @@ def activity_display_body(body: str) -> str:
     first, _, rest = body.partition("\n")
     if first.startswith(DUE_GATE_PREFIX):
         return rest
+    # Written by lead conversion before the screens settled on "deal".
+    if body.startswith("Converted lead to opportunity"):
+        return body.replace("opportunity", "deal", 1)
     return body
 
 

@@ -1,5 +1,5 @@
 {% if record.get("type") %}
-<span class="pill pill-{{ record.type }}">{{ record.type }}</span>
+<span class="pill pill-{{ record.type }}">{{ record.type | words }}</span>
 {% endif %}
 {% if record.outcome == "disqualified" or record.is_disqualified %}
 <span class="pill pill-disqualified">disqualified</span>

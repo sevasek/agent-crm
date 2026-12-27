@@ -13,11 +13,11 @@
 
 {% if lead and lead.conversion_readiness %}
 <p class="muted">
-    Conversion readiness:
-    {% if lead.conversion_readiness.ready %}ready{% else %}missing {{ lead.conversion_readiness.missing | join(", ") }}{% endif %}
+    Ready to become a deal:
+    {% if lead.conversion_readiness.ready %}yes{% else %}no, missing {{ lead.conversion_readiness.missing | map("words") | join(", ") }}{% endif %}
     · fit {{ lead.conversion_readiness.fit_score }}/{{ lead.conversion_readiness.fit_max }}
     {% if lead.conversion_readiness.warnings %}
-    · {{ lead.conversion_readiness.warnings | join(", ") }}
+    · {{ lead.conversion_readiness.warnings | map("words") | join(", ") }}
     {% endif %}
 </p>
 {% endif %}
@@ -118,16 +118,16 @@
 </form>
 
 {% if lead and lead.active %}
-<h2>Convert to opportunity</h2>
+<h2>Turn into a deal</h2>
 <p class="muted">
-    Same rules as the <code>convert_lead</code> tool. The CRM does not invent a partner
-    unless you choose create or auto finds none.
+    The deal is attached to a partner. Auto uses a partner that matches this lead,
+    and creates one only when none does.
 </p>
 {% if lead.possible_duplicates %}
 <p>Possible duplicates</p>
 <ul>
     {% for dup in lead.possible_duplicates %}
-    <li>{{ dup.kind }} #{{ dup.id }} — {{ dup.matched_on | join(", ") }} ({{ dup.strength }})</li>
+    <li>{{ dup.kind | words | capitalize }} #{{ dup.id }} — same {{ dup.matched_on | map("words") | join(", ") }} ({{ dup.strength }})</li>
     {% endfor %}
 </ul>
 {% endif %}
@@ -268,7 +268,7 @@
 </form>
 {% for a in lead.activities or [] %}
 <div class="activity">
-    <span class="pill">{{ a.type }}</span>
+    <span class="pill">{{ a.type | words }}</span>
     {{ a.body or "" }}
     {% if a.source_url %}<div><a href="{{ a.source_url }}" rel="noopener">{{ a.source_url }}</a></div>{% endif %}
     <div class="meta">{{ a.occurred_at }}</div>

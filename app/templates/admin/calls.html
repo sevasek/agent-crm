@@ -7,7 +7,7 @@
 {% if campaign_error %}<p class="error" role="alert">{{ campaign_error }}</p>{% endif %}
 {% if campaign %}
 <p class="muted">
-    Callable opportunities in <a href="/crm/campaigns/{{ campaign.id }}">{{ campaign.name }}</a>.
+    Deals you can call in <a href="/crm/campaigns/{{ campaign.id }}">{{ campaign.name }}</a>.
     {% if include_new %}Includes the default stage as well as the qualified pool.{% endif %}
     Leads stay on the campaign page until they are deals with a phone number.
 </p>

@@ -732,7 +732,7 @@ def convert_lead(
     fit = _fit_for_lead(lead)
     matched = ", ".join(c.get("label") or c.get("field") for c in fit["matched"]) or "none"
     body = (
-        f"Converted lead to opportunity ({partner_action or 'auto'}). "
+        "Lead turned into a deal. "
         f"Fit {fit['score']}/{fit['max']} matched: {matched}."
     )
     if note:

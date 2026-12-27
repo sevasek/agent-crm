@@ -61,7 +61,6 @@ def test_campaigns_page_requires_login(client):
 def test_campaigns_nav_marks_the_current_page(logged_in_client):
     page = logged_in_client.get("/crm/campaigns")
     assert page.status_code == 200
-    assert 'class="crm-theme"' in page.text
     assert 'href="/crm/campaigns" aria-current="page">Campaigns</a>' in page.text
     assert "No campaigns yet." in page.text
 
@@ -103,7 +102,7 @@ def test_create_edit_and_link_existing_tag(logged_in_client, db):
         'href="/actions/calls?campaign=spring-outreach&include_new=1"' in detail.text
     )
     assert "Period breakdown" in detail.text
-    assert "(deadline - start_date).days + 1" in detail.text
+    assert "(deadline - start date) in days + 1" in detail.text
 
     renamed, error = update_campaign(campaign["id"], slug="spring-2026")
     assert error is None

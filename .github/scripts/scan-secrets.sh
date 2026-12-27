@@ -5,6 +5,12 @@
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 
+# A shallow checkout would pass after scanning only part of the history.
+if [[ "$(git rev-parse --is-shallow-repository)" != false ]]; then
+  echo "ERROR: the full history is needed; run: git fetch --unshallow" >&2
+  exit 1
+fi
+
 version=8.30.1
 sha256=551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
 

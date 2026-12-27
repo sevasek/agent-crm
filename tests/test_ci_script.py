@@ -148,3 +148,21 @@ def test_leftovers_of_a_killed_run_are_removed_and_nothing_else(repo, tmp_path):
     (repo / ".ci/work-dir").write_text(f"{mine}\n")
     assert ci(repo, tmpdir=scratch).returncode == 0
     assert [p.name for p in scratch.iterdir()] == [other.name]
+
+
+def test_secrets_scan_refuses_a_shallow_checkout(tmp_path):
+    source, shallow = tmp_path / "source", tmp_path / "shallow"
+    script = source / ".github/scripts/scan-secrets.sh"
+    script.parent.mkdir(parents=True)
+    shutil.copy(REPO / ".github/scripts/scan-secrets.sh", script)
+    git = ["git", "-c", "user.name=t", "-c", "user.email=t@example.com", "-C", str(source)]
+    subprocess.run([*git, "init", "-q"], check=True)
+    subprocess.run([*git, "add", "-A"], check=True)
+    for message in ("one", "two"):
+        subprocess.run([*git, "commit", "-q", "--allow-empty", "-m", message], check=True)
+    subprocess.run(["git", "clone", "-q", "--depth", "1", source.as_uri(), str(shallow)], check=True)
+
+    done = subprocess.run(["bash", str(shallow / ".github/scripts/scan-secrets.sh")], capture_output=True, text=True)
+
+    assert done.returncode == 1
+    assert "git fetch --unshallow" in done.stderr

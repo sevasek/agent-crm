@@ -115,13 +115,13 @@ def test_drag_to_lost_asks_then_moves_and_undo_puts_it_back(page, deal):
     expect(dialog).to_be_visible()
     dialog.get_by_label("Lost reason").select_option("Not a fit")
     dialog.get_by_role("button", name="Mark lost").click()
-    status = page.get_by_role("status")
+    status = page.locator("#messages").get_by_role("status")
     expect(status).to_contain_text("to Lost. Lost: Not a fit.")
     expect(_select(page, deal)).to_have_count(0)
     assert get_deal(deal)["active"] == 0
 
     status.get_by_role("button", name="Undo").click()
-    expect(page.get_by_role("status")).to_contain_text("is back in Qualified")
+    expect(page.locator("#messages").get_by_role("status")).to_contain_text("is back in Qualified")
     expect(_select(page, deal)).to_have_value("qualified")
 
 
@@ -139,7 +139,7 @@ def test_won_from_the_call_list_waits_for_an_answer(page, deal):
 
     row.get_by_role("button", name="Won").click()
     dialog.get_by_role("button", name="Mark won").click()
-    expect(page.get_by_role("status")).to_contain_text("Logged Won for Jane Doe")
+    expect(page.locator("#messages").get_by_role("status")).to_contain_text("Logged Won for Jane Doe")
     expect(page.locator("#calls-table")).to_have_count(1)
     expect(row).to_have_count(0)
     assert get_deal(deal)["stage"] == "won"
@@ -152,7 +152,7 @@ def test_partner_page_select_asks_and_then_shows_the_message(page, deal):
     page.get_by_role("dialog").get_by_text("Cancel").click()
     expect(_select(page, deal)).to_have_value("qualified")
     _select(page, deal).select_option("contacted")
-    expect(page.get_by_role("status")).to_contain_text("Moved Jane Doe (Consulting) to Contacted.")
+    expect(page.locator("#messages").get_by_role("status")).to_contain_text("Moved Jane Doe (Consulting) to Contacted.")
     expect(_select(page, deal)).to_have_value("contacted")
     page.get_by_label("Dismiss message").click()
     expect(page.locator(".message")).to_have_count(0)
@@ -168,7 +168,7 @@ def test_everything_works_without_javascript(page, base_url, deal):  # noqa: F81
     expect(plain.get_by_role("heading", level=1)).to_have_text("Mark Jane Doe (Consulting) as lost?")
     plain.get_by_label("Lost reason").select_option("Not a fit")
     plain.get_by_role("button", name="Mark lost").click()
-    expect(plain.get_by_role("status")).to_contain_text("Lost: Not a fit.")
+    expect(plain.locator("#messages").get_by_role("status")).to_contain_text("Lost: Not a fit.")
     assert plain.url.endswith("/crm/pipeline")
     plain.get_by_role("button", name="Undo").click()
     assert get_deal(deal)["stage"] == "qualified"
@@ -219,7 +219,7 @@ def test_question_is_asked_after_an_earlier_move_redrew_the_card(page, deal, oth
         dialog.get_by_label("Lost reason").select_option("Not a fit")
         dialog.get_by_role("button", name="Mark lost").click()
         gate.answer(index * 2 + 1)
-        expect(page.get_by_role("status")).to_contain_text(f"Moved {name}")
+        expect(page.locator("#messages").get_by_role("status")).to_contain_text(f"Moved {name}")
         assert get_deal(deal_id)["active"] == 0
     expect(page.locator(".pipeline-card")).to_have_count(0)
 
@@ -232,7 +232,7 @@ def test_failure_after_an_earlier_move_redrew_the_card_is_shown(page, deal, othe
     gate.answer(0)
     gate.answer(1, status=500, body="no")
     expect(page.get_by_role("alert").locator(".message")).to_contain_text("may not have been saved")
-    expect(page.get_by_role("status")).to_contain_text("Moved Jane Doe")  # both are told
+    expect(page.locator("#messages").get_by_role("status")).to_contain_text("Moved Jane Doe")  # both are told
     expect(_column(page, "contacted")).to_have_count(1)
     expect(_select(page, other)).to_have_value("qualified")
     # The card still works, and the failed drop's position is not sent again.
@@ -270,7 +270,7 @@ def test_call_outcome_and_its_note_survive_a_redrawn_list(page, deal, other):
     gate.answer(2)
     dialog.get_by_role("button", name="Mark won").click()
     gate.answer(3)
-    expect(page.get_by_role("status")).to_contain_text("Logged Won for Bo Li")
+    expect(page.locator("#messages").get_by_role("status")).to_contain_text("Logged Won for Bo Li")
     expect(row).to_have_count(0)
     assert any("Signed today" in a["body"] for a in list_activities_for_deal(other))
 

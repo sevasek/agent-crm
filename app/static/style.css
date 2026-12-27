@@ -6,32 +6,38 @@
        halved to 50% in #132, raised to 75% as a follow-up, then to 89%, then
        to 92% per further feedback. */
     --pico-font-size: 92%;
-    --border: #ddd;
-    --muted: #666;
-    --bg-alt: #f7f7f7;
-    --accent: #2c5aa0;
-    --fg: #222;
-    --bg: #fff;
-    --surface: #fff;
-    --link: #2c5aa0;
-    --error: #b00020;
-    --pill-due-bg: #fff3cd;
-    --pill-due-fg: #856404;
-    --pill-overdue-bg: #fdecea;
-    --pill-overdue-fg: #b00020;
-    --pill-lead-bg: #e8f0fe;
-    --pill-lead-fg: #1a4d8f;
-    --pill-opportunity-bg: #e6f4ea;
-    --pill-opportunity-fg: #1e6b34;
-    --pill-lost-bg: #fdecea;
-    --pill-lost-fg: #b00020;
-    --pill-disqualified-bg: #eeeef2;
-    --pill-disqualified-fg: #3d3d4a;
-    --pill-tag-on-bg: #e7eef8;
-    --chip-hover: #f0f4fa;
-    --success-bg: #f0f7f0;
-    --success-border: #cde5cd;
-    --outcome-won: #1e7e34;
+    /* Palette: one accent, 60/30/10, light and dark in one line each
+       (light-dark() follows the color-scheme Pico sets on <html>).
+       Three analogous hues in OKLCH, from the app's original blue #2c5aa0:
+         accent (10%)     H       = 259   buttons, links, focus, current item
+         structure (30%)  H - 30  = 229   bar, table headers, columns, chips
+         neutral (60%)    H + 30  = 289   page, cards, text
+       Backgrounds have set lightness. Each text, border and accent colour is
+       the lightness nearest its backgrounds that still reaches 4.6:1 (borders
+       of controls 3.1:1, body text 11:1 light and 8:1 dark) on all four of
+       them, with chroma cut back where sRGB can't show it. tests/test_palette.py
+       checks the hues and the ratios: change values there and here together. */
+    /* neutral */
+    --bg: light-dark(oklch(98.5% 0.004 289), oklch(20% 0.008 289));
+    --surface: light-dark(oklch(100% 0 289), oklch(24% 0.01 289));
+    --border: light-dark(oklch(88% 0.012 289), oklch(36% 0.02 289));
+    --fg: light-dark(oklch(26.4% 0.02 289), oklch(90.2% 0.02 289));
+    --muted: light-dark(oklch(48.3% 0.025 289), oklch(73.7% 0.025 289));
+    /* structure */
+    --structure: light-dark(oklch(94% 0.018 229), oklch(29% 0.028 229));
+    --structure-strong: light-dark(oklch(88.5% 0.034 229), oklch(36% 0.042 229));
+    --control-border: light-dark(oklch(57.3% 0.04 229), oklch(62.8% 0.04 229));
+    /* accent */
+    --accent: light-dark(oklch(48.6% 0.13 259), oklch(73.6% 0.11 259));
+    --accent-hover: light-dark(oklch(41.6% 0.13 259), oklch(80.6% 0.098 259));
+    --on-accent: light-dark(oklch(100% 0 289), oklch(20% 0.008 289));
+    /* status: fixed meanings, always with a word beside them */
+    --error: light-dark(oklch(50.3% 0.17 25), oklch(75.1% 0.128 25));
+    --error-bg: light-dark(oklch(94.5% 0.027 25), oklch(29% 0.05 25));
+    --success: light-dark(oklch(46.9% 0.12 150), oklch(72.6% 0.09 150));
+    --success-bg: light-dark(oklch(94.5% 0.04 150), oklch(29% 0.05 150));
+    --warning: light-dark(oklch(48.5% 0.1 80), oklch(73.6% 0.075 80));
+    --warning-bg: light-dark(oklch(94.5% 0.04 80), oklch(29% 0.05 80));
     /* Shared height for every button-like control (native <button>, .btn
        anchors, and the compact per-form variants below) so they line up
        with each other and with Pico's text inputs/selects in the same
@@ -41,100 +47,34 @@
     --control-height: calc(2 * var(--pico-form-element-spacing-vertical, 0.75rem) + 1rem * var(--pico-line-height, 1.5) + 2 * var(--pico-border-width, 0.0625rem));
 }
 
-/* Pico.css primary tokens → existing brand blue. The light selector must
-   match Pico's own `:root:not([data-theme=dark])` specificity or Pico's
-   default teal (#0172ad) wins once <html> has no data-theme.
-   Dark pairs use Pico 2.1.1's selectors: prefers-color-scheme when <html>
-   has no data-theme, plus [data-theme="dark"]. --accent stays #2c5aa0 for
-   filled buttons; --link lightens in dark so brand text meets contrast. */
+/* Pico's own colours, set from the palette. The selectors match both modes at
+   the specificity Pico uses, so these win over its light and dark blocks. */
 :root:not([data-theme="dark"]),
-[data-theme="light"] {
+[data-theme="dark"] {
+    --pico-background-color: var(--bg);
+    --pico-color: var(--fg);
+    --pico-h1-color: var(--fg);
+    --pico-h2-color: var(--fg);
+    --pico-h3-color: var(--fg);
+    --pico-muted-color: var(--muted);
+    --pico-muted-border-color: var(--border);
+    --pico-card-background-color: var(--surface);
+    --pico-code-color: var(--fg);
+    --pico-form-element-background-color: var(--surface);
+    --pico-form-element-active-background-color: var(--surface);
+    --pico-form-element-border-color: var(--control-border);
+    --pico-form-element-color: var(--fg);
+    --pico-form-element-placeholder-color: var(--muted);
     --pico-primary: var(--accent);
     --pico-primary-background: var(--accent);
     --pico-primary-border: var(--accent);
-    --pico-primary-hover: #234a85;
-    --pico-primary-hover-background: #234a85;
-    --pico-primary-hover-border: #234a85;
-    --pico-primary-hover-underline: #234a85;
     --pico-primary-underline: var(--accent);
-    --pico-primary-focus: rgba(44, 90, 160, 0.25);
-    --pico-primary-inverse: #fff;
-}
-
-@media only screen and (prefers-color-scheme: dark) {
-    :root:not([data-theme]) {
-        --border: #2a3140;
-        --muted: #7b8495;
-        --bg-alt: #1a1e28;
-        --fg: #c2c7d0;
-        --bg: rgb(19, 22.5, 30.5);
-        --surface: #1c212b;
-        --link: #7aa3e0;
-        --error: #f28b82;
-        --pill-due-bg: #3d3414;
-        --pill-due-fg: #f0c14b;
-        --pill-overdue-bg: #3d1a1c;
-        --pill-overdue-fg: #f5a5a0;
-        --pill-lead-bg: #1a2740;
-        --pill-lead-fg: #8ab4f8;
-        --pill-opportunity-bg: #1a2e1f;
-        --pill-opportunity-fg: #7dce9a;
-        --pill-lost-bg: #3d1a1c;
-        --pill-lost-fg: #f5a5a0;
-        --pill-disqualified-bg: #2a2d38;
-        --pill-disqualified-fg: #c5c8d4;
-        --pill-tag-on-bg: #1e2d4a;
-        --chip-hover: #1a2740;
-        --success-bg: #1a2e1f;
-        --success-border: #2d5a35;
-        --pico-primary: var(--link);
-        --pico-primary-background: var(--accent);
-        --pico-primary-border: var(--accent);
-        --pico-primary-hover: #9bb8ea;
-        --pico-primary-hover-background: #234a85;
-        --pico-primary-hover-border: #234a85;
-        --pico-primary-hover-underline: #9bb8ea;
-        --pico-primary-underline: var(--link);
-        --pico-primary-focus: rgba(122, 163, 224, 0.375);
-        --pico-primary-inverse: #fff;
-    }
-}
-
-[data-theme="dark"] {
-    --border: #2a3140;
-    --muted: #7b8495;
-    --bg-alt: #1a1e28;
-    --fg: #c2c7d0;
-    --bg: rgb(19, 22.5, 30.5);
-    --surface: #1c212b;
-    --link: #7aa3e0;
-    --error: #f28b82;
-    --pill-due-bg: #3d3414;
-    --pill-due-fg: #f0c14b;
-    --pill-overdue-bg: #3d1a1c;
-    --pill-overdue-fg: #f5a5a0;
-    --pill-lead-bg: #1a2740;
-    --pill-lead-fg: #8ab4f8;
-    --pill-opportunity-bg: #1a2e1f;
-    --pill-opportunity-fg: #7dce9a;
-    --pill-lost-bg: #3d1a1c;
-    --pill-lost-fg: #f5a5a0;
-    --pill-disqualified-bg: #2a2d38;
-    --pill-disqualified-fg: #c5c8d4;
-    --pill-tag-on-bg: #1e2d4a;
-    --chip-hover: #1a2740;
-    --success-bg: #1a2e1f;
-    --success-border: #2d5a35;
-    --pico-primary: var(--link);
-    --pico-primary-background: var(--accent);
-    --pico-primary-border: var(--accent);
-    --pico-primary-hover: #9bb8ea;
-    --pico-primary-hover-background: #234a85;
-    --pico-primary-hover-border: #234a85;
-    --pico-primary-hover-underline: #9bb8ea;
-    --pico-primary-underline: var(--link);
-    --pico-primary-focus: rgba(122, 163, 224, 0.375);
-    --pico-primary-inverse: #fff;
+    --pico-primary-hover: var(--accent-hover);
+    --pico-primary-hover-background: var(--accent-hover);
+    --pico-primary-hover-border: var(--accent-hover);
+    --pico-primary-hover-underline: var(--accent-hover);
+    --pico-primary-focus: color-mix(in srgb, var(--accent) 30%, transparent);
+    --pico-primary-inverse: var(--on-accent);
 }
 
 * { box-sizing: border-box; }
@@ -153,7 +93,7 @@ body {
     z-index: 100;
     padding: 0.5rem 0.75rem;
     background: var(--accent);
-    color: var(--pico-primary-inverse, #fff);
+    color: var(--on-accent);
     border-radius: 4px;
     text-decoration: none;
     transform: translateY(-200%);
@@ -161,7 +101,7 @@ body {
 .skip-link:focus,
 .skip-link:focus-visible {
     transform: none;
-    color: var(--pico-primary-inverse, #fff);
+    color: var(--on-accent);
 }
 
 a:focus-visible,
@@ -175,210 +115,53 @@ summary:focus-visible {
     outline-offset: 2px;
 }
 
-.topnav {
+/* The bar (.topnav, also used by the docs site) and, on Settings and the
+   Definitions pages, a second menu under it (.subnav). */
+.topnav, .subnav {
     display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-start;
-    gap: 0.75rem 1.5rem; padding: 0.75rem 1.5rem;
-    border-bottom: 1px solid var(--border); background: var(--surface);
+    gap: 0.25rem; padding: 0.4rem 1rem;
+    border-bottom: 1px solid var(--border);
 }
-.topnav a { text-decoration: none; color: var(--fg); }
-.topnav a:hover { color: var(--link); }
+.topnav { background: var(--structure); }
+.subnav { background: var(--surface); font-size: 0.9rem; }
+.topnav-logout button, .topnav a, .subnav a {
+    padding: 0.35rem 0.7rem; border-radius: 4px;
+    text-align: center; text-decoration: none; white-space: nowrap; color: var(--fg);
+}
+.topnav a:hover, .subnav a:hover, .topnav-logout button:hover { background: var(--structure-strong); }
+.topnav a[aria-current], .subnav a[aria-current] {
+    font-weight: 700; color: var(--accent);
+    box-shadow: inset 0 -3px var(--accent);
+}
 .topnav .brand { font-weight: 700; }
-.topnav .right { margin-left: auto; color: var(--muted); }
-.topnav-logout { margin: 0; display: inline; }
+.topnav .right { margin-left: auto; }
+.topnav-logout { margin: 0; text-align: center; }
 .topnav-logout button {
     /* Opts out of the shared --control-height: this sits inline among plain
        nav links, not next to inputs, so it should size like text, not a
        button. */
-    height: auto; background: none; border: none; padding: 0; margin: 0; cursor: pointer;
-    font: inherit; text-decoration: none; color: var(--fg);
+    height: auto; background: none; border: none; margin: 0; cursor: pointer;
+    font: inherit;
 }
-.topnav-logout button:hover { color: var(--link); }
-.topnav a[aria-current="page"] {
-    font-weight: 600;
-    text-decoration: underline;
-    text-underline-offset: 0.3em;
-}
-/* Matches the Contacts tile's blue slot in _PALETTE_SLOTS (app/routers/admin.py) —
-   update both if that palette assignment ever changes. */
-.topnav .nav-app-contacts { font-weight: 700; color: #2a78d6; }
-@media only screen and (prefers-color-scheme: dark) {
-    :root:not([data-theme="light"]) .topnav .nav-app-contacts { color: #3987e5; }
-}
-[data-theme="dark"] .topnav .nav-app-contacts { color: #3987e5; }
-
-/* Matches the CRM tile's orange slot in _PALETTE_SLOTS (app/routers/admin.py) —
-   update both if that palette assignment ever changes. */
-.topnav .nav-app-crm { font-weight: 700; color: #eb6834; }
-@media only screen and (prefers-color-scheme: dark) {
-    :root:not([data-theme="light"]) .topnav .nav-app-crm { color: #d95926; }
-}
-[data-theme="dark"] .topnav .nav-app-crm { color: #d95926; }
-
-/* Matches the Actions tile's aqua slot in _PALETTE_SLOTS (app/routers/admin.py) —
-   update both if that palette assignment ever changes. */
-.topnav .nav-app-actions { font-weight: 700; color: #1baf7a; }
-@media only screen and (prefers-color-scheme: dark) {
-    :root:not([data-theme="light"]) .topnav .nav-app-actions { color: #199e70; }
-}
-[data-theme="dark"] .topnav .nav-app-actions { color: #199e70; }
-
-/* Matches the Definitions tile's magenta slot in _PALETTE_SLOTS (app/routers/admin.py) —
-   update both if that palette assignment ever changes. */
-.topnav .nav-app-definitions { font-weight: 700; color: #e87ba4; }
-@media only screen and (prefers-color-scheme: dark) {
-    :root:not([data-theme="light"]) .topnav .nav-app-definitions { color: #d55181; }
-}
-[data-theme="dark"] .topnav .nav-app-definitions { color: #d55181; }
-
-/* /crm/* pages (Deals/Pipeline/Leads) use the CRM tile's orange
-   instead of the brand blue for buttons. Redefining --accent alone isn't
-   enough: the :root/
-   dark-mode blocks above set --pico-primary-background etc. to
-   `var(--accent)`, but that substitution resolves once where it's
-   declared (against :root's own --accent) and inherits down as an
-   already-baked blue — a later --accent override on a descendant body
-   doesn't reach back and re-resolve it. So every pico-primary-* token
-   needs setting directly here, same as :root/dark do. Black button text
-   (not white) because the contrast calculator this app already uses for
-   the CRM tile's icon (_best_icon_color in app/routers/admin.py) picks
-   black over white for both the light and dark orange — verified: white
-   is 3.2:1 / 3.88:1 (fails WCAG AA's 4.5:1), black is 6.56:1 / 5.41:1.
-   --link also needs overriding here: .btn-secondary's text color (and
-   the tag-chip/tel-link/topnav-hover states) read --link, not --accent,
-   so without this a "secondary" button got an orange border but stayed
-   blue text. */
-body.crm-theme {
-    --accent: #eb6834;
-    --link: #eb6834;
-    --pico-primary: #eb6834;
-    --pico-primary-background: #eb6834;
-    --pico-primary-border: #eb6834;
-    --pico-primary-hover: #d95926;
-    --pico-primary-hover-background: #d95926;
-    --pico-primary-hover-border: #d95926;
-    --pico-primary-hover-underline: #d95926;
-    --pico-primary-underline: #eb6834;
-    --pico-primary-focus: rgba(235, 104, 52, 0.25);
-    --pico-primary-inverse: #000;
-}
-@media only screen and (prefers-color-scheme: dark) {
-    :root:not([data-theme="light"]) body.crm-theme {
-        --accent: #d95926;
-        --link: #d95926;
-        --pico-primary: #d95926;
-        --pico-primary-background: #d95926;
-        --pico-primary-border: #d95926;
-        --pico-primary-underline: #d95926;
-        --pico-primary-hover-background: #eb6834;
-        --pico-primary-hover-border: #eb6834;
-        --pico-primary-hover-underline: #eb6834;
-    }
-}
-[data-theme="dark"] body.crm-theme {
-    --accent: #d95926;
-    --link: #d95926;
-    --pico-primary: #d95926;
-    --pico-primary-background: #d95926;
-    --pico-primary-border: #d95926;
-    --pico-primary-underline: #d95926;
-    --pico-primary-hover-background: #eb6834;
-    --pico-primary-hover-border: #eb6834;
-    --pico-primary-hover-underline: #eb6834;
+/* Phones: equal columns, as many as fit (four at 390px), so the rows line up. */
+@media (max-width: 40rem) {
+    .app-nav, .subnav { display: grid; gap: 0; padding: 0.25rem 0.5rem; }
+    .app-nav { grid-template-columns: repeat(auto-fit, minmax(5.2rem, 1fr)); }
+    .subnav { grid-template-columns: repeat(auto-fit, minmax(6.6rem, 1fr)); }
+    .topnav-logout button, .app-nav a, .subnav a { padding: 0.4rem 0.2rem; }
+    .app-nav .right { margin-left: 0; }
 }
 
-/* /actions/* pages (Calls, the per-deal call view/outcome/offer actions)
-   use the Actions tile's aqua instead of the brand blue, same mechanism and
-   black-text reasoning as .crm-theme above — verified contrast: white is
-   2.82:1 / 3.41:1 (fails WCAG AA), black is 7.46:1 / 6.17:1. Also carries
-   --link, same reason as .crm-theme: .btn-secondary's text color reads
-   --link, not --accent. */
-body.actions-theme {
-    --accent: #1baf7a;
-    --link: #1baf7a;
-    --pico-primary: #1baf7a;
-    --pico-primary-background: #1baf7a;
-    --pico-primary-border: #1baf7a;
-    --pico-primary-hover: #199e70;
-    --pico-primary-hover-background: #199e70;
-    --pico-primary-hover-border: #199e70;
-    --pico-primary-hover-underline: #199e70;
-    --pico-primary-underline: #1baf7a;
-    --pico-primary-focus: rgba(27, 175, 122, 0.25);
-    --pico-primary-inverse: #000;
+/* Board | List, the two views of the same deals. */
+.view-switch { display: inline-flex; margin-bottom: 1rem; }
+.view-switch a {
+    padding: 0.35rem 1rem; text-decoration: none;
+    border: 1px solid var(--control-border); background: var(--surface); color: var(--accent);
 }
-@media only screen and (prefers-color-scheme: dark) {
-    :root:not([data-theme="light"]) body.actions-theme {
-        --accent: #199e70;
-        --link: #199e70;
-        --pico-primary: #199e70;
-        --pico-primary-background: #199e70;
-        --pico-primary-border: #199e70;
-        --pico-primary-underline: #199e70;
-        --pico-primary-hover-background: #1baf7a;
-        --pico-primary-hover-border: #1baf7a;
-        --pico-primary-hover-underline: #1baf7a;
-    }
-}
-[data-theme="dark"] body.actions-theme {
-    --accent: #199e70;
-    --link: #199e70;
-    --pico-primary: #199e70;
-    --pico-primary-background: #199e70;
-    --pico-primary-border: #199e70;
-    --pico-primary-underline: #199e70;
-    --pico-primary-hover-background: #1baf7a;
-    --pico-primary-hover-border: #1baf7a;
-    --pico-primary-hover-underline: #1baf7a;
-}
-
-/* /definitions/* pages (Services/Stages/Automations/Lost-reasons/Offers/
-   ICP) use the Definitions tile's magenta instead of the brand blue for
-   buttons, same mechanism as body.crm-theme above — including --link,
-   which .btn-secondary's text (and tag-chip/tel-link/topnav-hover) read
-   instead of --accent (see #145, which fixed the same gap for crm-theme).
-   Black button text (not white) because the contrast calculator this app
-   already uses for the Definitions tile's icon (_best_icon_color in
-   app/routers/admin.py) picks black over white for both the light and
-   dark magenta — verified: white is 2.69:1 / 3.94:1 (fails WCAG AA's
-   4.5:1), black is 7.8:1 / 5.32:1. */
-body.definitions-theme {
-    --accent: #e87ba4;
-    --link: #e87ba4;
-    --pico-primary: #e87ba4;
-    --pico-primary-background: #e87ba4;
-    --pico-primary-border: #e87ba4;
-    --pico-primary-hover: #d55181;
-    --pico-primary-hover-background: #d55181;
-    --pico-primary-hover-border: #d55181;
-    --pico-primary-hover-underline: #d55181;
-    --pico-primary-underline: #e87ba4;
-    --pico-primary-focus: rgba(232, 123, 164, 0.25);
-    --pico-primary-inverse: #000;
-}
-@media only screen and (prefers-color-scheme: dark) {
-    :root:not([data-theme="light"]) body.definitions-theme {
-        --accent: #d55181;
-        --link: #d55181;
-        --pico-primary: #d55181;
-        --pico-primary-background: #d55181;
-        --pico-primary-border: #d55181;
-        --pico-primary-underline: #d55181;
-        --pico-primary-hover-background: #e87ba4;
-        --pico-primary-hover-border: #e87ba4;
-        --pico-primary-hover-underline: #e87ba4;
-    }
-}
-[data-theme="dark"] body.definitions-theme {
-    --accent: #d55181;
-    --link: #d55181;
-    --pico-primary: #d55181;
-    --pico-primary-background: #d55181;
-    --pico-primary-border: #d55181;
-    --pico-primary-underline: #d55181;
-    --pico-primary-hover-background: #e87ba4;
-    --pico-primary-hover-border: #e87ba4;
-    --pico-primary-hover-underline: #e87ba4;
-}
+.view-switch a:first-child { border-radius: 4px 0 0 4px; }
+.view-switch a:last-child { border-radius: 0 4px 4px 0; margin-left: -1px; }
+.view-switch a:hover { background: var(--structure-strong); }
+.view-switch a[aria-current] { background: var(--structure-strong); color: var(--fg); font-weight: 700; }
 
 .container { max-width: 900px; margin: 0 auto; padding: 1.5rem; }
 /* Table pages (list/data views) need the full window and more breathing
@@ -387,61 +170,12 @@ body.definitions-theme {
    (same-origin, later, and more specific). */
 .container.container-wide { max-width: none; padding: 3rem; }
 
-/* Apps launcher: one flex-wrap row of fixed-size square tiles, not grouped
-   into per-row containers — the browser decides how many fit per line, so
-   this reflows naturally down to a single column on mobile. The wrap
-   centres in the space below the heading; the tiles centre within it. */
-.apps-grid-wrap {
-    min-height: calc(100vh - 12rem);
-    display: flex;
-    align-items: center;
-    justify-content: center;
-}
-.apps-grid {
-    display: flex;
-    flex-wrap: wrap;
-    align-content: center;
-    justify-content: center;
-    gap: 3.75rem;
-}
-.app-tile {
-    text-decoration: none; color: inherit;
-    display: flex; flex-direction: column; align-items: center; gap: 0.75rem;
-}
-/* Pico's default <article> card chrome (background + box-shadow) read as an
-   unwanted frame around a solid-colour tile, so both are reset here; the
-   colour itself comes from the two --tile-bg-* custom properties set inline
-   per tile (light/dark pulled from the house categorical palette), picked
-   by the dark-mode guards below the same way the rest of this file does it. */
-.app-tile-box {
-    width: 10rem;
-    height: 10rem;
-    margin-bottom: 0;
-    padding: 0;
-    background: var(--tile-bg-light);
-    box-shadow: none;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    transition: box-shadow 0.15s, transform 0.15s;
-}
-@media only screen and (prefers-color-scheme: dark) {
-    :root:not([data-theme="light"]) .app-tile-box { background: var(--tile-bg-dark); }
-}
-[data-theme="dark"] .app-tile-box { background: var(--tile-bg-dark); }
-.app-tile-icon { width: 50%; height: 50%; }
-.app-tile:hover .app-tile-box {
-    box-shadow: 0 0.25rem 0.75rem rgba(0, 0, 0, 0.25);
-    transform: translateY(-2px);
-}
-.app-tile-label { font-weight: 700; font-size: 1.1rem; text-align: center; }
-
 h1 { font-size: 1.4rem; }
 h2 { font-size: 1.1rem; margin-top: 2rem; }
 
 table { width: 100%; border-collapse: collapse; margin: 1rem 0; }
 th, td { text-align: left; padding: 0.5rem; border-bottom: 1px solid var(--border); }
-th { color: var(--muted); font-weight: 600; font-size: 0.85rem; text-transform: uppercase; }
+th { background: var(--structure); color: var(--fg); font-weight: 600; font-size: 0.85rem; text-transform: uppercase; }
 td.nowrap { white-space: nowrap; }
 
 .form-row { margin-bottom: 1rem; }
@@ -462,29 +196,29 @@ button { height: var(--control-height); box-sizing: border-box; }
     border: var(--pico-border-width, 1px) solid var(--pico-primary-border, var(--accent));
     border-radius: var(--pico-border-radius, 0.25rem);
     background: var(--pico-primary-background, var(--accent));
-    color: var(--pico-primary-inverse, #fff);
+    color: var(--on-accent);
     cursor: pointer; line-height: var(--pico-line-height, 1.5);
     text-decoration: none; white-space: nowrap;
 }
 .btn:hover {
-    background: var(--pico-primary-hover-background, #234a85);
-    border-color: var(--pico-primary-hover-border, #234a85);
-    color: var(--pico-primary-inverse, #fff); text-decoration: none;
+    background: var(--accent-hover);
+    border-color: var(--accent-hover);
+    color: var(--on-accent); text-decoration: none;
 }
-.btn-secondary { background: var(--surface); color: var(--link); border-color: var(--accent); }
+.btn-secondary { background: var(--surface); color: var(--accent); border-color: var(--control-border); }
 /* .btn-secondary's small bottom margin is meant for links in a row. On a
    button that ends a form directly in <main> (e.g. Settings "Log out of all
    other sessions") or in a card there (Automations), use Pico's button margin,
    like the primary buttons there. */
 main > form > button.btn-secondary:last-child,
 main > article > form > button.btn-secondary:last-child { margin-bottom: var(--pico-spacing, 1rem); }
-.btn-secondary:hover { background: var(--chip-hover); color: var(--link); text-decoration: none; }
+.btn-secondary:hover { background: var(--structure-strong); color: var(--accent); text-decoration: none; }
 
 .error { color: var(--error); margin-bottom: 1rem; }
 .muted { color: var(--muted); }
 .pill {
     display: inline-block; padding: 0.2rem 0.65rem; border-radius: 999px;
-    background: var(--bg-alt); font-size: 0.8rem; line-height: 1.3; text-transform: capitalize;
+    background: var(--structure); font-size: 0.8rem; line-height: 1.3; text-transform: capitalize;
 }
 .pill-tag {
     text-transform: none;
@@ -494,7 +228,7 @@ main > article > form > button.btn-secondary:last-child { margin-bottom: var(--p
     text-decoration: none;
     color: var(--fg);
 }
-a.pill-tag:hover, .pill-tag-on { background: var(--pill-tag-on-bg); color: var(--link); }
+a.pill-tag:hover, .pill-tag-on { background: var(--structure-strong); color: var(--accent); }
 .tag-filters { margin: 0.25rem 0 0.75rem; }
 /* A deal's tag pill: the tag (a filter link, or plain text) plus an x
    button that removes the tag in place. */
@@ -503,7 +237,7 @@ a.pill-tag:hover, .pill-tag-on { background: var(--pill-tag-on-bg); color: var(-
 .deal-tag a:hover { text-decoration: underline; }
 /* A tag with a colour (Definitions -> Tags): a palette slot set inline as
    --tag-bg-light/dark and --tag-fg-light/dark (TAG_PILL_COLORS in app/routers/admin.py), picked
-   per mode like .app-tile-box. */
+   per mode by the rules below. */
 .pill-tag.pill-tag-color { background: var(--tag-bg-light); color: var(--tag-fg-light); font-weight: 600; }
 @media only screen and (prefers-color-scheme: dark) {
     :root:not([data-theme="light"]) .pill-tag.pill-tag-color { background: var(--tag-bg-dark); color: var(--tag-fg-dark); }
@@ -534,19 +268,16 @@ a.pill-tag:hover, .pill-tag-on { background: var(--pill-tag-on-bg); color: var(-
 .next-action-form input[type=date] { width: auto; }
 .next-action-form button { width: auto; }
 .deal-card { border: 1px solid var(--border); border-radius: var(--pico-border-radius, 6px); padding: 0.75rem; margin-bottom: 0.75rem; }
-.pill-due { background: var(--pill-due-bg); color: var(--pill-due-fg); }
-.pill-overdue { background: var(--pill-overdue-bg); color: var(--pill-overdue-fg); }
-.pill-lead { background: var(--pill-lead-bg); color: var(--pill-lead-fg); }
-.pill-opportunity { background: var(--pill-opportunity-bg); color: var(--pill-opportunity-fg); }
-.pill-lost { background: var(--pill-lost-bg); color: var(--pill-lost-fg); text-transform: lowercase; }
-.pill-disqualified { background: var(--pill-disqualified-bg); color: var(--pill-disqualified-fg); text-transform: lowercase; }
+.pill-due { background: var(--warning-bg); color: var(--warning); }
+.pill-overdue { background: var(--error-bg); color: var(--error); }
+.pill-lost { background: var(--error-bg); color: var(--error); text-transform: lowercase; }
+.pill-disqualified { background: var(--structure-strong); text-transform: lowercase; }
 .pill-pace { text-transform: none; }
-.pill-pace-ahead { background: var(--pill-lead-bg); color: var(--pill-lead-fg); }
-.pill-pace-on-track { background: var(--pill-opportunity-bg); color: var(--pill-opportunity-fg); }
-.pill-pace-behind { background: var(--pill-overdue-bg); color: var(--pill-overdue-fg); }
+.pill-pace-ahead, .pill-pace-on-track { background: var(--success-bg); color: var(--success); }
+.pill-pace-behind { background: var(--error-bg); color: var(--error); }
 .campaign-script {
     white-space: pre-wrap;
-    background: var(--bg-alt);
+    background: var(--structure);
     padding: 0.75rem 1rem;
     border-radius: var(--pico-border-radius, 6px);
 }
@@ -565,7 +296,7 @@ a.pill-tag:hover, .pill-tag-on { background: var(--pill-tag-on-bg); color: var(-
     flex-direction: column;
     flex: 1 1 21rem; /* 12rem +75% */
     min-width: 17.5rem; /* 10rem +75% */
-    background: var(--bg-alt);
+    background: var(--structure);
     border-radius: 6px;
     padding: 0.75rem;
 }
@@ -592,13 +323,13 @@ a.pill-tag:hover, .pill-tag-on { background: var(--pill-tag-on-bg); color: var(-
     padding: 0 0.6rem; white-space: nowrap;
     border: var(--pico-border-width, 1px) solid var(--border);
 }
-.btn-outcome-no_answer { background: var(--surface); color: var(--muted); border-color: var(--border); }
+.btn-outcome-no_answer { background: var(--surface); color: var(--fg); border-color: var(--control-border); }
 .btn-outcome-not_interested { background: var(--surface); color: var(--error); border-color: var(--error); }
-.btn-outcome-won { background: var(--outcome-won); color: #fff; border-color: var(--outcome-won); }
+.btn-outcome-won { background: var(--success); color: var(--on-accent); border-color: var(--success); }
 
 /* Tap-to-call: a real <a href="tel:..."> (the link shape mobile browsers
    handle reliably), styled plain so it doesn't look like a random link. */
-.btn-tel { color: var(--link); text-decoration: underline; }
+.btn-tel { color: var(--accent); text-decoration: underline; }
 
 /* Focused mobile call view: one column, big tap targets, nothing else on
    the page competing for attention while a rep is mid-call. */
@@ -612,24 +343,19 @@ a.pill-tag:hover, .pill-tag-on { background: var(--pill-tag-on-bg); color: var(-
     height: auto;
     display: block; width: 100%; padding: 1rem; font-size: 1.2rem; font-weight: 600;
     text-decoration: none; border-radius: 8px; text-align: center; box-sizing: border-box;
-    background: var(--accent); color: var(--pico-primary-inverse, #fff); border: 1px solid var(--accent);
-}
-.btn-tel-big:focus-visible {
-    outline: 3px solid #fff;
-    outline-offset: 2px;
-    box-shadow: 0 0 0 4px var(--accent);
+    background: var(--accent); color: var(--on-accent); border: 1px solid var(--accent);
 }
 .call-view-tags { margin: 0.35rem 0 0; }
 .call-view-score { font-size: 0.85rem; }
 .call-view-talk-track {
-    background: var(--bg-alt); border-radius: 6px; padding: 0.75rem; margin: 1rem 0;
+    background: var(--structure); border-radius: 6px; padding: 0.75rem; margin: 1rem 0;
 }
 .call-view-talk-track p { margin: 0.4rem 0; }
 .call-view-new-offer { margin: 0.5rem 0 1rem; }
 .call-view-new-offer .form-row { margin-bottom: 0.5rem; }
 
-code { background: var(--bg-alt); padding: 0.1rem 0.4rem; border-radius: 3px; font-size: 0.9em; }
-.api-key-new { background: var(--success-bg); border: 1px solid var(--success-border); border-radius: 6px; padding: 0.75rem 1rem; margin-bottom: 1rem; }
+code { background: var(--structure); padding: 0.1rem 0.4rem; border-radius: 3px; font-size: 0.9em; }
+.api-key-new { background: var(--success-bg); border: 1px solid var(--success); border-radius: 6px; padding: 0.75rem 1rem; margin-bottom: 1rem; }
 .api-key-value { display: flex; align-items: center; gap: 0.6rem; margin-top: 0.4rem; }
 .api-key-value code { flex: 1; word-break: break-all; padding: 0.4rem 0.6rem; }
 
@@ -646,7 +372,7 @@ code { background: var(--bg-alt); padding: 0.1rem 0.4rem; border-radius: 3px; fo
 }
 .ts-wrapper .ts-control,
 .ts-wrapper.single .ts-control {
-    background: var(--pico-form-element-background-color, #fff);
+    background: var(--pico-form-element-background-color);
     background-image: none;
     border: var(--pico-border-width, 1px) solid var(--pico-form-element-border-color, var(--border));
     border-radius: var(--pico-border-radius, 0.25rem);
@@ -659,7 +385,7 @@ code { background: var(--bg-alt); padding: 0.1rem 0.4rem; border-radius: 3px; fo
 }
 .ts-wrapper.focus .ts-control {
     border-color: var(--pico-primary-border, var(--accent));
-    box-shadow: 0 0 0 var(--pico-outline-width, 0.125rem) var(--pico-primary-focus, rgba(44, 90, 160, 0.25));
+    box-shadow: 0 0 0 var(--pico-outline-width, 0.125rem) var(--pico-primary-focus);
 }
 .ts-wrapper .ts-control,
 .ts-wrapper .ts-control input,
@@ -670,7 +396,7 @@ code { background: var(--bg-alt); padding: 0.1rem 0.4rem; border-radius: 3px; fo
     line-height: var(--pico-line-height, 1.5);
 }
 .ts-dropdown {
-    background: var(--pico-form-element-background-color, #fff);
+    background: var(--pico-form-element-background-color);
     border: var(--pico-border-width, 1px) solid var(--pico-form-element-border-color, var(--border));
     border-radius: var(--pico-border-radius, 0.25rem);
     box-shadow: 0 0.5rem 1rem rgba(0, 0, 0, 0.08);
@@ -682,7 +408,7 @@ code { background: var(--bg-alt); padding: 0.1rem 0.4rem; border-radius: 3px; fo
     padding: 0.4rem 0.5rem;
 }
 .ts-dropdown .dropdown-input {
-    background: var(--pico-form-element-background-color, #fff);
+    background: var(--pico-form-element-background-color);
     color: var(--pico-form-element-color, inherit);
     border: var(--pico-border-width, 1px) solid var(--pico-form-element-border-color, var(--border));
     border-radius: var(--pico-border-radius, 0.25rem);
@@ -697,8 +423,8 @@ code { background: var(--bg-alt); padding: 0.1rem 0.4rem; border-radius: 3px; fo
 }
 .ts-dropdown .active {
     background: var(--pico-primary-background, var(--accent));
-    color: var(--pico-primary-inverse, #fff);
+    color: var(--on-accent);
 }
 .ts-dropdown .option .highlight {
-    background: rgba(44, 90, 160, 0.18);
+    background: color-mix(in srgb, var(--accent) 18%, transparent);
 }

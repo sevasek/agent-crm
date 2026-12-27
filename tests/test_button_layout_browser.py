@@ -124,3 +124,22 @@ def test_buttons_are_uniform_on_every_page(page, logged_in_client):
     # Guards against passing because nothing was rendered or logged in.
     assert {"/settings", "/definitions/stages", "/definitions/automations"} <= measured
     assert not problems, "\n".join(problems)
+
+
+def test_menus_fit_a_phone(page):
+    """At 390px the bar and the Settings menu line up in columns, with nothing
+    cut off and every target big enough to tap."""
+    page.set_viewport_size({"width": 390, "height": 844})
+    page.goto("/definitions/icp")
+    menus = page.evaluate("""() => [...document.querySelectorAll('nav')].map(nav => ({
+      overflow: nav.scrollWidth - nav.clientWidth,
+      items: [...nav.querySelectorAll('a, button')].map(e => {
+        const r = e.getBoundingClientRect();
+        return {top: Math.round(r.top), right: r.right, height: r.height, cut: e.scrollWidth > e.clientWidth};
+      }),
+    }))""")
+    assert len(menus) == 2
+    for menu, rows in zip(menus, (2, 3)):
+        assert menu["overflow"] <= 0
+        assert len({item["top"] for item in menu["items"]}) == rows
+        assert all(i["right"] <= 390 and i["height"] >= 24 and not i["cut"] for i in menu["items"])

@@ -7,63 +7,12 @@ def _csrf(logged_in_client):
     return generate_csrf_token(logged_in_client.cookies.get("session"))
 
 
-def _nav(html):
-    return html.split('<nav class="topnav">', 1)[1].split("</nav>", 1)[0]
-
-
 def test_partners_list_moved_to_contacts_prefix(logged_in_client):
     resp = logged_in_client.get("/contacts/partners")
     assert resp.status_code == 200
     assert "Partners" in resp.text
     # The old bare path is gone, not redirected.
     assert logged_in_client.get("/partners", follow_redirects=False).status_code == 404
-
-
-def test_apps_launcher_contacts_tile_links_to_new_path(logged_in_client):
-    resp = logged_in_client.get("/apps")
-    assert resp.status_code == 200
-    assert "/contacts/partners" in resp.text
-    assert "<h1>Apps</h1>" not in resp.text
-
-
-def test_apps_launcher_has_separate_settings_and_definitions_tiles(logged_in_client):
-    resp = logged_in_client.get("/apps")
-    assert resp.status_code == 200
-    assert '">Settings</span>' in resp.text
-    assert '">Definitions</span>' in resp.text
-    assert 'href="/settings"' in resp.text
-    assert 'href="/definitions/services"' in resp.text
-
-
-def test_nav_on_apps_page_is_minimal(logged_in_client):
-    nav = _nav(logged_in_client.get("/apps").text)
-    assert ">Apps<" in nav
-    assert ">Settings<" in nav
-    assert ">Logout<" in nav
-    for label in ("Pipeline", "Deals", "Leads", "Services", "Stages",
-                  "Automations", "Lost reasons", "Offers", "ICP", "Contacts", "Partners",
-                  "Definitions"):
-        assert f">{label}<" not in nav
-
-
-def test_nav_on_contacts_page_shows_only_contacts_and_partners(logged_in_client):
-    nav = _nav(logged_in_client.get("/contacts/partners").text)
-    assert ">Apps<" in nav
-    assert ">Contacts<" in nav
-    assert ">Partners<" in nav
-    assert ">Settings<" in nav
-    assert ">Logout<" in nav
-    for label in ("Pipeline", "Deals", "Leads", "Services", "Stages",
-                  "Automations", "Lost reasons", "Offers", "ICP", "Definitions"):
-        assert f">{label}<" not in nav
-
-
-def test_legacy_pages_drop_bare_partners_nav_link_but_keep_others(logged_in_client):
-    nav = _nav(logged_in_client.get("/crm/deals").text)
-    assert ">Pipeline<" in nav
-    assert ">Deals<" in nav
-    assert ">Contacts<" not in nav
-    assert ">Partners<" not in nav
 
 
 def test_create_partner_with_tags_via_form(logged_in_client):
@@ -175,13 +124,3 @@ def test_sort_by_email_column(logged_in_client):
 
     resp_desc = logged_in_client.get("/contacts/partners?sort=email&dir=desc")
     assert resp_desc.text.index("b@example.com") < resp_desc.text.index("a@example.com")
-
-
-def test_app_tiles_share_one_icon_colour(logged_in_client):
-    """Every tile sits in the same lightness band, so all take the same icon colour."""
-    from app.routers.admin import APPS_MENU
-
-    assert {app["icon_color"] for app in APPS_MENU} == {"black"}
-    html = logged_in_client.get("/apps").text
-    assert "/static/icons/help-black.svg" in html
-    assert "#008300" not in html

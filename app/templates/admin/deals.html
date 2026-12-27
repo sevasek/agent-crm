@@ -3,6 +3,7 @@
 {% block main_class %}container container-wide{% endblock %}
 {% block content %}
 <h1>Deals</h1>
+{% set view = "list" %}{% include "admin/_deal_views.html" %}
 <p class="muted">A deal is a lead you've decided to pursue, moving through the pipeline toward Won or Lost. <a href="{{ help_url('deals') }}" target="_blank" rel="noopener">Learn more ↗</a></p>
 <div style="margin-bottom:1rem;">
     <a href="/crm/deals{% if current_tag %}?tag={{ current_tag }}{% endif %}" class="{{ 'btn' if not current_stage and not current_due and not current_lost else 'btn-secondary' }}">All</a>
@@ -12,7 +13,6 @@
     <a href="/crm/deals?stage={{ s.key }}{% if current_tag %}&tag={{ current_tag }}{% endif %}{% if current_lost %}&lost=1{% endif %}" class="{{ 'btn' if current_stage == s.key else 'btn-secondary' }}">{{ s.label }}</a>
     {% endfor %}
     <a class="btn" href="/crm/deals/new">+ New deal</a>
-    <a class="btn-secondary btn" href="/crm/pipeline{% if current_tag %}?tag={{ current_tag }}{% endif %}">Pipeline view</a>
 </div>
 {% if tags_in_use or current_tag %}
 <div class="tag-filters">
@@ -47,7 +47,7 @@
         <td><a href="/crm/deals/{{ d.id }}/edit">Edit</a></td>
     </tr>
     {% else %}
-    <tr><td colspan="8" class="muted">{% if tag_error %}No deals match that tag.{% elif current_tag %}No deals with that tag.{% elif current_lost %}No lost opportunities.{% elif current_due %}No deals due or overdue.{% else %}No deals yet.{% endif %}</td></tr>
+    <tr><td colspan="8" class="muted">{% if tag_error %}No deals match that tag.{% elif current_tag %}No deals with that tag.{% elif current_lost %}No lost deals.{% elif current_due %}No deals due or overdue.{% else %}No deals yet.{% endif %}</td></tr>
     {% endfor %}
 </table>
 {% endblock %}

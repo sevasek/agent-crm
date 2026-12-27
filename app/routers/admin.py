@@ -57,8 +57,8 @@ router = APIRouter(prefix="", tags=["admin"])
 # Deals/Pipeline/Leads live under /crm; Services/Stages/Automations/
 # Lost-reasons/Offers/ICP live under /definitions (each route's own path
 # literal already includes its prefix) — both share this same router
-# object since it carries no prefix of its own. Apps, Contacts and
-# Settings' account page stay unprefixed.
+# object since it carries no prefix of its own. Contacts and Settings'
+# account page stay unprefixed.
 crm_router = APIRouter(prefix="", tags=["admin"])
 # Calls (today's call queue + the per-deal call view/outcome/offer actions
 # reached from it) live under /actions.
@@ -130,9 +130,21 @@ def _format_hover(value):
 
 
 def _icp_label(criterion):
-    if isinstance(criterion, dict):
-        return icp_service.criterion_display(criterion)
-    return criterion or ""
+    label = icp_service.criterion_display(criterion) if isinstance(criterion, dict) else criterion or ""
+    return icp_service.MATCHABLE_FIELDS.get(label, label)
+
+
+# Codes whose plain words aren't just the code with spaces.
+_CODE_WORDS = {
+    "opportunity": "deal",
+    "identity": "a name or contact detail",
+    "linkedin_url": "LinkedIn URL",
+}
+
+
+def _words(code):
+    """A stored code (`no_research_notes`) as words for the screen."""
+    return _CODE_WORDS.get(code) or str(code or "").replace("_", " ")
 
 
 templates.env.filters["metric"] = _format_metric
@@ -140,6 +152,7 @@ templates.env.filters["pct"] = _format_pct
 templates.env.filters["points"] = _format_points
 templates.env.filters["hover"] = _format_hover
 templates.env.filters["icp_label"] = _icp_label
+templates.env.filters["words"] = _words
 
 # Plain-language help for people with no CRM/technical background — one
 # shared doc (docs/WELCOME.md), one section per object, linked by anchor.
@@ -193,20 +206,9 @@ def _safe_int(value):
     return None
 
 
-# ==================== Apps launcher ====================
-# Fixed-size tiles in a single flex-wrap row (see .apps-grid in style.css)
-# so the count per line is left to the browser rather than fixed server
-# side — that's what lets it reflow on narrow/mobile viewports.
-#
-# Background colours are the first five slots of the house categorical
-# palette (dataviz skill's references/palette.md), assigned in the
-# palette's fixed order for maximum hue variety across these tiles.
-# The sixth tile skips slot 6 (green #008300): it is far darker than the
-# other five, so it stood out and took a white icon. It uses slot 7
-# (violet) instead: #9085e9 (the palette's lighter step) in light mode,
-# and #8275e3 (between the palette's two violet steps) in dark mode,
-# matching the OKLab lightness the other dark tiles share (~0.62). Both
-# take the same black icon as the rest.
+# ==================== Tag colours ====================
+# The colours a deal tag can have (Definitions -> Tags). They are the user's
+# own labels, separate from the interface palette in style.css.
 _PALETTE_SLOTS = [
     {"name": "blue", "light": "#2a78d6", "dark": "#3987e5"},
     {"name": "orange", "light": "#eb6834", "dark": "#d95926"},
@@ -234,47 +236,9 @@ def _contrast_ratio(hex_a, hex_b):
     return (lighter + 0.05) / (darker + 0.05)
 
 
-def _best_icon_color(bg_hex):
-    """WCAG contrast of white vs. black against bg_hex — never eyeballed."""
-    return "white" if _contrast_ratio(bg_hex, "#ffffff") >= _contrast_ratio(bg_hex, "#000000") else "black"
-
-
-def _apps_menu():
-    # Order here is the palette-assignment order, not necessarily the
-    # display order — CRM/Actions/Definitions' tile colors are load-bearing:
-    # they match that section's own theme color (test_crm_theme.py), so
-    # existing entries keep their original slot. Help is appended on its
-    # own new slot, then spliced into the display order below.
-    specs = [
-        {"label": "Contacts", "href": "/contacts/partners", "icon": "contacts"},
-        {"label": "CRM", "href": "/crm/pipeline", "icon": "crm"},
-        {"label": "Actions", "href": "/actions/calls", "icon": "actions"},
-        {"label": "Definitions", "href": "/definitions/services", "icon": "definitions"},
-        {"label": "Settings", "href": "/settings", "icon": "settings"},
-        {"label": "Help", "href": help_url(), "icon": "help", "external": True},
-    ]
-    apps = {}
-    for spec, slot in zip(specs, _PALETTE_SLOTS):
-        apps[spec["label"]] = {
-            **spec,
-            "bg_light": slot["light"],
-            "bg_dark": slot["dark"],
-            # The current six palette slots land on the same icon colour
-            # for both their light- and dark-mode hex, so one computed
-            # choice (checked against the light value) covers both; if a
-            # future slot's modes disagree this would need a per-mode icon.
-            "icon_color": _best_icon_color(slot["light"]),
-        }
-    # Display order: Help sits just before Settings.
-    return [apps[label] for label in
-            ("Contacts", "CRM", "Actions", "Definitions", "Help", "Settings")]
-
-
-APPS_MENU = _apps_menu()
-
-
-def _hex(name):
-    return "#000000" if name == "black" else "#ffffff"
+def _best_text_color(bg_hex):
+    """Black or white, whichever has the higher WCAG contrast on bg_hex."""
+    return "#ffffff" if _contrast_ratio(bg_hex, "#ffffff") >= _contrast_ratio(bg_hex, "#000000") else "#000000"
 
 
 # Deal tag pills: a tag's `color` is a slot name; text is whichever of
@@ -283,8 +247,8 @@ def _hex(name):
 TAG_PILL_COLORS = {
     slot["name"]: {
         "bg_light": slot["light"], "bg_dark": slot["dark"],
-        "fg_light": _hex(_best_icon_color(slot["light"])),
-        "fg_dark": _hex(_best_icon_color(slot["dark"])),
+        "fg_light": _best_text_color(slot["light"]),
+        "fg_dark": _best_text_color(slot["dark"]),
     }
     for slot in _PALETTE_SLOTS
 }
@@ -315,13 +279,6 @@ def org_words(request):
 
 
 templates.env.globals["org_words"] = org_words
-
-
-@router.get("/apps", response_class=HTMLResponse)
-async def apps_launcher(request: Request, user=Depends(require_login)):
-    return templates.TemplateResponse(request, "admin/apps.html", {
-        "request": request, "user": user, "apps": APPS_MENU,
-    })
 
 
 _PARTNER_SORT_COLUMNS = ("name", "type", "company", "email", "phone", "tags")
@@ -486,6 +443,12 @@ def _company_rollup(children):
     }
 
 
+_METRIC_FORM_ERRORS = {
+    **METRIC_ERROR_MESSAGES,
+    "invalid_captured_at": "Captured must be a date or a timestamp, such as 2026-08-01 or 2026-08-01T15:04:00Z.",
+}
+
+
 def _partner_detail_context(request, user, partner, *, metric_error=None):
     from app.services.campaigns import campaign_links_for_tags
     from app.services.delegated_tasks import list_tasks
@@ -520,7 +483,7 @@ def _partner_detail_context(request, user, partner, *, metric_error=None):
         "latest_metrics": latest or [],
         "metric_history": recent_snapshots(partner_id, limit=10),
         "company_latest_metrics": company_latest or [],
-        "metric_error": METRIC_ERROR_MESSAGES.get(metric_error, metric_error) if metric_error else None,
+        "metric_error": _METRIC_FORM_ERRORS.get(metric_error, metric_error) if metric_error else None,
         "csrf_token": generate_csrf_token(get_session_cookie(request)),
     }
 
@@ -1834,7 +1797,16 @@ async def delete_offer_submit(
 
 
 # ==================== ICP fit criteria ====================
-_ICP_ERROR_MESSAGES = icp_service.ERROR_MESSAGES
+# The API's messages name its codes; the form names what is on the form.
+_ICP_ERROR_MESSAGES = {
+    **icp_service.ERROR_MESSAGES,
+    "tag_operator": (
+        "Company has tag and Lead or deal has tag need the operator "
+        "“has this tag”, and no other field can use it."
+    ),
+    "metric_operator": "Company metric needs one of the number operators.",
+    "metric_fields": "Metric and Period apply only to a Company metric rule.",
+}
 
 
 @crm_router.get("/definitions/icp", response_class=HTMLResponse)
@@ -2238,7 +2210,7 @@ _CONVERT_ERRORS = {
     "missing_service": "Pick a service.",
     "partner_not_found": "That partner does not exist.",
     "partner_ambiguous": "More than one partner matches — pick one and use Link.",
-    "duplicate_open_opportunity": "An open opportunity already exists for this partner and service.",
+    "duplicate_open_opportunity": "This partner already has an open deal for this service.",
 }
 
 _LOST_REASON_ERRORS = {

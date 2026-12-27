@@ -1,0 +1,179 @@
+#!/usr/bin/env bash
+# Every pre-merge check in one command.
+#   scripts/ci.sh           full run; needs a clean tree, Docker, Node and network
+#   scripts/ci.sh --quick   lint, config checks and tests only; dirty tree allowed.
+#                           For use while coding, never as the pre-merge run.
+# Its venv, gitleaks download and logs (logs/<check>.log) are in .ci/, gitignored.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+quick=0
+case "${1:-}" in
+  "") ;;
+  --quick) quick=1 ;;
+  *) echo "usage: scripts/ci.sh [--quick]" >&2; exit 2 ;;
+esac
+
+sha=$(git rev-parse HEAD)
+if [[ $quick -eq 0 && -n "$(git status --porcelain)" ]]; then
+  echo "FAIL: the working tree is dirty. Commit first, or use --quick while coding." >&2
+  git status --short >&2
+  exit 1
+fi
+
+logs=.ci/logs
+venv=.ci/venv
+work=$(mktemp -d)
+image="agent-crm:ci-${sha:0:12}-$$"
+rm -rf "$logs"
+mkdir -p "$logs"
+
+names=()
+pids=()
+cleanup() {
+  local pid
+  for pid in "${pids[@]}"; do kill "$pid" 2>/dev/null || true; done
+  wait
+  docker image rm -f "$image" >/dev/null 2>&1 || true
+  rm -rf "$work"
+}
+trap cleanup EXIT
+trap 'exit 130' INT TERM
+
+# start NAME COMMAND...: run a check in the background, log it, record its time.
+start() {
+  local name=$1
+  shift
+  (
+    began=$SECONDS
+    rc=0
+    "$@" > "$logs/$name.log" 2>&1 &
+    child=$!
+    trap 'kill "$child" 2>/dev/null' TERM
+    wait "$child" || rc=$?
+    echo $((SECONDS - began)) > "$work/$name.time"
+    exit "$rc"
+  ) &
+  names+=("$name")
+  pids+=("$!")
+}
+
+install_deps() {
+  # 3.12, as in the Dockerfile and ci.yml. Never the system Python.
+  if command -v uv >/dev/null; then
+    [[ -x $venv/bin/python ]] || uv venv -q --python 3.12 "$venv"
+    uv pip install -q --python "$venv/bin/python" -r requirements-dev.txt
+    uv pip check --python "$venv/bin/python"
+  elif command -v python3.12 >/dev/null; then
+    [[ -x $venv/bin/python ]] || python3.12 -m venv "$venv"
+    "$venv/bin/python" -m pip install -q -r requirements-dev.txt
+    "$venv/bin/python" -m pip check
+  else
+    echo "Python 3.12 not found. Install uv (it fetches 3.12 itself) or python3.12." >&2
+    return 1
+  fi
+  "$venv/bin/python" -c 'import sys; assert sys.version_info[:2] == (3, 12), f"{sys.version}: delete .ci/venv"'
+}
+
+lint() {
+  local f
+  # Real errors only (syntax, bad comparisons, undefined names), not style.
+  "$venv/bin/ruff" check --select E9,F63,F7,F82 . || return 1
+  for f in scripts/*.sh .github/scripts/*.sh; do
+    bash -n "$f" || return 1
+  done
+}
+
+# Copy HEAD's files to a scratch directory, for checks that write into the tree.
+export_head() {
+  mkdir -p "$1" && git archive HEAD | tar -x -C "$1"
+}
+
+docs() {
+  export_head "$work/docs" || return 1
+  (cd "$work/docs" && npm ci --no-audit --no-fund && npm run docs:test) || return 1
+  # The build regenerates the index in docs/WELCOME.md.
+  diff docs/WELCOME.md "$work/docs/docs/WELCOME.md" || {
+    echo "docs/WELCOME.md index is stale: run npm run docs:build and commit it" >&2
+    return 1
+  }
+}
+
+image_checks() {
+  # The hygiene check plants a fake .env and database next to the Dockerfile.
+  export_head "$work/src" && mkdir "$work/src/.git" || return 1
+  (cd "$work/src" && CHECK_IN_SCRATCH_COPY=1 .github/scripts/check-image-hygiene.sh "$image") || return 1
+  .github/scripts/check-entrypoint-restart.sh "$image"
+}
+
+run_tests() {
+  local n=$1
+  shift
+  env SECRET_KEY=ci-test-key DATABASE_URL="sqlite:///$work/tests-$n.db" \
+    "$venv/bin/python" -m pytest -q -p no:cacheprovider --basetemp="$work/pytest-$n" "$@"
+}
+
+echo "ci.sh$([[ $quick -eq 1 ]] && echo ' --quick') on $sha"
+
+start config .github/scripts/check-config.sh
+if [[ $quick -eq 0 ]]; then
+  start secrets .github/scripts/scan-secrets.sh
+  start docs docs
+  start image image_checks
+fi
+
+if install_deps > "$logs/install.log" 2>&1; then
+  installed=1
+  echo "$("$venv/bin/python" --version) in $venv"
+  start lint lint
+  if [[ $quick -eq 0 ]]; then
+    start audit "$venv/bin/pip-audit" -r requirements.txt --progress-spinner off
+  fi
+  # Four groups, dealt out largest file first so they take about as long.
+  mapfile -t files < <(ls -S tests/test_*.py)
+  for n in 0 1 2 3; do
+    group=()
+    for ((i = n; i < ${#files[@]}; i += 4)); do group+=("${files[i]}"); done
+    start "tests-$n" run_tests "$n" "${group[@]}"
+  done
+else
+  installed=0
+fi
+
+failed=0
+if [[ $installed -eq 1 ]]; then
+  echo "PASS  install"
+else
+  echo "FAIL  install, so lint, tests and audit did not run"
+  tail -n 20 "$logs/install.log" | sed 's/^/      /'
+  failed=1
+fi
+for i in "${!names[@]}"; do
+  name=${names[i]}
+  rc=0
+  wait "${pids[i]}" || rc=$?
+  note=""
+  [[ $name == tests-* ]] && note="  $(tail -n 1 "$logs/$name.log")"
+  if [[ $rc -eq 0 ]]; then
+    echo "PASS  $name  $(cat "$work/$name.time")s$note"
+  else
+    failed=1
+    echo "FAIL  $name  (log: $logs/$name.log)$note"
+    tail -n 30 "$logs/$name.log" | sed 's/^/      /'
+  fi
+done
+pids=()
+
+# The result only counts for $sha if nothing moved underneath the run.
+if [[ $quick -eq 0 && ( "$(git rev-parse HEAD)" != "$sha" || -n "$(git status --porcelain)" ) ]]; then
+  echo "FAIL  HEAD or the working tree changed during the run"
+  git status --short
+  failed=1
+fi
+
+label=$([[ $quick -eq 1 ]] && echo "QUICK (not a pre-merge run)" || echo FULL)
+if [[ $failed -ne 0 ]]; then
+  echo "CI FAILED  $label  $sha  ${SECONDS}s"
+  exit 1
+fi
+echo "CI PASSED  $label  $sha  ${SECONDS}s"

@@ -21,6 +21,11 @@ if [[ $quick -eq 0 && -n "$(git status --porcelain)" ]]; then
   exit 1
 fi
 
+# Two runs in one checkout would share the venv and logs.
+mkdir -p .ci
+exec 9> .ci/lock
+flock -n 9 || { echo "FAIL: another ci.sh is running in this checkout" >&2; exit 1; }
+
 logs=.ci/logs
 venv=.ci/venv
 work=$(mktemp -d)
@@ -58,21 +63,25 @@ start() {
   pids+=("$!")
 }
 
+# Called in an `if`, where bash ignores `set -e`, so each step returns its own
+# failure. The functions below do the same.
 install_deps() {
+  # Rebuilt every run, so a package dropped from the requirements is really gone.
+  rm -rf "$venv" || return 1
   # 3.12, as in the Dockerfile and ci.yml. Never the system Python.
   if command -v uv >/dev/null; then
-    [[ -x $venv/bin/python ]] || uv venv -q --python 3.12 "$venv"
-    uv pip install -q --python "$venv/bin/python" -r requirements-dev.txt
-    uv pip check --python "$venv/bin/python"
+    uv venv -q --python 3.12 "$venv" || return 1
+    uv pip install -q --python "$venv/bin/python" -r requirements-dev.txt || return 1
+    uv pip check --python "$venv/bin/python" || return 1
   elif command -v python3.12 >/dev/null; then
-    [[ -x $venv/bin/python ]] || python3.12 -m venv "$venv"
-    "$venv/bin/python" -m pip install -q -r requirements-dev.txt
-    "$venv/bin/python" -m pip check
+    python3.12 -m venv "$venv" || return 1
+    "$venv/bin/python" -m pip install -q -r requirements-dev.txt || return 1
+    "$venv/bin/python" -m pip check || return 1
   else
     echo "Python 3.12 not found. Install uv (it fetches 3.12 itself) or python3.12." >&2
     return 1
   fi
-  "$venv/bin/python" -c 'import sys; assert sys.version_info[:2] == (3, 12), f"{sys.version}: delete .ci/venv"'
+  "$venv/bin/python" -c 'import sys; assert sys.version_info[:2] == (3, 12), sys.version' || return 1
 }
 
 lint() {
@@ -106,11 +115,21 @@ image_checks() {
   .github/scripts/check-entrypoint-restart.sh "$image"
 }
 
-run_tests() {
+pytest_with_db() {
   local n=$1
   shift
   env SECRET_KEY=ci-test-key DATABASE_URL="sqlite:///$work/tests-$n.db" \
     "$venv/bin/python" -m pytest -q -p no:cacheprovider --basetemp="$work/pytest-$n" "$@"
+}
+
+# Write the test files to run, largest first, to $work/test-files. Ask pytest
+# rather than globbing, so that nothing `pytest tests/` would run is missed.
+collect_tests() {
+  pytest_with_db collect --collect-only --disable-warnings tests/ > "$work/collected" \
+    || { cat "$work/collected"; return 1; }
+  sed -n 's/^\(tests\/[^:]*\)::.*/\1/p' "$work/collected" | sort -u | xargs -r -d '\n' ls -S -- \
+    > "$work/test-files" || return 1
+  [[ -s $work/test-files ]]
 }
 
 echo "ci.sh$([[ $quick -eq 1 ]] && echo ' --quick') on $sha"
@@ -122,6 +141,8 @@ if [[ $quick -eq 0 ]]; then
   start image image_checks
 fi
 
+installed=0
+collected=0
 if install_deps > "$logs/install.log" 2>&1; then
   installed=1
   echo "$("$venv/bin/python" --version) in $venv"
@@ -129,20 +150,26 @@ if install_deps > "$logs/install.log" 2>&1; then
   if [[ $quick -eq 0 ]]; then
     start audit "$venv/bin/pip-audit" -r requirements.txt --progress-spinner off
   fi
-  # Four groups, dealt out largest file first so they take about as long.
-  mapfile -t files < <(ls -S tests/test_*.py)
-  for n in 0 1 2 3; do
-    group=()
-    for ((i = n; i < ${#files[@]}; i += 4)); do group+=("${files[i]}"); done
-    start "tests-$n" run_tests "$n" "${group[@]}"
-  done
-else
-  installed=0
+  if collect_tests > "$logs/collect.log" 2>&1; then
+    collected=1
+    # Up to four groups, dealt out in size order so they take about as long.
+    mapfile -t files < "$work/test-files"
+    for n in 0 1 2 3; do
+      group=()
+      for ((i = n; i < ${#files[@]}; i += 4)); do group+=("${files[i]}"); done
+      [[ ${#group[@]} -eq 0 ]] || start "tests-$n" pytest_with_db "$n" "${group[@]}"
+    done
+  fi
 fi
 
 failed=0
 if [[ $installed -eq 1 ]]; then
   echo "PASS  install"
+  if [[ $collected -eq 0 ]]; then
+    echo "FAIL  collect, so no tests ran"
+    tail -n 30 "$logs/collect.log" | sed 's/^/      /'
+    failed=1
+  fi
 else
   echo "FAIL  install, so lint, tests and audit did not run"
   tail -n 20 "$logs/install.log" | sed 's/^/      /'

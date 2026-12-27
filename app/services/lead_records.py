@@ -13,7 +13,7 @@ from app.services.deals import (
     get_open_deal_for_partner_service,
     mark_lost,
 )
-from app.services.icp import build_matchable_row, criterion_display, score_fit
+from app.services.icp import MATCHABLE_FIELDS, build_matchable_row, criterion_display, score_fit
 from app.services.lost_reasons import get_lost_reason, resolve_lost_reason
 from app.services.offers import get_offer
 from app.services.partners import (
@@ -730,7 +730,8 @@ def convert_lead(
         )
         db.commit()
     fit = _fit_for_lead(lead)
-    matched = ", ".join(c.get("label") or c.get("field") for c in fit["matched"]) or "none"
+    names = (criterion_display(c) for c in fit["matched"])
+    matched = ", ".join(MATCHABLE_FIELDS.get(n, n) for n in names) or "none"
     body = (
         "Lead turned into a deal. "
         f"Fit {fit['score']}/{fit['max']} matched: {matched}."

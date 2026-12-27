@@ -127,7 +127,8 @@ as `vX.Y.Z` and `latest`, as documented in the README.
   analogous hues calculated in OKLCH from the original blue, listed at the top
   of `style.css`. Text and button labels reach 4.5:1, control borders and
   focus rings 3:1, in light and dark; `tests/test_palette.py` checks the
-  ratios (#279, #289).
+  ratios (#279, #289). Browsers older than Chrome 123, Safari 17.5 or
+  Firefox 120 get the light colours only.
 - The screens say "deal" everywhere instead of "opportunity", and show words
   instead of internal codes. API names and database values are unchanged (#289).
 - The offer picker, call note and New offer fields on the call page have

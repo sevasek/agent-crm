@@ -5,6 +5,11 @@ services, templates), `scripts/` (CLI jobs), `tests/` (pytest;
 `test_button_layout_browser.py` renders pages in Chromium through Playwright, a
 dev-only dependency).
 
+The interface colours are tokens at the top of `app/static/style.css`, one
+`light-dark()` line each (Chrome or Edge 123, Safari 17.5, Firefox 120), with a
+light-only fallback for older browsers. `tests/test_palette.py` checks their
+contrast.
+
 ## 1. What exists
 
 ```

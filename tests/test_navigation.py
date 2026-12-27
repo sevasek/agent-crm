@@ -4,13 +4,14 @@ from html import unescape
 
 import pytest
 
+from app.routers.admin import help_url
 from app.routers.auth import DEFAULT_LANDING
 from app.services import icp
+from app.services.activities import log_activity
 from app.services.catalog import create_service
-from app.services.deals import create_deal
-from app.services.lead_records import create_lead
+from app.services.deals import create_deal, mark_lost
+from app.services.lead_records import convert_lead, create_lead
 from app.services.partners import create_partner
-from app.services.staleness import activity_display_body
 
 MAIN = ["/actions/calls", "/crm/leads", "/crm/pipeline", "/contacts/partners",
         "/crm/campaigns", "/settings"]
@@ -42,7 +43,7 @@ def test_the_same_bar_on_every_page_marks_where_you_are(logged_in_client, path, 
 def test_settings_and_definitions_share_a_second_menu(logged_in_client):
     for path in SETTINGS:
         links = _nav(logged_in_client.get(path).text, "Settings")
-        assert [href for href, _ in links] == SETTINGS
+        assert [href for href, _ in links] == [*SETTINGS, help_url()]
         assert [link for link in links if link[1]] == [(path, "page")]
     assert _nav(logged_in_client.get("/crm/deals").text, "Settings") is None
 
@@ -85,7 +86,25 @@ def test_screens_say_deal_and_show_no_codes(logged_in_client):
     assert "Partner #" in lead_page and "same email" in lead_page
 
 
-def test_older_conversion_notes_also_read_as_deal():
-    assert activity_display_body("Converted lead to opportunity (auto). Fit 3/5") == (
-        "Converted lead to deal (auto). Fit 3/5")
-    assert activity_display_body("They see an opportunity here") == "They see an opportunity here"
+def test_activity_notes_show_no_codes(logged_in_client):
+    """Notes the app writes itself: a conversion and a failed nurture hand-off."""
+    create_service("Consulting", "consulting")
+    icp.create_criterion("deal_tag", "has_tag", "referral", weight=2)
+    icp.create_criterion("team_size", "gte", "5", weight=1)
+    lead, _ = create_lead(company_name="Acme", email="jane@acme.example", team_size=9, tags=["referral"])
+    result, error = convert_lead(lead["id"], service_slug="consulting")
+    assert error is None
+    mark_lost(lead["id"], lost_reason="Not now")
+    for path in (f"/crm/deals/{lead['id']}/edit", f"/contacts/partners/{result['partner']['id']}"):
+        text = re.sub(r"<[^>]+>", " ", logged_in_client.get(path).text)
+        assert "Lead turned into a deal. Fit 3/3 matched: Lead or deal has tag referral, Team size." in text
+        assert "has no nurture list set" in text
+        for code in ("deal_tag", "team_size", "nurture_list_slug", "opportunit"):
+            assert code not in text.lower(), (path, code)
+
+
+def test_a_note_someone_typed_is_shown_as_typed(logged_in_client):
+    partner = create_partner("Jane Doe")
+    log_activity(partner, "note", "Converted lead to opportunity Acme Opportunity Fund")
+    assert "Converted lead to opportunity Acme Opportunity Fund" in (
+        logged_in_client.get(f"/contacts/partners/{partner}").text)

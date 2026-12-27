@@ -40,7 +40,7 @@ def test_noop_when_service_has_no_list_slug(monkeypatch):
     _configure(monkeypatch)
     status, message = enroll_partner_in_nurture(PARTNER, {"name": "Consulting", "nurture_list_slug": None})
     assert status == FAILED
-    assert "nurture_list_slug" in message
+    assert "no nurture list set" in message
 
 
 def test_noop_when_partner_has_no_email(monkeypatch):
@@ -105,7 +105,7 @@ def test_invalid_nurture_list_slug_does_not_call_webhook(monkeypatch):
     monkeypatch.setattr("app.services.nurture.httpx.post", lambda *a, **k: called.append(1))
     status, message = enroll_partner_in_nurture(PARTNER, {"name": "Consulting", "nurture_list_slug": "../admin"})
     assert status == FAILED
-    assert "invalid nurture_list_slug" in message
+    assert "invalid nurture list" in message
     assert called == []
 
 

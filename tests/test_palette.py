@@ -14,7 +14,7 @@ from app.routers.admin import _contrast_ratio
 CSS = (Path(__file__).resolve().parents[1] / "app" / "static" / "style.css").read_text()
 
 BASE_HUE = 259  # #2c5aa0, the app's original blue
-ACCENT = ("accent", "accent-hover")
+ACCENT = ("accent", "accent-hover", "check")
 STRUCTURE = ("structure", "structure-strong", "control-border")
 NEUTRAL = ("bg", "surface", "border", "fg", "muted", "on-accent")
 STATUS = ("error", "success", "warning")
@@ -25,6 +25,8 @@ TOKENS = {
     m[1]: {"light": tuple(map(float, m.groups()[1:4])), "dark": tuple(map(float, m.groups()[4:7]))}
     for m in re.finditer(rf"--([\w-]+): light-dark\({_OKLCH}, {_OKLCH}\);", CSS)
 }
+FALLBACK_CSS = re.search(r"@supports not \(color: light-dark.*?\n}\n", CSS, re.S)[0]
+FALLBACK = dict(re.findall(r"--([\w-]+): (#[0-9a-f]{6});", FALLBACK_CSS))
 
 
 def _linear_srgb(lightness, chroma, hue):
@@ -59,6 +61,7 @@ def _pairs():
     yield from (("on-accent", fill, 4.5) for fill in ("accent", "accent-hover", "success"))
     # The accent is also the focus ring; its 4.5 above covers the 3:1 it needs.
     yield from (("control-border", bg, 3) for bg in BACKGROUNDS)
+    yield from (("check", bg, 3) for bg in ("bg", "surface"))
 
 
 def test_conversion_matches_the_base_blue():
@@ -70,6 +73,15 @@ def test_conversion_matches_the_base_blue():
 def test_contrast(fg, bg, minimum, mode):
     ratio = _contrast_ratio(_hex(TOKENS[fg][mode]), _hex(TOKENS[bg][mode]))
     assert ratio >= minimum, f"--{fg} on --{bg} ({mode}) is {ratio:.2f}:1"
+
+
+@pytest.mark.parametrize("mode", ["light", "dark"])
+def test_the_white_tick_shows_on_a_ticked_box(mode):
+    assert _contrast_ratio("#ffffff", _hex(TOKENS["check"][mode])) >= 3
+
+
+def test_older_browsers_get_every_token_from_the_light_palette():
+    assert FALLBACK == {name: _hex(modes["light"]) for name, modes in TOKENS.items()}
 
 
 @pytest.mark.parametrize("names, rotation", [(ACCENT, 0), (STRUCTURE, -30), (NEUTRAL, 30)])
@@ -93,7 +105,7 @@ def test_every_colour_exists_in_srgb():
 
 def test_colours_come_from_the_tokens():
     """No colour literal outside the palette, and no var() that isn't defined."""
-    code = re.sub(r"/\*.*?\*/", "", CSS, flags=re.S)
+    code = re.sub(r"/\*.*?\*/", "", CSS.replace(FALLBACK_CSS, ""), flags=re.S)
     rules = re.sub(r"--[\w-]+: light-dark\(.*?\);", "", code)
     assert not re.findall(r"#[0-9a-fA-F]{3,8}\b(?=[^{}]*;)|\boklch\(|\brgb\(", rules)
     inline = {"--tag-bg-light", "--tag-bg-dark", "--tag-fg-light", "--tag-fg-dark"}

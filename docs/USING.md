@@ -15,7 +15,7 @@ A **deal** is a lead you have decided to pursue. It belongs to one partner and o
 
 ## The screens
 
-The same bar is on every page: Calls, Leads, Pipeline, Contacts, Campaigns, Settings and Logout. Contacts opens Partners. The Board and List buttons switch between Pipeline and Deals and keep the tag and lost filters. Services, Stages, Deal fields, Automations, Tags, Lost reasons, Offers and ICP are in a second menu under Settings.
+The same bar is on every page: Calls, Leads, Pipeline, Contacts, Campaigns, Settings and Logout. Contacts opens Partners. The Board and List buttons switch between Pipeline and Deals and keep the tag and lost filters. Services, Stages, Deal fields, Automations, Tags, Lost reasons, Offers and ICP are in a second menu under Settings, with a link to the help guide.
 
 - **Partners** — companies and people.
 - **Calls** — who to phone, with the offer to pitch and buttons for the outcome. It is laid out for a phone browser.

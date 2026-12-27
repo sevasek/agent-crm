@@ -1,3 +1,4 @@
 -r requirements.txt
 pytest>=9.2.0,<10
 httpx2==2.16.0
+playwright==1.66.1

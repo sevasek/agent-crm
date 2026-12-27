@@ -474,8 +474,10 @@ button { height: var(--control-height); box-sizing: border-box; }
 .btn-secondary { background: var(--surface); color: var(--link); border-color: var(--accent); }
 /* .btn-secondary's small bottom margin is meant for links in a row. On a
    button that ends a form directly in <main> (e.g. Settings "Log out of all
-   other sessions"), use Pico's button margin, like the primary buttons there. */
-main > form > button.btn-secondary:last-child { margin-bottom: var(--pico-spacing, 1rem); }
+   other sessions") or in a card there (Automations), use Pico's button margin,
+   like the primary buttons there. */
+main > form > button.btn-secondary:last-child,
+main > article > form > button.btn-secondary:last-child { margin-bottom: var(--pico-spacing, 1rem); }
 .btn-secondary:hover { background: var(--chip-hover); color: var(--link); text-decoration: none; }
 
 .error { color: var(--error); margin-bottom: 1rem; }

@@ -19,6 +19,8 @@ from pathlib import Path
 import pytest
 import uvicorn
 
+from app.services.stage_automations import create_automation
+
 playwright_sync = pytest.importorskip("playwright.sync_api")
 
 # Intentionally different: oversized call tap target.
@@ -33,8 +35,8 @@ MEASURE_JS = """(optOut) => {
     out.push({
       label: (e.textContent || e.getAttribute('aria-label') || '').trim().slice(0, 40),
       height: r.height,
-      // last control of a form sitting directly in <main>
-      standalone: e.matches('main > form > button:last-child'),
+      // last control of a form sitting directly in <main> or in a card there
+      standalone: e.matches(':is(main, main > article) > form > button:last-child'),
       marginBottom: parseFloat(getComputedStyle(e).marginBottom),
     });
   }
@@ -97,6 +99,10 @@ def _static_get_paths(app):
 
 
 def test_buttons_are_uniform_on_every_page(page, logged_in_client):
+    # A saved automation is a card with its own Save, Disable and Delete forms.
+    _, error = create_automation("Follow up", "won", actions=[
+        {"type": "delegated_task", "title": "Call", "owner": "agent"}])
+    assert error is None
     measured = set()
     problems = []
     for path in _static_get_paths(logged_in_client.app):
@@ -116,5 +122,5 @@ def test_buttons_are_uniform_on_every_page(page, logged_in_client):
                         f'{path}: "{c["label"]}" {key} {c[key]:.1f} != '
                         f'{group[0][key]:.1f} of "{group[0]["label"]}"')
     # Guards against passing because nothing was rendered or logged in.
-    assert {"/settings", "/definitions/stages"} <= measured
+    assert {"/settings", "/definitions/stages", "/definitions/automations"} <= measured
     assert not problems, "\n".join(problems)

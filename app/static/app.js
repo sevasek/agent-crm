@@ -427,6 +427,8 @@ document.addEventListener("keydown", function (event) {
     var closed = true;       // by Escape or by leaving, until the next edit
     var wasInside = false;   // focus was on a result that is being replaced
 
+    function inside() { return panel.contains(document.activeElement); }
+
     function show(open) {
         closed = !open;
         panel.hidden = closed || !input.value.trim() || !panel.children.length;
@@ -436,24 +438,31 @@ document.addEventListener("keydown", function (event) {
         if (!closed && input.value.trim()) status.textContent = text;
     }
     function fail(event) {
-        event.stopPropagation();
+        event.stopPropagation();  // or the page says something was not saved
+        var refocus = wasInside || inside();
+        wasInside = false;
         panel.innerHTML = '<p class="search-count">Search did not answer. Press Enter to open the results page.</p>';
         show(!closed);
+        if (refocus) input.focus();
         say(panel.textContent);
     }
 
     input.addEventListener("input", function () { show(true); });
-    form.addEventListener("htmx:beforeSwap", function () { wasInside = panel.contains(document.activeElement); });
+    form.addEventListener("htmx:beforeSwap", function () { wasInside = inside(); });
     form.addEventListener("htmx:afterSwap", function (event) {
         var count = panel.querySelector(".search-count");
         // No list: the session has ended, and this was the login page.
-        if (!count && input.value.trim()) return fail(event);
+        if (!panel.querySelector(".search-results")) return fail(event);
         show(!closed);
         if (wasInside) (panel.querySelector("a") || input).focus();
+        wasInside = false;
         if (count) say(count.textContent);
     });
-    form.addEventListener("htmx:responseError", fail);
-    form.addEventListener("htmx:sendError", fail);
+    ["htmx:responseError", "htmx:sendError", "htmx:timeout"].forEach(function (name) {
+        form.addEventListener(name, fail);
+    });
+    // A newer search replaced this one.
+    form.addEventListener("htmx:sendAbort", function (event) { event.stopPropagation(); });
     ["focusin", "pointerdown"].forEach(function (name) {
         document.addEventListener(name, function (event) {
             if (!form.contains(event.target)) show(false);

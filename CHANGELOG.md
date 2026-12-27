@@ -138,7 +138,7 @@ as `vX.Y.Z` and `latest`, as documented in the README.
 
 - The Partners and Leads searches, and `q` / `query` in
   `GET /api/v1/partners` and `/leads`, use the same rule as the new search:
-  every word must match, in any field and any case (accented letters too),
+  every word must match, in any field, whatever its case or accents,
   phone numbers match however they are written, and `%` and `_` are plain
   characters. Partners are also found by their company's name (#281).
 - Lost asks for one of the configured lost reasons on every screen, and Won

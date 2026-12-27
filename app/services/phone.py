@@ -41,5 +41,10 @@ def phone_matches(typed: str, stored: str) -> bool:
     if typed in stored:
         return True
     typed_local, stored_local = typed.lstrip("0"), stored.lstrip("0")
+    # The start of a number, such as 0412: only straight after a country code,
+    # which has one to three digits.
+    if has_code and typed.startswith("0") and typed_local and any(
+            stored_local.startswith(typed_local, code) for code in (1, 2, 3)):
+        return True
     return (len(typed_local) >= 6 and typed_local in stored) or (
         not has_code and len(stored_local) >= 8 and typed.endswith(stored_local))

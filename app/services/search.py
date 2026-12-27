@@ -3,7 +3,7 @@ from app.database import get_db
 from app.services import deal_fields
 from app.services.campaigns import list_campaigns
 from app.services.deals import list_deals
-from app.services.matching import matcher
+from app.services.matching import fold, matcher
 from app.services.partners import list_partners
 
 KINDS = ("partners", "leads", "deals", "campaigns")
@@ -15,7 +15,7 @@ ONE_KIND = 200
 def _partners(query, limit):
     rows = list_partners(query)
     # list_partners sorts by name. Names that start with the query come first.
-    rows.sort(key=lambda p: not (p["name"] or "").casefold().startswith(query.casefold()))
+    rows.sort(key=lambda p: not fold(p["name"]).startswith(fold(query)))
     return len(rows), rows[:limit]
 
 

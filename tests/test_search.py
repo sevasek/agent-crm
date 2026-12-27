@@ -60,11 +60,38 @@ def test_finds_a_deal_by_its_card_title(records):
     ("345 678", "0412345678", True),
     ("0412 345 679", "+61 412 345 678", False),
     ("0412", "+61 500 041 200", True),
+    ("041", "+61 412 345 678", True),
+    ("0412 34", "+61 412 345 678", True),
+    ("0412", "0061 (0)412 345 678", True),
+    ("0345", "+61 412 345 678", False),
     ("02", "", False),
     ("+61 412 345 678", "+1 412 345 678", False),
 ])
 def test_phone_matches(typed, stored, same):
     assert phone_matches(typed, stored) is same
+
+
+@pytest.mark.parametrize("name, queries", [
+    ("Zoë Quist", ["zoe quist", "ZOË", "zoe\u0308"]),
+    ("Rene\u0301 Blanc", ["ren\u00e9", "rene blanc"]),
+    ("Pat O'Brien", ["o\u2019brien", "O'BRIEN"]),
+    ("Kim O\u2019Dea", ["o'dea"]),
+])
+def test_accents_and_apostrophes_match_however_they_are_typed(db, name, queries):
+    partner = create_partner(name, email="contact@x.example")
+    for query in queries:
+        assert _found(query) == {"partners": [partner]}, query
+
+
+def test_a_name_and_a_spaced_phone_number(db):
+    pat = create_partner("Pat O'Brien", phone="+61 412 345 678")
+    create_partner("Pat Lee", phone="+61 412 345 999")
+    for query in ("pat 0412 345 678", "0412 345 678 pat", "pat 0412345678"):
+        assert _found(query) == {"partners": [pat]}, query
+    for typed in ("0412", "0412 3", "0412 34", "0412 345"):  # no gap while typing
+        assert pat in _found(typed)["partners"], typed
+    unit = create_partner("Suite 100 Tower 200")
+    assert _found("suite 100 200") == {"partners": [unit]}
 
 
 def test_wildcards_are_plain_text(records):
@@ -209,6 +236,65 @@ def test_failure_and_ended_session_say_so_and_leaving_closes_it(page, records):
     assert "did not answer" in page.text_content(".search-panel")
     page.click("h1")
     assert page.is_hidden(".search-panel")
+
+
+def test_a_search_that_times_out_or_is_replaced_shows_no_save_error(page, records):
+    page.goto("/crm/pipeline")
+    page.evaluate("""() => {
+      htmx.config.timeout = 700;
+      window.leaked = [];
+      for (const name of ['responseError', 'sendError', 'sendAbort', 'timeout'])
+        document.addEventListener('htmx:' + name, () => leaked.push(name));
+    }""")
+    page.route("**/search?*", lambda route: None)  # never answers
+    page.focus("#site-search input")
+    page.keyboard.type("acm")
+    page.wait_for_timeout(400)
+    _type(page, "e")  # aborts the first request; the second times out
+    assert "did not answer" in page.text_content(".search-panel")
+    page.wait_for_timeout(200)
+    assert page.evaluate("leaked") == []
+    assert page.text_content("#messages").strip() == ""
+
+
+def test_an_emptied_box_typed_in_again_is_not_a_failure(page, records):
+    page.goto("/crm/pipeline")
+    page.focus("#site-search input")
+    _type(page, "acme")
+
+    def slow(route):
+        if route.request.url.endswith("q="):
+            time.sleep(0.3)
+        route.continue_()
+
+    page.route("**/search?*", slow)
+    page.evaluate("""() => {
+      window.seen = [];
+      const panel = document.querySelector('.search-panel');
+      new MutationObserver(() => seen.push(panel.textContent)).observe(panel, {childList: true});
+    }""")
+    page.fill("#site-search input", "")
+    page.wait_for_timeout(400)  # the empty query is out
+    page.keyboard.type("zoe@acme")
+    page.wait_for_selector(".search-panel:has-text('Zoë Doe')")
+    page.wait_for_timeout(300)
+    assert not [text for text in page.evaluate("seen") if "did not answer" in text]
+
+
+@pytest.mark.parametrize("ended", ["failed", "logged out"])
+def test_a_failure_moves_focus_from_a_result_to_the_box(page, records, ended):
+    page.goto("/crm/pipeline")
+    page.focus("#site-search input")
+    _type(page, "acme")
+    if ended == "failed":
+        page.route("**/search?*", lambda route: route.abort())
+    else:
+        page.context.clear_cookies()
+    page.keyboard.type(" r")
+    page.keyboard.press("ArrowDown")  # onto an old result, before the answer
+    assert page.evaluate("document.activeElement.tagName") == "A"
+    page.wait_for_selector(".search-panel:has-text('did not answer')")
+    assert page.evaluate("document.activeElement.name") == "q"
 
 
 @pytest.mark.parametrize("scheme", ["light", "dark"])

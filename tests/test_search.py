@@ -5,7 +5,7 @@ from html import unescape
 
 import pytest
 
-from app.services import deal_fields
+from app.services import deal_fields, matching
 from app.services.campaigns import create_campaign, update_campaign
 from app.services.catalog import create_service
 from app.services.deals import create_deal, mark_lost
@@ -13,7 +13,8 @@ from app.services.lead_records import create_lead, list_leads, merge_leads
 from app.services.matching import matcher
 from app.services.partners import create_partner, list_partners
 from app.services.phone import phone_matches
-from app.services.search import MAX_QUERY, PER_KIND, search_all
+from app.services.search import PER_KIND, search_all
+from tests.conftest import seed_key
 from tests.test_button_layout_browser import CONTRAST_JS, base_url, page  # noqa: F401
 
 
@@ -67,50 +68,124 @@ def test_finds_a_deal_by_its_card_title(records):
     ("0345", "+61 412 345 678", False),
     ("02", "", False),
     ("+61 412 345 678", "+1 412 345 678", False),
+    ("540412345678", "0412 345 678", False),
+    ("61412345678", "0412 345 678", True),
+    ("+61 0412 345 678", "0412 345 678", True),
+    ("+61 2 9876 5432", "9876 5432", True),
+    ("02 9876 5432", "9876 5432", True),
 ])
 def test_phone_matches(typed, stored, same):
     assert phone_matches(typed, stored) is same
 
 
-@pytest.mark.parametrize("name, queries", [
-    ("Zoë Quist", ["zoe quist", "ZOË", "zoe\u0308"]),
-    ("Rene\u0301 Blanc", ["ren\u00e9", "rene blanc"]),
-    ("Pat O'Brien", ["o\u2019brien", "O'BRIEN", "o\u2018brien", "o\u00b4brien"]),
-    ("Kim O\u2019Dea", ["o'dea"]),
+# Every case the reviews of this rule raised: query, stored name, found or not.
+# Each runs against 0412 345 678 stored with and without its country code.
+@pytest.mark.parametrize("phone", ["+61 412 345 678", "0412 345 678", "0412345678", "61412345678"])
+@pytest.mark.parametrize("query, name, found", [
+    # accents and apostrophes
+    ("zoe quist", "Zoë Quist", True),
+    ("ZOË", "Zoë Quist", True),
+    ("zoe\u0308", "Zoë Quist", True),
+    ("ren\u00e9 blanc", "Rene\u0301 Blanc", True),
+    ("o\u2019brien", "Pat O'Brien", True),
+    ("o\u2018brien", "Pat O'Brien", True),
+    ("o\u00b4brien", "Pat O'Brien", True),
+    ("o'dea", "Kim O\u2019Dea", True),
+    # the number alone, whole or as it is typed
+    ("0412345678", "Pat Lee", True),
+    ("0412 345 678", "Pat Lee", True),
+    ("(0412) 345-678", "Pat Lee", True),
+    ("0412 - 345 678", "Pat Lee", True),
+    ("04 12 34 56 78", "Pat Lee", True),
+    ("+61 412 345 678", "Pat Lee", True),
+    ("+61412345678", "Pat Lee", True),
+    ("+61 (0)412 345 678", "Pat Lee", True),
+    ("0061 412 345 678", "Pat Lee", True),
+    ("61412345678", "Pat Lee", True),
+    ("345 678", "Pat Lee", True),
+    ("0412 345", "Pat Lee", True),
+    ("0412 345 679", "Pat Lee", False),
+    ("0412 678 345", "Pat Lee", False),
+    ("0412 345 678 77", "Pat Lee", False),
+    ("99 0412 345 678", "Pat Lee", False),
+    ("99 0412345678", "Pat Lee", False),
+    ("0298765432 0412345678", "Pat Lee", False),
+    ("0412345678 0298765432", "Pat Lee", False),
+    ("+61 298765432 0412345678", "Pat Lee", False),
+    # beside a name
+    ("pat 0412 345 678", "Pat O'Brien", True),
+    ("0412 345 678 pat", "Pat O'Brien", True),
+    ("pat 0412345678", "Pat O'Brien", True),
+    ("sam 0412 345 678", "Pat O'Brien", False),
+    # beside a name with a number in it
+    ("studio 54 0412345678", "Studio 54", True),
+    ("studio 54 0412 345 678", "Studio 54", True),
+    ("studio 54 0412 345678", "Studio 54", True),
+    ("studio 54 +61412345678", "Studio 54", True),
+    ("studio 54 +61 412 345 678", "Studio 54", True),
+    ("0412345678 54", "Studio 54", True),
+    ("0412 345 678 54 studio", "Studio 54", True),
+    ("0412 345 678 studio 54", "Studio 54", True),
+    ("studio 54 0412 345 679", "Studio 54", False),
+    ("studio 54 0412345678", "Studio 99", False),
+    ("studio 54 0412 345 678", "Studio 99", False),
+    ("0412345678 studio 54", "Studio 99", False),
+    ("0412 345 678 54", "Studio 99", False),
+    ("studio 45 0412345678", "Studio 99", False),  # 45 is only in the phone number
+    ("studio 45 0412 345 678", "Studio 99", False),
+    ("unit 5 0412345678", "Unit 5 Cafe", True),
+    ("0412 345 678 unit 5", "Unit 5 Cafe", True),
+    ("unit 5 0412345678", "Unit 7", False),
+    ("unit 5 0412 345 678", "Unit 7", False),
+    ("acme 2026 0412345678", "Acme 2026", True),
+    ("0412 345 678 2026", "Acme 2026", True),
+    ("acme 2026 0412 345 678", "Acme 2025", False),
+    ("suite 345 0412 345 678", "Suite 345", True),  # 345 is also part of the number
+    ("0412 345 678 345", "Suite 345", True),
+    ("shop 12 04 12 34 56 78", "Shop 12", True),
+    # numbers that are no phone number
+    ("suite 100 200", "Suite 100 Tower 200", True),
+    ("suite 100 300", "Suite 100 Tower 200", False),
+    ("12 smith st", "12 Smith St", True),
+    ("2026 budget", "2026 Budget", True),
+    ("budget 2026", "2026 Budget", True),
+    ("acme - sydney", "Acme - Sydney", True),
+    # nothing to look for, and everything
+    ("\u00b4", "Pat O'Brien", False),
+    ("\u0301", "Pat O'Brien", False),
+    ("%", "Pat O'Brien", False),
+    ("  ", "Pat O'Brien", True),
 ])
-def test_accents_and_apostrophes_match_however_they_are_typed(db, name, queries):
-    partner = create_partner(name, email="contact@x.example")
-    for query in queries:
-        assert _found(query) == {"partners": [partner]}, query
+def test_what_matches(query, name, found, phone):
+    assert matcher(query)((phone,), (name, "contact@x.example", None)) is found
 
 
-def test_a_name_and_a_spaced_phone_number(db):
-    pat = create_partner("Pat O'Brien", phone="+61 412 345 678")
-    create_partner("Pat Lee", phone="+61 412 345 999")
-    for query in ("pat 0412 345 678", "0412 345 678 pat", "pat 0412345678"):
-        assert _found(query) == {"partners": [pat]}, query
-    for typed in ("0412", "0412 3", "0412 34", "0412 345"):  # no gap while typing
-        assert pat in _found(typed)["partners"], typed
-    unit = create_partner("Suite 100 Tower 200")
-    assert _found("suite 100 200") == {"partners": [unit]}
-
-
-@pytest.mark.parametrize("name, queries", [
-    ("Studio 54", ["studio 54 0412345678", "0412345678 54", "studio 54 0412 345 678",
-                   "studio 54 +61412345678", "54 0412 345 678 studio", "0412345678 0298765432",
-                   "0412 345 678 02 9876 5432", "0412 345 678"]),
-    ("Unit 5 Cafe", ["unit 5 0412345678"]),
-    ("Acme 2026", ["acme 2026 0412345678"]),
-    ("Pat Lee", ["pat 0412 345 678"]),
-    ("12 Smith St", ["12 smith st"]),
-    ("2026 Budget", ["2026 budget", "budget 2026"]),
+@pytest.mark.parametrize("query, found", [
+    ("0412", True), ("0412 3", True), ("0412 34", True), ("0412 345", True), ("studio 54 0412", True),
+    ("0491570156", False),
 ])
-def test_numbers_in_a_name_beside_a_phone_number(db, name, queries):
-    found = create_partner(name, phone="+61 412 345 678 / 02 9876 5432")
-    create_partner("Other 54 2026", phone="+61 412 345 999")
-    for query in queries:
-        assert _found(query) == {"partners": [found]}, query
-    assert _found("0412 345 678 77") == {}
+def test_a_number_is_found_while_it_is_typed(query, found):
+    assert matcher(query)(("+61 412 345 678",), ("Studio 54",)) is found
+
+
+@pytest.mark.parametrize("query, phone", [
+    ("0491 570 157", "+61 491 570 156"),  # each part is somewhere in the number
+    ("0491 570 157", "0491570156"),
+])
+def test_parts_of_a_number_do_not_match_on_their_own(query, phone):
+    assert not matcher(query)((phone,), ("Pat Lee",))
+
+
+@pytest.mark.parametrize("query, found", [
+    ("0412345678 0298765432", True),
+    ("0298765432 0412345678", True),
+    ("studio 54 0412345678 0298765432", True),
+    ("0412345678 0298765433", False),
+    ("0412 345 678 02 9876 5432", False),  # a known limit: two numbers with spaces
+])
+@pytest.mark.parametrize("mobile", ["+61 412 345 678", "0412 345 678"])
+def test_two_phone_numbers(query, found, mobile):
+    assert matcher(query)((mobile, "02 9876 5432"), ("Studio 54",)) is found
 
 
 @pytest.mark.parametrize("query", ["\u00b4", "\u00a8", "\u02dc", "\u0301", " \u00b4 \u00a8 "])
@@ -121,12 +196,25 @@ def test_a_query_of_only_accents_finds_nothing_and_a_blank_one_lists_all(records
     assert len(list_partners(" ")) == 3 and len(list_leads(query=" ")) == 1
 
 
-def test_a_long_run_of_digits_is_quick():
-    matches = matcher(" ".join(str(i % 10) for i in range(50)))
+@pytest.mark.parametrize("cap", [matching.MAX_QUERY, 10**6])  # quick without the cap too
+@pytest.mark.parametrize("word", ["- ", "1 ", "0 ", "(", "0412345678 "])
+def test_a_long_query_is_quick(word, cap, monkeypatch):
+    monkeypatch.setattr(matching, "MAX_QUERY", cap)
+    query = (word * 8000)[:8000]
     started = time.perf_counter()
-    for _ in range(1000):
-        assert not matches(("+61 412 345 678",), ("Pat Lee",))
-    assert time.perf_counter() - started < 1
+    matches = matcher(query)
+    for _ in range(10):
+        matches(("+61 412 345 678",), ("Pat Lee",))
+        matches(("0412 345 678",), ("Unit 10 (West) - Sydney",))
+    assert time.perf_counter() - started < 0.5
+
+
+def test_every_search_uses_only_the_first_characters(client, records):
+    seed_key("read-key", "read")
+    query = "zoë".ljust(matching.MAX_QUERY) + " nobody"
+    assert [p["id"] for p in list_partners(query)] == [records["person"]]
+    partners = client.get("/api/v1/partners", params={"q": query}, headers={"X-API-Key": "read-key"})
+    assert [p["id"] for p in partners.json()["partners"]] == [records["person"]]
 
 
 def test_wildcards_are_plain_text(records):
@@ -171,7 +259,7 @@ def test_results_page_links_each_record_and_works_as_a_plain_form(logged_in_clie
 def test_query_is_escaped_and_capped(logged_in_client):
     html = logged_in_client.get("/search", params={"q": "<script>x" + "a" * 500}).text
     assert "<script>x" not in html
-    assert len(search_all("a" * 500)["query"]) == MAX_QUERY
+    assert len(search_all("a" * 500)["query"]) == matching.MAX_QUERY
 
 
 def test_each_kind_is_capped_with_a_link_to_the_rest(logged_in_client):

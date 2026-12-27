@@ -3,11 +3,10 @@ from app.database import get_db
 from app.services import deal_fields
 from app.services.campaigns import list_campaigns
 from app.services.deals import list_deals
-from app.services.matching import fold, matcher
+from app.services.matching import MAX_QUERY, fold, matcher
 from app.services.partners import list_partners
 
 KINDS = ("partners", "leads", "deals", "campaigns")
-MAX_QUERY = 100
 PER_KIND = 5
 ONE_KIND = 200
 

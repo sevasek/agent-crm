@@ -9,10 +9,8 @@ from app.services.phone import phone_digits, phone_matches
 _PHONE_TEXT = re.compile(r"[0-9\s()+./-]+")
 # ‘ and ´ only inside a word, as in O´Brien: on their own they are not letters.
 _APOSTROPHE = re.compile(r"’|(?<=\w)[‘´](?=\w)")
-# A group of digit words is one number, or it splits into words and whole
-# numbers. Shorter parts of a number don't count in a split: 0491, 570 and 157
-# are each somewhere in 0491 570 156.
-_PART_MIN, _PART_MAX = 6, 20
+# Longer queries are cut here, so every search has the same limit.
+MAX_QUERY = 100
 
 
 def fold(value) -> str:
@@ -24,63 +22,57 @@ def fold(value) -> str:
     return text.casefold()
 
 
-def _phone_runs(words):
-    """For each word, [(end, "0412 345 678")]: the runs from there that may be a phone number."""
-    runs = []
-    for start in range(len(words)):
-        found = []
-        for end in range(start + 1, len(words) + 1):
-            run = " ".join(words[start:end])
-            digits = len(phone_digits(run))
-            if digits > _PART_MAX:
-                break
-            if digits >= _PART_MIN or (digits >= 3 and end - start == len(words)):
-                found.append((end, run))
-        runs.append(found)
-    return runs
+def _digits_match(words, names, phones):
+    """True if these neighbouring words of digits are one phone number, with
+    words of the name before or after it, or whole phone numbers and words of
+    the name. Reads the words once: it does not try ways to split them."""
+    def is_phone(text, shortest=3):
+        return len(phone_digits(text)) >= shortest and any(phone_matches(text, p) for p in phones)
 
-
-def _fits(words, runs, text, phones):
-    """True if the words split into runs that are each a word in the text or a phone number."""
-    reached = {0}
-    for start, word in enumerate(words):
-        if start not in reached:
-            continue
-        if word in text:
-            reached.add(start + 1)
-        for end, run in runs[start]:
-            if end not in reached and any(phone_matches(run, p) for p in phones):
-                reached.add(end)
-    return len(words) in reached
+    whole = " ".join(words)
+    if is_phone(whole) or any(whole in p for p in phones):
+        return True
+    start, end = 0, len(words)
+    while start < end and words[start] in names:
+        start += 1
+    while end > start and words[end - 1] in names:
+        end -= 1
+    rest = words[start:end]
+    # A short word counts only in the name: 570 is in many phone numbers.
+    if not rest or (len(rest) < len(words) and is_phone(" ".join(rest))):
+        return True
+    return all(w in names or is_phone(w, 6) for w in rest)
 
 
 def matcher(query):
     """`matches(phones, texts)` for a query: every word must be in one of the
-    values. Neighbouring words of digits can also be one phone number.
+    values. Neighbouring words of digits can also be a phone number.
 
     Runs in Python because SQLite's LIKE ignores case for ASCII only. The
     values are compared as plain text, so `%` and `_` are not wildcards.
-    A blank query matches everything.
+    A blank query matches everything. Only the first MAX_QUERY characters count.
     """
     # ponytail: reads every row. Fine for tens of thousands; use FTS5 beyond that.
+    query = str(query or "").strip()[:MAX_QUERY]
     folded = fold(query).split()
-    if not folded and str(query or "").strip():
+    if query and not folded:
         return lambda phones, texts: False  # only accents: nothing to look for
-    plain = [word for word in folded if not _PHONE_TEXT.fullmatch(word)]
-    numbers = []
-    for digits, words in groupby(folded, key=lambda word: bool(_PHONE_TEXT.fullmatch(word))):
-        if digits:
-            words = list(words)
-            numbers.append((words, _phone_runs(words)))
+    plain, numbers = [], []
+    for phone_like, words in groupby(folded, key=lambda w: bool(_PHONE_TEXT.fullmatch(w))):
+        words = list(words)
+        has_digits = phone_like and phone_digits("".join(words))
+        (numbers.append if has_digits else plain.extend)(words)
 
     def matches(phones, texts):
         phones = [p for p in phones if p]
-        text = fold("\n".join([str(t) for t in (*phones, *texts) if t]))
-        for word in plain:
-            if word not in text:
-                return False
-        for words, runs in numbers:
-            if not _fits(words, runs, text, phones):
+        names = fold("\n".join([str(t) for t in texts if t]))
+        if plain:
+            text = names + "\n" + fold("\n".join(phones))
+            for word in plain:
+                if word not in text:
+                    return False
+        for words in numbers:
+            if not _digits_match(words, names, phones):
                 return False
         return True
 

@@ -1,5 +1,4 @@
 import re
-from functools import lru_cache
 
 
 def to_tel_href(phone: str) -> str:
@@ -26,7 +25,6 @@ def has_callable_phone(phone: str) -> bool:
     return bool(phone_digits(phone))
 
 
-@lru_cache(maxsize=1024)  # a search compares the same few numbers over and over
 def _dialled(phone) -> str:
     """The digits, without the (0) of "+61 (0)412 ...", not dialled after a country code."""
     return phone_digits((phone or "").replace("(0)", ""))
@@ -40,7 +38,7 @@ def phone_matches(typed: str, stored: str) -> bool:
     codes, so with a code typed against a number stored without one, only the
     whole number matches.
     """
-    has_code = (stored or "").strip().startswith(("+", "00"))
+    has_code, typed_code = ((p or "").strip().startswith(("+", "00")) for p in (stored, typed))
     typed, stored = _dialled(typed), _dialled(stored)
     if not typed or not stored:
         return False
@@ -52,5 +50,11 @@ def phone_matches(typed: str, stored: str) -> bool:
     if has_code and typed.startswith("0") and typed_local and any(
             stored_local.startswith(typed_local, code) for code in (1, 2, 3)):
         return True
-    return (len(typed_local) >= 6 and typed_local in stored) or (
-        not has_code and len(stored_local) >= 8 and typed.endswith(stored_local))
+    if len(typed_local) >= 6 and typed_local in stored:
+        return True
+    if has_code or len(stored_local) < 8 or not typed.endswith(stored_local):
+        return False
+    # What was typed before the stored number must look like a country or area
+    # code: "54 0412 345 678" is not 0412 345 678.
+    before = typed_local[:-len(stored_local)]
+    return len(before) <= 6 if typed_code else len(before) <= 3 and not before.endswith("0")

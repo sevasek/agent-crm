@@ -8,6 +8,7 @@ from fastapi.templating import Jinja2Templates
 from itsdangerous import URLSafeTimedSerializer
 
 from app.database import get_db, get_install_id
+from app.services.actor import USER, identify
 from app.services.auth import (
     check_login, generate_csrf_token, validate_csrf_token,
     check_rate_limit, get_rate_limit_key, password_change_required,
@@ -109,6 +110,7 @@ def get_current_user(request: Request):
                 # the cookie's "sv" against the live column lets a password change or
                 # "log out everywhere" revoke it immediately instead.
                 if row and data.get("sv") == row["session_version"]:
+                    identify(USER, row["id"], row["name"] or row["email"])
                     return dict(row)
     except Exception:
         pass

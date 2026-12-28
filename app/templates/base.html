@@ -22,12 +22,13 @@
         {{- nav_link("/crm/pipeline", "Pipeline", ("/crm/deals",)) }}
         {{- nav_link("/contacts/partners", "Contacts") }}
         {{- nav_link("/crm/campaigns", "Campaigns") }}
-        {{- nav_link("/settings", "Settings", ("/definitions/",), "right") }}
+        {{- nav_link("/settings", "Settings", ("/definitions/", "/activity"), "right") }}
         <form class="topnav-logout" method="post" action="/auth/logout"><input type="hidden" name="csrf_token" value="{{ csrf_token | default(request.state.csrf_token) }}"><button type="submit">Logout</button></form>
     </nav>
-    {% if path.startswith(("/settings", "/definitions/")) %}
+    {% if path.startswith(("/settings", "/definitions/", "/activity")) %}
     <nav class="subnav" aria-label="Settings">
         {{- nav_link("/settings", "Account") }}
+        {{- nav_link("/activity", "Activity") }}
         {{- nav_link("/definitions/services", "Services") }}
         {{- nav_link("/definitions/stages", "Stages") }}
         {{- nav_link("/definitions/deal-fields", "Deal fields") }}

@@ -15,7 +15,7 @@ from app.services.partners import create_partner
 
 MAIN = ["/actions/calls", "/crm/leads", "/crm/pipeline", "/contacts/partners",
         "/crm/campaigns", "/settings"]
-SETTINGS = ["/settings", *(f"/definitions/{p}" for p in (
+SETTINGS = ["/settings", "/activity", *(f"/definitions/{p}" for p in (
     "services", "stages", "deal-fields", "automations", "tags", "lost-reasons", "offers", "icp"))]
 
 
@@ -31,6 +31,7 @@ def _nav(html, label):
     ("/crm/leads/new", ("/crm/leads", "true")),
     ("/contacts/partners/new", ("/contacts/partners", "true")),
     ("/definitions/deal-fields", ("/settings", "true")),
+    ("/activity", ("/settings", "true")),
 ])
 def test_the_same_bar_on_every_page_marks_where_you_are(logged_in_client, path, current):
     html = logged_in_client.get(path).text

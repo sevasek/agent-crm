@@ -335,6 +335,30 @@ def test_undo_refuses_once_the_deal_has_changed(logged_in_client, db):
     assert get_deal(deal_id)["stage"] == "contacted"
 
 
+def test_undo_keeps_a_note_an_agent_added_during_the_move(logged_in_client, db, monkeypatch):
+    from app.services import actor, deals
+    from app.services.activities import log_activity
+
+    deal_id = _deal()
+    partner_id = get_deal(deal_id)["partner_id"]
+    change = deals._change_stage
+
+    def change_while_an_agent_writes(*args, **kwargs):
+        with actor.request_actor():
+            actor.identify(actor.AGENT, 1, "Claude")
+            log_activity(partner_id, "note", "Budget approved", deal_id=deal_id)
+        return change(*args, **kwargs)
+
+    monkeypatch.setattr(deals, "_change_stage", change_while_an_agent_writes)
+    resp = _post(logged_in_client, f"/crm/deals/{deal_id}/stage", HX, stage="contacted", next="pipeline")
+    _undo(logged_in_client, _hx_message(resp)["undo"])
+
+    bodies = [a["body"] for a in list_activities_for_deal(deal_id)]
+    assert "Budget approved" in bodies
+    assert not any(b.startswith("Undone") and "Budget" in b for b in bodies)
+    assert not any(b.startswith("Stage changed") for b in bodies)
+
+
 def test_undo_works_once_and_only_with_a_signed_token(logged_in_client, db):
     deal_id = _deal()
     resp = _post(logged_in_client, f"/crm/deals/{deal_id}/stage", HX, stage="contacted", next="pipeline")

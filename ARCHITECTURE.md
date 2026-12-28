@@ -33,6 +33,7 @@ One process, one sqlite database. No queue, no second service.
 | `app/routers/api.py` | `/api/v1` REST: lead ingest, pipeline stages |
 | `app/routers/api_common.py`, `api_<group>.py` | `/api/v1` shared auth/body/pagination helpers, and one router per resource group (partners, deals, ...) |
 | `app/serialize.py` | Compact JSON shapes for partners, deals and activities, shared by the REST routers |
+| `services/actor.py` | Who is making the current change (user, API key or system). `services/activities.py`, the only writer of activities, stamps it on each one |
 | `services/api_keys.py` | Per-user API keys and their scope (`read` < `write` < `admin`) |
 | `scripts/crm.py` | `crm` CLI: stdlib-only client that builds its commands from `GET /api/v1/openapi.json` and calls `/api/v1` (no endpoint list of its own; `docs/CLI.md`) |
 | `scripts/ci.sh`, `.github/scripts/` | Pre-merge checks. `ci.sh` runs them all at once locally; `ci.yml` runs the same scripts on GitHub |
@@ -84,6 +85,9 @@ Existing exceptions are tracked in #223: `services/deal_tags.py` imports from
 - Every `/api/v1` route requires a key whose scope covers it: `read` for
   lookups (including the stage GETs), `write` for changes, `admin` for
   configuration such as changing stages.
+- Every activity goes through `insert_activity` (`log_activity` calls it), which
+  records the actor. Only a checked credential sets the actor; no request field
+  can. New work the app does by itself during a request runs in `as_system()`.
 - Secrets stay server-side; API keys are stored only as hashes and are read
   from headers only, never the query string.
 - Schema changes go through a new numbered migration with an upgrade test,

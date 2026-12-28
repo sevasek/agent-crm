@@ -55,7 +55,10 @@ from app.services.call_queue import (
     list_todays_calls, score_deal, get_qualified_at, CALL_QUEUE_LIMIT, SCORE_MAX,
 )
 from app.services.staleness import annotate_deals, list_due_deals, parse_action_date, activity_display_body
-from app.services.activities import log_activity, list_activities_for_partner, list_activities_for_deal
+from app.services.activities import (
+    log_activity, list_activities_for_deal, list_activities_for_partner, list_recent_activities,
+)
+from app.services.actor import AGENT, SYSTEM, USER
 from app.services.phone import to_tel_href, has_callable_phone
 from app.services import offers as offers_service
 from app.services import icp as icp_service
@@ -220,6 +223,7 @@ def _icp_label(criterion):
 # Codes whose plain words aren't just the code with spaces.
 _CODE_WORDS = {
     "opportunity": "deal",
+    "system": "update",  # an activity's type: the app's own wording, whoever did it
     "identity": "a name or contact detail",
     "linkedin_url": "LinkedIn URL",
 }
@@ -275,6 +279,19 @@ def _activity_text(context, activity):
     return labelled(body)
 
 
+@pass_context
+def _actor(context, activity):
+    """Who made an activity, in a few words. A key is always marked "(agent)", whatever its label."""
+    name = activity.get("actor_name")
+    if activity["actor_type"] == AGENT:
+        return f"{name} (agent)"
+    if activity["actor_type"] == USER:
+        return "You" if activity.get("actor_id") == context["user"]["id"] else name
+    set_off_by = activity.get("set_off_by")
+    return f"System, set off by {set_off_by}" if set_off_by else "System"
+
+
+templates.env.filters["actor"] = _actor
 templates.env.filters["money"] = _money
 templates.env.filters["stage_label"] = _stage_label
 templates.env.filters["activity_text"] = _activity_text
@@ -2300,6 +2317,24 @@ async def delete_icp_criterion_submit(
         else:
             flash(request, "That fit rule no longer exists.", "error")
     return RedirectResponse("/definitions/icp", status_code=303)
+
+
+# ==================== Recent activity ====================
+_ACTIVITY_PAGE = 50
+
+
+@router.get("/activity", response_class=HTMLResponse)
+async def recent_activity(request: Request, by: str = "", page: str = "", user=Depends(require_login)):
+    by = by if by in (AGENT, SYSTEM, "you") else ""
+    page = min(max(_safe_int(page) or 1, 1), 10**9)
+    rows = list_recent_activities(
+        by=by, user_id=user["id"], limit=_ACTIVITY_PAGE + 1, offset=(page - 1) * _ACTIVITY_PAGE,
+    )
+    return templates.TemplateResponse(request, "admin/activity.html", {
+        "request": request, "user": user, "by": by, "page": page,
+        "activities": rows[:_ACTIVITY_PAGE], "has_more": len(rows) > _ACTIVITY_PAGE,
+        "csrf_token": generate_csrf_token(get_session_cookie(request)),
+    })
 
 
 # ==================== Account settings / API keys ====================

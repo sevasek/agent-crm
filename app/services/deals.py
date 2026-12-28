@@ -6,7 +6,8 @@ from app.services.auth import clean_owner_key, sanitize_text
 from app.services.deal_tags import (
     apply_deal_tags, attach_tags, coerce_tag_filter, parse_tag_list, tags_for_deal,
 )
-from app.services.activities import log_activity
+from app.services.actor import current_actor
+from app.services.activities import insert_activity, log_activity, log_system_activity
 from app.services.catalog import get_service
 from app.services.partners import get_partner
 from app.services.nurture import SENT as NURTURE_SENT, SKIPPED as NURTURE_SKIPPED, enroll_partner_in_nurture
@@ -205,14 +206,9 @@ def _write_service_plan(db, deal, service, plan):
         # Inline rather than log_activity so it shares the UPDATE's transaction.
         old = get_service(deal.get("service_id")) if deal.get("service_id") else None
         old_label = old["slug"] if old else "(none)"
-        db.execute(
-            """INSERT INTO activities (partner_id, deal_id, type, body)
-               VALUES (?, ?, 'system', ?)""",
-            (
-                deal.get("partner_id") or None,
-                deal["id"],
-                sanitize_text(service_changed_body(old_label, service["slug"]), max_len=4000),
-            ),
+        insert_activity(
+            db, deal.get("partner_id"), deal["id"], "system",
+            sanitize_text(service_changed_body(old_label, service["slug"]), max_len=4000),
         )
     return True
 
@@ -721,14 +717,14 @@ def mark_lost(deal_id: int, *, lost_reason_id=None, lost_reason=None, note=""):
         service = get_service(deal["service_id"]) if deal.get("service_id") else None
         if not service:
             message = "Nurture enrollment failed: no service on this record"
-            log_activity(deal.get("partner_id"), "system", message, deal_id=deal_id)
+            log_system_activity(deal.get("partner_id"), "system", message, deal_id=deal_id)
             nurture_result = {"status": "failed", "message": message}
         else:
             status, message = enroll_partner_in_nurture(
                 partner, service, deal_id=deal_id, deal=deal, lost_reason=reason["name"],
             )
             if status != NURTURE_SKIPPED:
-                log_activity(
+                log_system_activity(
                     deal.get("partner_id"),
                     "system",
                     f"Nurture enrollment {'succeeded' if status == NURTURE_SENT else 'failed'}: {message}",
@@ -921,7 +917,7 @@ def _change_stage(deal_id: int, new_stage: str, position=None, *,
         status, message = enroll_partner_in_nurture(partner, service, deal_id=deal_id)
         if status != NURTURE_SKIPPED:
             reached_out = reached_out or nurture_configured()
-            log_activity(
+            log_system_activity(
                 deal["partner_id"],
                 "system",
                 f"Nurture enrollment {'succeeded' if status == NURTURE_SENT else 'failed'}: {message}",
@@ -939,7 +935,7 @@ def _change_stage(deal_id: int, new_stage: str, position=None, *,
         )
         if status != WON_SKIPPED:
             reached_out = True
-            log_activity(
+            log_system_activity(
                 deal["partner_id"],
                 "system",
                 f"Deal-won webhook {'succeeded' if status == WON_SENT else 'failed'}: {message}",
@@ -1081,10 +1077,15 @@ def _with_undo(before, change):
     # Only an open opportunity can be put back: that is all the web app moves.
     if reached_out or not moved or not before["active"] or before["type"] != "opportunity":
         return None, None
+    # Only what this person wrote or set off: an agent may have added a note meanwhile.
+    actor = current_actor()
     with get_db() as db:
         log = [row[0] for row in db.execute(
-            "SELECT id FROM activities WHERE deal_id = ? AND id > ? ORDER BY id",
-            (before["id"], last_log),
+            """SELECT id FROM activities WHERE deal_id = ? AND id > ?
+               AND ((actor_type IS ? AND actor_id IS ?)
+                    OR (actor_type = 'system' AND set_off_by = ?))
+               ORDER BY id""",
+            (before["id"], last_log, actor.type, actor.id, actor.name),
         ).fetchall()]
     return {
         "deal": before["id"], "stage": before["stage"], "closed_at": before["closed_at"],

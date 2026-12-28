@@ -26,6 +26,7 @@ import logging
 from datetime import timedelta
 
 from app.database import IntegrityConflict, get_db
+from app.services.actor import as_system
 from app.services.auth import clean_owner_key, sanitize_text
 from app.services.catalog import get_service, get_service_by_slug
 from app.services.offers import get_offer
@@ -646,6 +647,7 @@ def _run_children(automation, deal, config):
         )
 
 
+@as_system()
 def _run(automation_row, deal, stage_key):
     automation = get_automation(automation_row["id"])
     if not automation or not automation["enabled"]:

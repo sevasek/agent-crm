@@ -18,6 +18,7 @@ from app.routers import (
     api_partners, api_tasks,
 )
 from app.routers.auth import DEFAULT_LANDING, get_current_user, session_cookie_name
+from app.services.actor import request_actor
 from app.routers.messages import deliver_message, load_message
 from app.services.auth import generate_csrf_token, maybe_bootstrap_admin, should_use_secure_cookies
 from app.services.client_ip import warn_if_non_ip_trusted_proxies
@@ -211,6 +212,11 @@ def create_app() -> FastAPI:
     application.include_router(api_schema.router)
     application.add_exception_handler(RequestValidationError, api_validation_handler)
     application.add_exception_handler(StarletteHTTPException, api_http_exception_handler)
+
+    @application.middleware("http")
+    async def track_actor(request: Request, call_next):
+        with request_actor():
+            return await call_next(request)
 
     @application.middleware("http")
     async def security_headers(request: Request, call_next):

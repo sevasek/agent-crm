@@ -199,7 +199,7 @@
 {% for a in activities %}
 <div class="activity">
     <span class="pill">{{ a.type | words }}</span> {{ a|activity_text }}
-    <div class="meta">{{ a.occurred_at|when }}</div>
+    {% include "admin/_activity_meta.html" %}
 </div>
 {% else %}
 <p class="muted">No activity yet.{% if deal.partner_id %} Log it on the <a href="/contacts/partners/{{ deal.partner_id }}">partner page</a>.{% endif %}</p>

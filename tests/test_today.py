@@ -297,6 +297,7 @@ def test_leads_merged_into_each_other_are_refused_and_do_not_hang(logged_in_clie
     with get_db() as db:
         for lead, target in ((first, second), (second, first)):
             db.execute("UPDATE deals SET active = 0, merged_into_id = ? WHERE id = ?", (target, lead))
+        db.commit()
     assert _post(logged_in_client, first, "done", was=["Email", _day(-1)]).status_code == 409
 
 

@@ -367,7 +367,6 @@ a.pill-tag:hover, .pill-tag-on { background: var(--structure-strong); color: var
 .deal-details { gap: 0.75rem 1.25rem; margin: 0 0 1rem; }
 .deal-details dt { font-weight: 600; font-size: 0.9rem; }
 .deal-details dd { margin: 0; overflow-wrap: anywhere; }
-.deal-details .as-typed { white-space: pre-line; }
 /* The partner page: contact details, then on wide screens the deals beside the
    activity box and timeline, so many deals can't push the box down. */
 .partner-facts { display: flex; flex-wrap: wrap; gap: 0.15rem 1.25rem; margin: 0 0 0.75rem; padding: 0; }
@@ -388,6 +387,7 @@ a.pill-tag:hover, .pill-tag-on { background: var(--structure-strong); color: var
 .deal-card-top select { width: auto; margin: 0; }
 .deal-card .next-action-form { margin-bottom: 0; }
 .deal-card .next-action-form :is(input, button) { margin: 0; }
+.as-typed { white-space: pre-line; }
 .pill-due { background: var(--warning-bg); color: var(--warning); }
 .pill-overdue { background: var(--error-bg); color: var(--error); }
 .pill-lost { background: var(--error-bg); color: var(--error); text-transform: lowercase; }

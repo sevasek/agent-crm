@@ -3,11 +3,12 @@
 {% block content %}
 {% import "admin/_next_action_date.html" as next_action_date %}
 <h1>{{ "Edit deal" if deal else "New deal" }} {% if deal %}{% set record = deal %}{% include "admin/_record_badges.html" %}{% endif %}</h1>
-{% if error %}<p class="error" id="form-error" role="alert">{{ error }}</p>{% endif %}
-<form method="post" action="{{ '/crm/deals/' ~ deal.id ~ '/edit' if deal else '/crm/deals/new' }}">
+{% include "admin/_deal_form_error.html" %}
+<form method="post" action="{{ '/crm/deals/' ~ deal.id ~ '/edit' if deal else '/crm/deals/new' }}"{% if deal %} autocomplete="off"{% endif %}>
     <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
     {% if deal %}
     <input type="hidden" name="back" value="{{ back }}">
+    <input type="hidden" name="was" value="{{ was }}">
     <p class="muted">{% if deal.card_title %}<strong>{{ deal.card_title }}</strong> · {% endif %}{% if partner %}<a href="/contacts/partners/{{ partner.id }}">{{ partner.name }}</a>{% if company %} at <a href="/contacts/partners/{{ company.id }}">{{ company.name }}</a>{% endif %}{% else %}No partner{% endif %} · <span class="pill pill-stage">{{ deal.stage|stage_label }}</span>
         — change the stage on the <a href="/crm/deals/{{ deal.id }}">deal page</a>.
     </p>
@@ -52,7 +53,7 @@
     {% include "admin/_deal_custom_fields.html" %}
     <div class="form-row">
         <label for="source">Source</label>
-        <input type="text" id="source" name="source" placeholder="referral, website, cold outreach..."
+        <input type="text" id="source" name="source"{{ invalid_attrs("source") }} placeholder="referral, website, cold outreach..."
                value="{{ form.source }}">
     </div>
     <div class="form-row">
@@ -62,15 +63,15 @@
     </div>
     <div class="form-row">
         <label for="pain_points">Pain points</label>
-        <textarea id="pain_points" name="pain_points" placeholder="What problem are they trying to solve?">{{ form.pain_points }}</textarea>
+        <textarea id="pain_points" name="pain_points"{{ invalid_attrs("pain_points") }} placeholder="What problem are they trying to solve?">{{ form.pain_points }}</textarea>
     </div>
     <div class="form-row">
         <label for="goals">Goals</label>
-        <textarea id="goals" name="goals" placeholder="What does success look like for them?">{{ form.goals }}</textarea>
+        <textarea id="goals" name="goals"{{ invalid_attrs("goals") }} placeholder="What does success look like for them?">{{ form.goals }}</textarea>
     </div>
     <div class="form-row">
         <label for="next_action">Next action</label>
-        <input type="text" id="next_action" name="next_action"
+        <input type="text" id="next_action" name="next_action"{{ invalid_attrs("next_action") }}
                value="{{ form.next_action }}">
     </div>
     <div class="form-row">
@@ -80,12 +81,12 @@
     </div>
     <div class="form-row">
         <label for="owner_key">Owner</label>
-        <input type="text" id="owner_key" name="owner_key" placeholder="alice, bob, sales-agent"
+        <input type="text" id="owner_key" name="owner_key"{{ invalid_attrs("owner_key") }} placeholder="alice, bob, sales-agent"
                value="{{ form.owner_key }}">
     </div>
     <div class="form-row">
         <label for="external_ref">External ref</label>
-        <input type="text" id="external_ref" name="external_ref"
+        <input type="text" id="external_ref" name="external_ref"{{ invalid_attrs("external_ref") }}
                placeholder="e.g. acme-retail-2026"
                value="{{ form.external_ref }}">
     </div>

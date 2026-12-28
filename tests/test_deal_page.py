@@ -1,5 +1,6 @@
 """The page of one deal, the links to it, and values with cents (#280, #304)."""
 import re
+from html import unescape
 
 import pytest
 
@@ -8,9 +9,9 @@ from app.services.activities import list_activities_for_deal
 from app.services.auth import generate_csrf_token
 from app.services.catalog import create_service
 from app.services.deal_fields import define_field, save_values
-from app.services.deals import create_deal, get_deal, mark_lost
+from app.services.deals import create_deal, get_deal, mark_lost, update_deal_fields
 from app.services.lead_records import create_lead
-from app.services.partners import create_partner, get_partner
+from app.services.partners import create_partner, get_partner, update_partner
 from app.services.pipeline_stages import delete_stage
 from tests.test_button_layout_browser import base_url, page, playwright_sync  # noqa: F401  (fixtures)
 from tests.test_forms_keep_input import _parse, _rejected
@@ -142,6 +143,97 @@ def test_activity_is_logged_on_the_deal(logged_in_client, deal):
     assert len(list_activities_for_deal(deal)) == 2
 
 
+# --- someone else changes the deal while the page is open
+
+def _agent_edits(deal):
+    """The next action, value and company change behind the open page's back."""
+    update_deal_fields(deal, next_action="Agent's step", value_estimate=777.5, source="agent")
+    update_partner(2, parent_id=create_partner("Bluegum", is_company=True))
+
+
+@pytest.mark.parametrize("suffix", ["", "/edit"])
+def test_saving_one_field_leaves_newer_values_alone(logged_in_client, deal, suffix):
+    url = f"/crm/deals/{deal}{suffix}"
+    data = _saved(logged_in_client, url)
+    _agent_edits(deal)
+    resp = _post(logged_in_client, url, **{**data, "next_action_date": "2027-09-09"})
+    assert resp.status_code == 303
+    saved = get_deal(deal)
+    assert (saved["next_action"], saved["value_estimate"], saved["source"], saved["next_action_date"]) == (
+        "Agent's step", 777.5, "agent", "2027-09-09")
+    assert get_partner(get_partner(2)["parent_id"])["name"] == "Bluegum"
+
+
+@pytest.mark.parametrize("suffix", ["", "/edit"])
+def test_a_field_both_changed_is_refused_then_can_be_saved(logged_in_client, deal, suffix):
+    url = f"/crm/deals/{deal}{suffix}"
+    data = _saved(logged_in_client, url)
+    _agent_edits(deal)
+    # A second fault must not hide the first, nor drop it from the next save.
+    resp = _post(logged_in_client, url, **{**data, "next_action": "My step", "value_estimate": "junk"})
+    assert resp.status_code == 409
+    text = unescape(resp.text)
+    assert "changed after you opened it" in text and "Next action is now “Agent's step”" in text
+    form = _parse(resp.text, url)
+    assert form.invalid == {"next_action", "value_estimate"}
+    assert (form.values["next_action"], form.values["value_estimate"]) == (["My step"], ["junk"])
+    assert get_deal(deal)["next_action"] == "Agent's step"
+    # Seen and saved again: now it is the user's choice.
+    resp = _post(logged_in_client, url, **{**form.values, "value_estimate": "777.5"})
+    assert resp.status_code == 303
+    assert (get_deal(deal)["next_action"], get_deal(deal)["value_estimate"]) == ("My step", 777.5)
+    assert get_partner(get_partner(2)["parent_id"])["name"] == "Bluegum"
+
+
+def test_company_both_changed_is_refused(logged_in_client, deal):
+    url = f"/crm/deals/{deal}"
+    data = _saved(logged_in_client, url)
+    _agent_edits(deal)
+    resp = _post(logged_in_client, url, **{**data, "company_id": ""})
+    assert resp.status_code == 409 and "Company is now “Bluegum”" in resp.text
+    assert get_partner(get_partner(2)["parent_id"])["name"] == "Bluegum"
+
+
+def test_the_same_change_twice_is_no_conflict(logged_in_client, deal):
+    url = f"/crm/deals/{deal}"
+    data = _saved(logged_in_client, url)
+    _agent_edits(deal)
+    assert _post(logged_in_client, url, **{**data, "next_action": "Agent's step"}).status_code == 303
+
+
+def test_full_form_compares_custom_fields_and_long_text(logged_in_client, deal):
+    for label, type_, choices in (("Days", "multi_choice", "Mon\nTue\nWed"), ("Paid", "yes_no", None),
+                                  ("Age", "number", None), ("Notes", "long_text", None)):
+        define_field(label=label, type=type_, choices=choices)
+    save_values(deal, {"days": ["Tue", "Mon"], "paid": False, "age": 7, "notes": "One\nTwo"})
+    url = f"/crm/deals/{deal}/edit"
+    data = _saved(logged_in_client, url)
+    data["cf_notes"] = ["One\r\nTwo"]  # as a browser posts it
+    save_values(deal, {"days": ["Wed"], "paid": True, "age": 8, "notes": "Three"})
+    resp = _post(logged_in_client, url, **{**data, "goals": "Mine"})
+    assert resp.status_code == 303
+    assert get_deal(deal)["custom_fields"] == {"days": ["Wed"], "paid": True, "age": 8, "notes": "Three"}
+    save_values(deal, {"days": ["Tue"]})
+    data = _saved(logged_in_client, url)
+    save_values(deal, {"days": ["Tue", "Wed"]})
+    resp = _post(logged_in_client, url, **{**data, "cf_days": ["", "Mon"]})
+    assert resp.status_code == 409 and "Days is now “Tue, Wed”" in resp.text
+
+
+@pytest.mark.parametrize("path", ["", "/edit"])
+def test_a_reload_never_brings_back_old_input(logged_in_client, deal, path):
+    """Firefox refills a reloaded form, but not the hidden `was`, so old values would pass as edits."""
+    text = logged_in_client.get(f"/crm/deals/{deal}{path}").text
+    form = next(f for f in re.findall(r"<form.*?</form>", text, re.S) if 'name="was"' in f)
+    assert 'autocomplete="off"' in form.split(">", 1)[0]
+
+
+@pytest.mark.parametrize("was", ["", "junk", "[1]", '{"next_action": {"a": 1}}', "[" * 100_000])
+def test_a_broken_record_of_the_old_values_is_harmless(logged_in_client, deal, was):
+    resp = _post(logged_in_client, f"/crm/deals/{deal}", was=was, next_action="Mine")
+    assert resp.status_code in (303, 409)
+
+
 # --- stage, Won and Lost
 
 @pytest.mark.parametrize("stage, answer", [("won", {"confirm": "won"}), ("lost", {"lost_reason": "Not a fit"})])
@@ -186,6 +278,7 @@ def test_board_and_list_open_the_deal_with_the_partner_second(logged_in_client, 
             assert opens.group(1) == ("Zoe" if titled else "Jane Doe")
             assert partner.group(1) == ("Jane Doe" if titled else "View partner")
             assert opens.start() < partner.start()
+    assert "<tr><th>Deal</th>" in html
 
 
 @pytest.mark.parametrize("came_from, returns_to", [
@@ -298,6 +391,58 @@ def test_a_half_typed_note_is_not_thrown_away(page, deal):  # noqa: F811
     page.get_by_role("button", name="Add").click()
     expect(page.locator("#deal-history")).to_contain_text("Half a note")
     assert questions == ["beforeunload"]
+
+
+def _questions(page):  # noqa: F811
+    """The browser's leave-page questions, each answered with Stay."""
+    asked = []
+    page.on("dialog", lambda d: (asked.append(d.type), d.dismiss()))
+    return asked
+
+
+def test_a_phone_link_does_not_ask(page, deal):  # noqa: F811
+    update_partner(2, phone="0491 570 100")
+    asked = _questions(page)
+    page.goto("/contacts/partners/2")
+    page.get_by_label("Activity note").fill("Half a note")
+    page.locator('a[href^="tel:"]').click()
+    page.wait_for_timeout(500)
+    assert asked == []
+    # Headless Chromium takes no mouse input after a tel: link, so click from the page.
+    page.evaluate("setTimeout(() => document.querySelector('a[href=\"/crm/campaigns\"]').click())")
+    page.wait_for_timeout(300)
+    assert asked == ["beforeunload"]
+    expect(page.get_by_label("Activity note")).to_have_value("Half a note")
+
+
+def test_a_rejected_save_still_asks_before_leaving(page, deal):  # noqa: F811
+    asked = _questions(page)
+    page.goto(f"/crm/deals/{deal}")
+    page.get_by_label("Next action", exact=True).fill("Mine")
+    update_deal_fields(deal, next_action="Theirs")
+    page.get_by_role("button", name="Save").click()
+    expect(page.locator("#form-error")).to_contain_text("Theirs")
+    assert asked == []
+    page.get_by_role("link", name="Campaigns", exact=True).click(no_wait_after=True)
+    page.wait_for_timeout(300)
+    assert asked == ["beforeunload"]
+    page.get_by_role("button", name="Save").click()  # its own save does not ask
+    expect(page.locator("#messages").get_by_role("status")).to_contain_text("Saved")
+    assert asked == ["beforeunload"] and get_deal(deal)["next_action"] == "Mine"
+
+
+def test_partner_page_move_with_a_half_typed_note_says_it_was_saved(page, deal):  # noqa: F811
+    asked = _questions(page)
+    page.goto("/contacts/partners/2")
+    page.get_by_label("Activity note").fill("Half a note")
+    page.get_by_label(f"Stage for deal #{deal}").select_option("contacted")
+    expect(page.locator("#messages").get_by_role("status")).to_contain_text("changes were saved. Reload the page")
+    assert asked == [] and get_deal(deal)["stage"] == "contacted"
+    expect(page.get_by_label("Activity note")).to_have_value("Half a note")
+    # Once the note is added, the page is fresh and offers Undo.
+    page.get_by_role("button", name="Add", exact=True).click()
+    expect(page.get_by_label(f"Stage for deal #{deal}")).to_have_value("contacted")
+    assert asked == []
 
 
 def test_page_works_without_javascript(page, base_url, deal):  # noqa: F811

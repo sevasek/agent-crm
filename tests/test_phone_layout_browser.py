@@ -33,24 +33,23 @@ def _made(result):
     return result[0]
 
 
-@pytest.fixture()
-def records(logged_in_client):
-    """One or more of everything, with long names, emails, notes and money. Returns the pages of single records."""
-    service = create_service(WORDS, "a-long-service-slug-that-goes-on-and-on", nurture_list_slug="nurture-list-" + "x" * 40)
+def _make_records(EMAIL=EMAIL, LONG=LONG, WORDS=WORDS, x=40):
+    """One or more of everything; by default with long names, emails, notes and money. Returns the pages of single records."""
+    service = create_service(WORDS, "a-long-service-slug-that-goes-on-and-on", nurture_list_slug="nurture-list-" + "x" * x)
     offer = _made(create_offer(WORDS, pitch="We make it easy. " * 8, proof_point=LONG, price_anchor="from $123,456,789.00",
                                service_id=service, price=123456789, description="Details. " * 12))
     _made(create_offer(LONG))
     campaign = _made(create_campaign(
-        WORDS, slug="spring-" + "s" * 40, service_id=service, offer_id=offer["id"], angle=LONG, opener="Hello there. " * 20,
+        WORDS, slug="spring-" + "s" * x, service_id=service, offer_id=offer["id"], angle=LONG, opener="Hello there. " * 20,
         channel="phone", status="active", start_date="2026-01-01", deadline="2026-12-31", target_leads=100000,
         target_contacts=100000, target_conversations=1000, target_advanced=100, target_won=10, target_won_value=987654321))
-    tag = _made(define_tag("missing:" + "t" * 40, description="Described. " * 10, color="blue", set_color=True))["tag"]
-    field = _made(define_field(label="Favourite " + "f" * 40, type="choice", choices=[WORDS, LONG], show_on_card=True))
+    tag = _made(define_tag("missing:" + "t" * x, description="Described. " * 10, color="blue", set_color=True))["tag"]
+    field = _made(define_field(label="Favourite " + "f" * x, type="choice", choices=[WORDS, LONG], show_on_card=True))
     title = _made(define_field(label="Card title", type="text", is_title=True))
-    stage = _made(create_stage("stage_" + "k" * 40, "Label " + "l" * 50))
-    reason = _made(create_lost_reason("Reason " + "r" * 60))
+    stage = _made(create_stage("stage_" + "k" * x, "Label " + "l" * x))
+    reason = _made(create_lost_reason("Reason " + "r" * x))
     _made(create_criterion("industry", "fuzzy_match", LONG))
-    rule = _made(create_criterion("company_metric", "gte", "1000000", metric_key="metric-" + "m" * 40, period_days=365))
+    rule = _made(create_criterion("company_metric", "gte", "1000000", metric_key="metric-" + "m" * x, period_days=365))
     automation = _made(create_automation(WORDS, stage["key"], service_id=service, offer_id=offer["id"], actions=[
         {"type": "delegated_task", "title": LONG, "owner": "agent"}]))
     company = create_partner(LONG, is_company=True, email=EMAIL, phone="+61 2 5550 1000", address=LONG, industry=WORDS)
@@ -67,10 +66,10 @@ def records(logged_in_client):
                              next_action=LONG, next_action_date="2026-01-05", value_estimate=123456789, website=LONG))
     create_lead(email=EMAIL)
     for deal, partner in zip(deals, (person, company)):
-        _made(create_task(deal, WORDS, brief=LONG, owner="agent-" + "o" * 40, due_date="2026-01-05"))
+        _made(create_task(deal, WORDS, brief=LONG, owner="agent-" + "o" * x, due_date="2026-01-05"))
         log_activity(partner, "research", LONG, deal_id=deal, source_url="https://example.com/" + "u" * 200)
-    record_snapshot(company, "metric-" + "m" * 40, "source-" + "s" * 40, text_value=LONG, numeric_value="123456789.25")
-    record_snapshot(company, "metric-" + "m" * 40, "source-" + "s" * 40, text_value=LONG, numeric_value="1")
+    record_snapshot(company, "metric-" + "m" * x, "source-" + "s" * x, text_value=LONG, numeric_value="123456789.25")
+    record_snapshot(company, "metric-" + "m" * x, "source-" + "s" * x, text_value=LONG, numeric_value="1")
     create_api_key(1, LONG)
     define = "/definitions/"
     return [
@@ -85,6 +84,16 @@ def records(logged_in_client):
         f"{define}offers/{offer['id']}/edit", f"{define}services/{service}/edit",
         f"{define}stages/{stage['key']}/edit", f"{define}tags/{tag}/edit",
     ]
+
+
+@pytest.fixture()
+def records(logged_in_client):
+    return _make_records()
+
+
+@pytest.fixture()
+def ordinary_records(logged_in_client):
+    return _make_records("jane.doe@harbourcafe.example", "Harbour Cafe", "Website review", 3)
 
 
 # What is wrong with a page on a phone. Only the board and the campaign's
@@ -110,14 +119,31 @@ PROBLEMS_JS = """() => {
 }"""
 
 
-def test_no_page_scrolls_sideways_on_a_phone(page, logged_in_client, records):
-    page.set_viewport_size({"width": 390, "height": 844})
+def _text_size(page, pixels):
+    """The browser's default text size, a setting for people who need larger text."""
+    page.context.new_cdp_session(page).send("Page.setFontSizes", {"fontSizes": {"standard": pixels}})
+
+
+@pytest.mark.parametrize("width, text, kind", [
+    (390, 16, "records"), (320, 16, "ordinary_records"), (390, 20, "ordinary_records")])
+def test_no_page_scrolls_sideways_on_a_phone(page, logged_in_client, request, width, text, kind):
+    page.set_viewport_size({"width": width, "height": 844})
+    _text_size(page, text)
     problems = []
-    for path in [*_static_get_paths(logged_in_client.app), *records]:
+    for path in [*_static_get_paths(logged_in_client.app), *request.getfixturevalue(kind)]:
         page.goto(path)
         page.evaluate("document.querySelectorAll('main details').forEach(d => d.open = true)")
         problems += [f"{path[:60]}: {problem}" for problem in page.evaluate(PROBLEMS_JS)]
     assert not problems, "\n".join(problems)
+
+
+def test_definition_cards_fit_a_small_phone_with_larger_text(page, ordinary_records):
+    page.set_viewport_size({"width": 320, "height": 844})
+    _text_size(page, 20)
+    for name in ("offers", "automations", "icp"):
+        page.goto(f"/definitions/{name}")
+        title, edit = (page.locator(f".cards td:{cell}-child").first.bounding_box() for cell in ("first", "last"))
+        assert title["x"] + title["width"] <= edit["x"], name
 
 
 @pytest.mark.parametrize("name, email", [("Pat", EMAIL), (LONG, EMAIL), (LONG, "pat@example.com")])
@@ -199,3 +225,36 @@ def test_the_call_view_keeps_the_outcomes_in_reach(page, records):
         page.locator("#call_note").evaluate("e => e.closest('form').previousElementSibling.scrollIntoView()")
     page.set_viewport_size({"width": 1440, "height": 900})
     assert page.locator("#call_note").bounding_box()["height"] < 60
+
+
+def test_typing_a_call_note_does_not_scroll_the_page(page, records):
+    page.set_viewport_size({"width": 390, "height": 844})
+    page.goto(records[0])
+    page.locator("#call_note").focus()
+    page.keyboard.type("Left a message", delay=20)
+    page.locator(".btn-outcome").first.focus()
+    page.wait_for_timeout(300)
+    assert page.evaluate("scrollY") == 0
+
+
+@pytest.mark.parametrize("width, height, text", [
+    (320, 568, 16), (375, 553, 16), (390, 664, 16), (390, 844, 16), (390, 844, 20), (390, 844, 24), (412, 915, 24), (430, 932, 24), (430, 932, 20)])
+def test_the_outcome_bar_covers_neither_call_nor_what_has_the_focus(page, ordinary_records, width, height, text):
+    page.set_viewport_size({"width": width, "height": height})
+    _text_size(page, text)
+    page.goto(ordinary_records[0])
+    page.evaluate("document.querySelector('p.error').remove()")
+    bar = page.locator(".call-view-outcome-form")
+    assert page.evaluate("getComputedStyle(document.documentElement).fontSize") == f"{text * 0.92:g}px"
+    call = page.locator(".btn-tel-big").bounding_box()
+    assert call["y"] + call["height"] <= bar.bounding_box()["y"]
+    if text == 16 and width > 320:  # and there the bar is in view at once
+        expect(bar).to_be_in_viewport(ratio=1)
+    page.locator(".call-view details").evaluate("d => { d.open = true; }")
+    for control in page.locator(".call-view :is(a, button, input:not([type=hidden]), select, summary)").all():
+        if control.evaluate("e => !!e.closest('.call-view-outcome-form')"):
+            continue
+        page.evaluate("scrollTo(0, 0)")
+        control.focus()
+        box, top = control.bounding_box(), bar.bounding_box()["y"]
+        assert box["y"] + box["height"] <= top or box["y"] >= top + bar.bounding_box()["height"], control.inner_html()

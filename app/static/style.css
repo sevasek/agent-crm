@@ -710,6 +710,7 @@ code { background: var(--structure); padding: 0.1rem 0.4rem; border-radius: 3px;
         grid-column: 1 / -1; min-width: 0; padding: 0; border: none; background: none;
         white-space: normal; overflow-wrap: anywhere;
     }
+    .cards td.wrap, .cards .lead-email { min-width: 0; }
     .cards td[data-label] {
         display: flow-root; min-width: 0; padding: 0.2rem 0 0.2rem 7.25rem; text-align: left; white-space: normal;
     }
@@ -756,16 +757,21 @@ code { background: var(--structure); padding: 0.1rem 0.4rem; border-radius: 3px;
     .call-outcome-form button { flex: 1 0 22%; margin: 0; } /* three, then two */
 
     /* The call view: logging the call stays at the bottom of the window, by the thumb. */
+    .call-view-dial { margin: 0.5rem 0; }
     .call-view-outcome-form { flex-flow: row wrap; align-items: center; }
     .call-view-outcome-form label { margin: 0; font-size: 0.85rem; }
     .call-view-outcome-form input[type=text] { flex: 1 0 60%; width: auto; }
     .call-view-outcome-form button { width: auto; }
 }
-@media (max-width: 44rem) and (min-height: 32rem) {
+/* Only where it leaves the Call button and most of the page in view. These rem
+   grow with the browser's text size, so large text counts as a small screen. */
+@media (min-width: 19rem) and (max-width: 44rem) and (min-height: 36rem), (min-width: 22rem) and (max-width: 44rem) and (min-height: 34rem) {
     .call-view-outcome-form {
         position: sticky; bottom: 0; z-index: 10; margin-inline: -1rem; padding: 0.6rem 1rem;
         background: var(--surface); border-top: 1px solid var(--control-border);
     }
-    /* What gets the focus is not left behind it. */
-    html:has(.call-view-outcome-form) { scroll-padding-bottom: 12rem; }
+    /* What gets the focus is not left behind it. Not for the bar's own fields:
+       the page would scroll at each key. */
+    .call-view :is(a, button, input, select, summary) { scroll-margin-bottom: 12rem; }
+    .call-view-outcome-form :is(input, button) { scroll-margin-bottom: 0; }
 }

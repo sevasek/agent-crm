@@ -37,7 +37,7 @@ One process, one sqlite database. No queue, no second service.
 | `services/actor.py` | Who is making the current change (user, API key or system). `services/activities.py`, the only writer of activities, stamps it on each one |
 | `services/api_keys.py` | Per-user API keys and their scope (`read` < `write` < `admin`) |
 | `scripts/crm.py` | `crm` CLI: stdlib-only client that builds its commands from `GET /api/v1/openapi.json` and calls `/api/v1` (no endpoint list of its own; `docs/CLI.md`) |
-| `scripts/ci.sh`, `.github/scripts/` | Pre-merge checks, run locally; there are no GitHub Actions workflows. `ci.sh` skips the tests, docs build or image checks (including the Trivy scan) when nothing they read differs from `origin/main`. `tests/conftest.py` stops a run with browser tests at once if `TMPDIR` is too long for a system Chromium |
+| `scripts/ci.sh`, `.github/scripts/` | Pre-merge checks, run locally; there are no GitHub Actions workflows. Its tests run in a loopback-only network namespace, so containers starting on the machine can't break the browser tests. `ci.sh` skips the tests, docs build or image checks (including the Trivy scan) when nothing they read differs from `origin/main`. `tests/conftest.py` stops a run with browser tests at once if `TMPDIR` is too long for a system Chromium |
 | `scripts/release.sh` | Publishing the multi-arch image for a version tag to GHCR, from a laptop (`docs/RELEASE.md`) |
 | `scripts/cd.sh` | Deploying, status and rollback of the live instance over SSH (`docs/DEPLOY.md`). Server address in `~/.secrets/`, rollback target in the server checkout's git config |
 | `app/services/*` | All business rules: partners, deals, leads, stages, campaigns, scoring |

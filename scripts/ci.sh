@@ -198,11 +198,27 @@ image_checks() {
   trivy_scan
 }
 
+# Chromium drops requests in flight, even to 127.0.0.1, whenever a network
+# interface or address changes, as when Docker starts a container (the image
+# checks do). A page then loses a script and a browser test fails (issue 344).
+# So the tests get a network of their own with only loopback, where the system
+# allows it: root in a new namespace brings loopback up, then hands the tests
+# back to this user.
+own_network=()
+loopback_only=(unshare --map-root-user --net bash -c
+  'ip link set lo up && exec unshare --map-user="$1" --map-group="$2" -- "${@:3}"'
+  loopback-only "$(id -u)" "$(id -g)")
+if "${loopback_only[@]}" true 2>/dev/null; then
+  own_network=("${loopback_only[@]}")
+else
+  echo "NOTE  no private network here, so browser tests can fail when the machine's network changes"
+fi
+
 pytest_with_db() {
   local n=$1
   shift
   cd "$src" || return 1
-  env SECRET_KEY=ci-test-key DATABASE_URL="sqlite:///$work/tests-$n.db" \
+  "${own_network[@]}" env SECRET_KEY=ci-test-key DATABASE_URL="sqlite:///$work/tests-$n.db" \
     "$venv/bin/python" -m pytest -q -p no:cacheprovider --basetemp="$work/pytest-$n" "$@"
 }
 

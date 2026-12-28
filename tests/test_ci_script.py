@@ -75,6 +75,16 @@ def test_passes_on_a_good_repo(repo):
     assert result.stdout.count("1 passed") == 4
 
 
+def test_tests_get_a_network_that_only_has_loopback(repo):
+    """Or a container starting elsewhere breaks the browser tests (issue 344)."""
+    (repo / "tests/test_a0.py").write_text(
+        "import socket\n\ndef test_a():\n    assert [name for _, name in socket.if_nameindex()] == ['lo']\n")
+    result = ci(repo)
+    if "NOTE  no private network" in result.stdout:
+        pytest.skip("this system does not allow a private network namespace")
+    assert result.returncode == 0, result.stdout + result.stderr
+
+
 def test_failed_install_fails_even_with_an_old_venv(repo):
     assert ci(repo).returncode == 0
     (repo / "requirements-dev.txt").write_text("one\nbad\n")

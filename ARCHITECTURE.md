@@ -37,7 +37,7 @@ One process, one sqlite database. No queue, no second service.
 | `services/actor.py` | Who is making the current change (user, API key or system). `services/activities.py`, the only writer of activities, stamps it on each one |
 | `services/api_keys.py` | Per-user API keys and their scope (`read` < `write` < `admin`) |
 | `scripts/crm.py` | `crm` CLI: stdlib-only client that builds its commands from `GET /api/v1/openapi.json` and calls `/api/v1` (no endpoint list of its own; `docs/CLI.md`) |
-| `scripts/ci.sh`, `.github/scripts/` | Pre-merge checks. `ci.sh` runs them all at once locally; `ci.yml` runs the same scripts on GitHub |
+| `scripts/ci.sh`, `.github/scripts/` | Pre-merge checks. `ci.sh` runs them all at once locally; `ci.yml` runs the same scripts on GitHub. `tests/conftest.py` stops a run with browser tests at once if `TMPDIR` is too long for a system Chromium |
 | `scripts/cd.sh` | Deploying, status and rollback of the live instance over SSH (`docs/DEPLOY.md`). Server address in `~/.secrets/`, rollback target in the server checkout's git config |
 | `app/services/*` | All business rules: partners, deals, leads, stages, campaigns, scoring |
 | `app/services/search.py`, `matching.py` | The bar's search (`/search`), and the one matching rule it shares with the partner and lead lists |

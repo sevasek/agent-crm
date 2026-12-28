@@ -86,6 +86,8 @@ as `vX.Y.Z` and `latest`, as documented in the README.
 - `scripts/ci.sh` runs every pre-merge check locally (`--quick` while coding), and
   `scripts/cd.sh` deploys the live instance with a dry run, `--apply`, `--status`
   and `--rollback` (#294).
+- Browser tests stop at once, with the reason, when `TMPDIR` is too long for
+  a system Chromium to start (#332).
 - `GET /api/v1/openapi.json`: the `/api/v1` schema behind a `read` key, because
   production hides `/openapi.json` (#251). The CLI reads it.
 - `crm` CLI (`scripts/crm.py`, stdlib only, #219): `crm <resource> <action>`

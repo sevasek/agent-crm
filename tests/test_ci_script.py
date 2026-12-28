@@ -176,10 +176,11 @@ def change(repo, path):
         ("README.md", "tests docs image"),
         ("docs/DEPLOY.md", "tests image"),
         ("docs/CLI.md", "image"),
-        ("app/main.py", "docs image"),
-        ("app/static/style.css", "image"),
+        ("app/main.py", "docs"),
+        ("tests/test_a0.py", "docs image"),
+        ("app/static/style.css", ""),
         ("requirements.txt", "docs"),
-        ("something-new", "docs image"),
+        ("something-new", "docs"),
         ("scripts/ci.sh", ""),
     ],
 )
@@ -189,6 +190,23 @@ def test_only_the_checks_a_change_can_affect_run(repo, path, skipped):
     assert result.returncode == 0, result.stdout + result.stderr
     assert [line.split()[1] for line in result.stdout.splitlines() if line.startswith("SKIP")] == skipped.split()
     assert ("tests-0" in result.stdout) == ("tests" not in skipped)
+
+
+def test_nothing_differing_from_main_runs_everything(repo):
+    subprocess.run(["git", "update-ref", "refs/remotes/origin/main", "HEAD"], cwd=repo, check=True)
+    result = full(repo)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "SKIP" not in result.stdout
+
+
+def test_a_rename_out_of_the_app_still_builds_the_image(repo):
+    change(repo, "scripts/create_admin.py")
+    subprocess.run(["git", "update-ref", "refs/remotes/origin/main", "HEAD"], cwd=repo, check=True)
+    (repo / "docs/moved.py").write_text((repo / "scripts/create_admin.py").read_text())
+    (repo / "scripts/create_admin.py").unlink()
+    commit(repo)
+    result = full(repo)
+    assert "SKIP  image" not in result.stdout, result.stdout
 
 
 def test_all_skips_nothing(repo):

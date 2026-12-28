@@ -16,7 +16,7 @@ def repo(tmp_path):
     (root / "scripts").mkdir(parents=True)
     shutil.copy(REPO / "scripts/release.sh", root / "scripts/release.sh")
     (tmp_path / "bin").mkdir()
-    (tmp_path / "bin/docker").write_text('#!/bin/sh\necho "$*" >> "$DOCKER_LOG"\n')
+    (tmp_path / "bin/docker").write_text('#!/bin/sh\necho "$*" >> "$DOCKER_LOG"\ncase "$1" in login) cat > "$DOCKER_LOG.stdin";; esac\n')
     (tmp_path / "bin/docker").chmod(0o755)
     subprocess.run(["git", "init", "-q", "--bare", str(origin)], check=True)
     for args in (["init", "-q"], ["add", "-A"], ["commit", "-q", "-m", "x"], ["remote", "add", "origin", str(origin)]):
@@ -54,6 +54,8 @@ def test_latest_moves_only_for_the_newest_stable_version(repo, name, latest):
     assert f"ghcr.io/sevasek/agent-crm:{name}" in line
     assert ("agent-crm:latest" in line) == latest
     assert "--push" not in line
+    assert "--tag ghcr" not in result.stdout
+    assert f"It would push: ghcr.io/sevasek/agent-crm:{name}" in result.stdout
 
 
 def test_refuses_a_tag_that_is_not_on_origin(repo):
@@ -69,3 +71,24 @@ def test_refuses_to_push_without_a_login(repo):
     result = release(repo, "v1.0.0")
     assert result.returncode == 1
     assert "ghcr.env not found" in result.stderr
+
+
+def test_pushes_with_the_token_on_stdin_only(repo):
+    tag(repo, "v1.0.0")
+    config = repo.parent / ".secrets/agent-crm/sevasek/ghcr.env"
+    config.parent.mkdir(parents=True)
+    config.write_text("GHCR_USER=someone\nGHCR_TOKEN=not-a-real-token\n")
+    result = release(repo, "v1.0.0")
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "--push" in build_line(repo)
+    assert (repo.parent / "docker.log.stdin").read_text() == "not-a-real-token\n"
+    assert "not-a-real-token" not in (repo.parent / "docker.log").read_text()
+
+
+def test_refuses_a_tag_that_differs_from_origin(repo):
+    tag(repo, "v1.0.0")
+    subprocess.run([*GIT, "commit", "-q", "--allow-empty", "-m", "y"], cwd=repo, check=True)
+    subprocess.run([*GIT, "tag", "-f", "-a", "v1.0.0", "-m", "moved"], cwd=repo, check=True)
+    result = release(repo, "v1.0.0")
+    assert result.returncode == 1
+    assert "on origin" in result.stderr

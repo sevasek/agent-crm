@@ -129,8 +129,7 @@ at 256 MB RAM. `docker stop` / `docker kill` leave the container stopped under
 again with `docker compose ... up -d` when you are done.
 
 You can run a published multi-arch image instead of building from the
-working copy (`build: .` stays the default). How to cut a tag and what the
-workflow publishes: [`docs/RELEASE.md`](docs/RELEASE.md).
+working copy (`build: .` stays the default). How to cut a tag and what gets published: [`docs/RELEASE.md`](docs/RELEASE.md).
 
 ```yaml
 # compose override (a third -f file, or docker-compose.override.yml)

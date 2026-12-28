@@ -91,7 +91,8 @@ run_image=1
 if [[ $quick -eq 0 && $all -eq 0 ]] && base=$(git merge-base origin/main "$sha" 2>/dev/null); then
   changed=$(git -c core.quotePath=false diff --name-only --no-renames "$base" "$sha")
   if [[ -n $changed ]]; then
-    # Tests: skipped only if every file is one no test reads. Unknown files run them.
+    # A check is skipped only if every file is one it can't be affected by, so
+    # unknown files run it. The image is a `COPY . .`, so almost anything does.
     run_tests=0
     run_docs=0
     run_image=0
@@ -102,12 +103,12 @@ if [[ $quick -eq 0 && $all -eq 0 ]] && base=$(git merge-base origin/main "$sha" 
         *) run_tests=1 ;;
       esac
       case $path in
-        docs/* | app/static/* | eleventy.config.js | generate-help-index.js | check-docs.js | package*.json | scripts/ci.sh)
-          run_docs=1 ;;
+        docs/* | tests/* | README.md | ARCHITECTURE.md | CHANGELOG.md | SECURITY.md | LICENSE) ;;
+        *) run_image=1 ;;
       esac
       case $path in
-        Dockerfile | .dockerignore | .env.example | docker-* | requirements.txt | .github/scripts/* | scripts/ci.sh)
-          run_image=1 ;;
+        docs/* | app/static/* | eleventy.config.js | generate-help-index.js | check-docs.js | package*.json | .gitignore | scripts/ci.sh)
+          run_docs=1 ;;
       esac
     done <<< "$changed"
   fi

@@ -36,8 +36,10 @@ remote_sha=$(awk -v ref="refs/tags/$tag" '$2 == ref {plain = $1} $2 == ref "^{}"
 
 # :latest only for the newest stable version, so publishing an older tag can't move it back.
 newest=$(sed -n 's|.*refs/tags/\(v[0-9]*\.[0-9]*\.[0-9]*\)$|\1|p' <<< "$remote_tags" | sort -V | tail -n 1)
-tags=(--tag "$IMAGE:$tag")
-[[ $tag != "$newest" ]] || tags+=(--tag "$IMAGE:latest")
+names=("$IMAGE:$tag")
+[[ $tag != "$newest" ]] || names+=("$IMAGE:latest")
+tags=()
+for name in "${names[@]}"; do tags+=(--tag "$name"); done
 
 # A login, builder and source tree of its own, all removed on the way out.
 work=$(mktemp -d -t agent-crm-release.XXXXXX)
@@ -70,7 +72,8 @@ output=(--push)
 [[ $dry_run -eq 0 ]] || output=(--output type=cacheonly)
 labels=()
 for label in "source=$SOURCE" "url=$SOURCE" "revision=$sha" "version=$tag" \
-  "created=$(date -u +%Y-%m-%dT%H:%M:%SZ)" title=agent-crm licenses=MIT; do
+  "created=$(date -u +%Y-%m-%dT%H:%M:%SZ)" title=agent-crm licenses=MIT \
+  "description=A small CRM your AI agent can run"; do
   labels+=(--label "org.opencontainers.image.$label")
 done
 
@@ -78,7 +81,7 @@ echo "Building $tag ($sha) for linux/amd64 and linux/arm64"
 docker buildx build --builder "$builder" --platform linux/amd64,linux/arm64 \
   "${tags[@]}" "${labels[@]}" "${output[@]}" "$work/src"
 if [[ $dry_run -eq 1 ]]; then
-  echo "Dry run: built, nothing pushed. It would push: ${tags[*]//--tag /}"
+  echo "Dry run: built, nothing pushed. It would push: ${names[*]}"
 else
-  echo "Published: ${tags[*]//--tag /}"
+  echo "Published: ${names[*]}"
 fi

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Static checks on the compose files and the entrypoint. Run by ci.yml and
+# Static checks on the compose files and the entrypoint. Run by
 # scripts/ci.sh. Works in a temp copy, so it never touches a real .env.
 set -euo pipefail
 cd "$(dirname "$0")/../.."

@@ -2,10 +2,10 @@
 # Build the image from a dirty context (.env + data/*.db) and fail if those
 # files were copied in. Also confirm runtime files the container needs.
 # It writes a fake .env and data/crm.db into the build context, so it only runs
-# on GitHub Actions or in the scratch copy scripts/ci.sh makes.
+# in the scratch copy scripts/ci.sh makes.
 set -eu
 
-if [ "${GITHUB_ACTIONS:-}" != "true" ] && [ "${CHECK_IN_SCRATCH_COPY:-}" != "1" ]; then
+if [ "${CHECK_IN_SCRATCH_COPY:-}" != "1" ]; then
   echo "Refusing to plant a fake .env in a real checkout. Run scripts/ci.sh instead." >&2
   exit 1
 fi

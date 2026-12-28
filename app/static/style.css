@@ -407,6 +407,26 @@ a.pill-tag:hover, .pill-tag-on { background: var(--structure-strong); color: var
 .deal-details { gap: 0.75rem 1.25rem; margin: 0 0 1rem; }
 .deal-details dt { font-weight: 600; font-size: 0.9rem; }
 .deal-details dd { margin: 0; overflow-wrap: anywhere; }
+/* The partner page: contact details, then on wide screens the deals beside the
+   activity box and timeline, so many deals can't push the box down. */
+.partner-facts { display: flex; flex-wrap: wrap; gap: 0.15rem 1.25rem; margin: 0 0 0.75rem; padding: 0; }
+.partner-facts li { list-style: none; margin: 0; overflow-wrap: anywhere; }
+.partner-actions { display: flex; flex-wrap: wrap; gap: 0.5rem 1rem; align-items: center; }
+.partner-actions .btn { margin: 0; }
+.partner-columns > section > h2:first-child { margin-top: 1.25rem; }
+.partner-columns > section { min-width: 0; }
+.partner-more h3 { font-size: 1rem; }
+@media (min-width: 64rem) {
+    /* The second row takes the height of a long timeline. */
+    .partner-columns { display: grid; grid-template: auto 1fr / minmax(0, 3fr) minmax(0, 2fr); column-gap: 2.5rem; }
+    .partner-activity { grid-area: 1 / 2 / 3 / 3; }
+}
+@media (max-width: 40rem) { .partner-page.container.container-wide { padding: 1rem; } }
+.deal-card-top { display: flex; flex-wrap: wrap; gap: 0.5rem 1rem; align-items: start; justify-content: space-between; }
+.deal-card-top > div { flex: 1 1 14rem; min-width: 0; overflow-wrap: anywhere; }
+.deal-card-top select { width: auto; margin: 0; }
+.deal-card .next-action-form { margin-bottom: 0; }
+.deal-card .next-action-form :is(input, button) { margin: 0; }
 .as-typed { white-space: pre-line; }
 .pill-due { background: var(--warning-bg); color: var(--warning); }
 .pill-overdue { background: var(--error-bg); color: var(--error); }

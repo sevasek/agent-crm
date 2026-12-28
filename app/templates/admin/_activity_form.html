@@ -11,7 +11,7 @@
     </div>
     <div class="form-row">
         {% if note_form %}<p class="error" id="note-error" role="alert">Write a note first. Nothing was added.</p>{% endif %}
-        <textarea name="body" placeholder="What happened?" aria-label="Activity note" required{% if note_form %} aria-invalid="true" aria-describedby="note-error"{% endif %}></textarea>
+        <textarea name="body" placeholder="What happened?" aria-label="Activity note" required{% if note_form %} aria-invalid="true" aria-describedby="note-error" autofocus{% endif %}></textarea>
     </div>
     <button type="submit">Add</button>
 </form>

@@ -1,0 +1,10 @@
+{# The entries of a timeline, newest first. Set `activities` before including. #}
+{% for a in activities %}
+<div class="activity">
+    <span class="pill">{{ a.type | words }}</span> {{ a|activity_text }}
+    {% if a.source_url %}<div><a href="{{ a.source_url }}" rel="noopener">{{ a.source_url }}</a></div>{% endif %}
+    {% include "admin/_activity_meta.html" %}
+</div>
+{% else %}
+<p class="muted">No activity yet.</p>
+{% endfor %}

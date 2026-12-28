@@ -1,122 +1,143 @@
 {% extends "base.html" %}
 {% block title %}{{ partner.name }} — crm{% endblock %}
-{% block main_class %}container container-wide{% endblock %}
+{% block main_class %}container container-wide partner-page{% endblock %}
 {% block content %}
 {# A reading given as a date alone is stored as midnight UTC: show that date, unshifted. #}
 {% macro captured(value) %}{{ value|day if value.endswith("T00:00:00") else value|when }}{% endmacro %}
 {% import "admin/_next_action_date.html" as next_action_date %}
 <h1>{{ partner.name }} <span class="pill">{{ org_words(request).lower if partner.is_company else "person" }}</span></h1>
-<p class="muted">
-    {% if partner.email %}{{ partner.email }} · {% endif %}
+<ul class="partner-facts">
+    {% if partner.email %}<li><a href="mailto:{{ partner.email }}">{{ partner.email }}</a></li>{% endif %}
     {% if partner.phone is dialable %}
-    <a href="{{ partner.phone|tel_href }}" class="btn-tel"
-       data-call-tap="/contacts/partners/{{ partner.id }}/call-tel" data-csrf="{{ csrf_token }}">{{ partner.phone }}</a>
-    ·
+    <li><a href="{{ partner.phone|tel_href }}" class="btn-tel"
+       data-call-tap="/contacts/partners/{{ partner.id }}/call-tel" data-csrf="{{ csrf_token }}">{{ partner.phone }}</a></li>
+    {% elif partner.phone %}<li>{{ partner.phone }}</li>
     {% endif %}
-    {% if partner.title %}{{ partner.title }}{% endif %}
-    {% if company %}{% if partner.title %} at {% endif %}<a href="/contacts/partners/{{ company.id }}">{{ company.name }}</a>{% endif %}
-</p>
-<p class="muted">
-    {% if partner.industry %}{{ partner.industry }} · {% endif %}
-    {% if partner.is_company and partner.team_size is not none %}{{ partner.team_size }} people · {% endif %}
-    {% if partner.preferred_channel %}prefers {{ partner.preferred_channel }} · {% endif %}
-    {% if partner.address %}{{ partner.address }} · {% endif %}
+    {% if partner.title or company %}
+    <li>{{ partner.title or "" }}{% if company %}{% if partner.title %} at {% endif %}<a href="/contacts/partners/{{ company.id }}">{{ company.name }}</a>{% endif %}</li>
+    {% endif %}
+    {% if partner.industry %}<li>{{ partner.industry }}</li>{% endif %}
+    {% if partner.is_company and partner.team_size is not none %}<li>{{ partner.team_size }} people</li>{% endif %}
+    {% if partner.preferred_channel %}<li>prefers {{ partner.preferred_channel }}</li>{% endif %}
+    {% if partner.address %}<li>{{ partner.address }}</li>{% endif %}
     {% for label, url in social_links %}
-    <a href="{{ url }}" target="_blank" rel="noopener">{{ label }}</a>{% if not loop.last %} · {% endif %}
+    <li><a href="{{ url }}" target="_blank" rel="noopener">{{ label }}</a></li>
     {% endfor %}
-</p>
-{% if partner_tags %}
-<p>
     {% for t in partner_tags %}
-    <a class="pill pill-tag" href="/contacts/partners?tag={{ t }}">{{ t }}</a>
+    <li><a class="pill pill-tag" href="/contacts/partners?tag={{ t }}">{{ t }}</a></li>
     {% endfor %}
-</p>
-{% endif %}
-<a class="btn btn-secondary" href="/contacts/partners/{{ partner.id }}/edit">Edit</a>
-<a class="btn" href="/crm/deals/new?partner_id={{ partner.id }}">+ New deal</a>
+</ul>
+<div class="partner-actions">
+    <a class="btn btn-secondary" href="/contacts/partners/{{ partner.id }}/edit">Edit</a>
+    <a class="btn" href="/crm/deals/new?partner_id={{ partner.id }}">+ New deal</a>
+    <a href="#log-activity">Log activity</a>
+    {% if children %}<a href="#people">People ({{ children|length }})</a>{% endif %}
+    <a href="#intel">Intel ({{ (latest_metrics + company_latest_metrics)|length }})</a>
+</div>
 
-<h2>Intel</h2>
-<p class="muted">Timestamped readings for this partner. A new reading is kept alongside the older ones. Company metric fit rules use a company partner. When the partner is a person, they use the parent company.</p>
-{% if metric_error %}<p class="error" id="form-error" role="alert">{{ metric_error }}</p>{% endif %}
-{% if latest_metrics %}
-<table>
-    <tr><th>Metric</th><th>Value</th><th>Note</th><th>Source</th><th>Captured</th></tr>
-    {% for m in latest_metrics %}
-    <tr>
-        <td>{{ m.metric_key }}</td>
-        <td>{% if m.numeric_value is not none %}{{ m.numeric_value }}{% endif %}</td>
-        <td>{{ m.text_value or "" }}</td>
-        <td>{{ m.source }}</td>
-        <td>{{ captured(m.captured_at) }}</td>
-    </tr>
-    {% endfor %}
-</table>
+<div class="partner-columns">
+<section class="partner-deals">
+<h2>Deals</h2>
+{% for d in open_deals %}
+<div class="deal-card" data-record="{{ d.card_title or d.service_name }}">
+    <div class="deal-card-top">
+        <div>
+            <strong><a href="/crm/deals/{{ d.id }}">{% if d.card_title %}{{ d.card_title }} · {% endif %}{{ d.service_name }}</a></strong> — {% set record = d %}{% include "admin/_record_badges.html" %} <span class="pill pill-stage">{{ d.stage|stage_label }}</span>
+            {% if d.value_estimate %}· {{ d.value_estimate|money }}{% endif %}
+            {% if d.offer_name %}· {{ d.offer_name }}{% endif %}
+            {% if d.owner_key %}· owner {{ d.owner_key }}{% endif %}
+            {% for tag in d.tags %}
+            {% set tag_deal_id = d.id %}{% set tag_href = "/crm/deals?tag=" ~ tag %}{% include "admin/_deal_tag.html" %}
+            {% endfor %}
+            {% for link in d.campaign_links %}
+            · {% if link.campaign %}<a href="/crm/campaigns/{{ link.campaign.id }}">{{ link.campaign.name }}</a>{% else %}<span class="muted">{{ link.tag }}</span>{% endif %}
+            {% endfor %}
+            {% if d.parent_deal_id %}<span class="muted"> · follow-on of <a href="/crm/deals/{{ d.parent_deal_id }}">deal #{{ d.parent_deal_id }}</a></span>{% endif %}
+            {% set kids = (open_deals + closed_deals) | selectattr("active") | selectattr("parent_deal_id", "equalto", d.id) | list %}
+            {% if kids %}
+            <span class="muted"> · ladder:
+              {% for k in kids %}{{ k.service_name }}{% if not loop.last %}, {% endif %}{% endfor %}
+            </span>
+            {% endif %}
+            · <a href="/crm/deals/{{ d.id }}/edit">Edit deal</a>
+        </div>
+        <form class="stage-form" autocomplete="off" method="post" action="/crm/deals/{{ d.id }}/stage">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+            <select name="stage" aria-label="Stage for deal #{{ d.id }}"
+                    hx-post="/crm/deals/{{ d.id }}/stage" hx-include="closest form" hx-swap="none" hx-trigger="change"
+                    data-autosubmit>
+                {% for s in stages %}
+                <option value="{{ s.key }}" {% if d.stage == s.key %}selected{% endif %}>{{ s.label }}</option>
+                {% endfor %}
+            </select>
+            <noscript><button type="submit">Move</button></noscript>
+        </form>
+    </div>
+    {% set retry = next_action_form if next_action_form.deal_id == d.id else none %}
+    {% if retry %}<p class="error" id="next-action-error" role="alert">{{ retry.error }}</p>{% endif %}
+    {% set date_id = "next_action_date_" ~ d.id %}
+    {{ next_action_date.hint((retry or d).next_action_date, date_id) }}
+    <form class="next-action-form" autocomplete="off" method="post" action="/crm/deals/{{ d.id }}/next-action" data-warn-unsaved{% if retry %}="rejected"{% endif %}>
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <input type="text" name="next_action" value="{{ retry.next_action if retry else (d.next_action or '') }}" placeholder="Next action" aria-label="Next action">
+        {{ next_action_date.field((retry or d).next_action_date, date_id, label="Next action date", error_id="next-action-error" if retry else none, autofocus=retry) }}
+        {% if d.due_status == "overdue" %}<span class="pill pill-overdue">overdue{% if d.days_overdue %} {{ d.days_overdue }}d{% endif %}</span>
+        {% elif d.due_status == "due" %}<span class="pill pill-due">due today</span>{% endif %}
+        <button type="submit">Save</button>
+    </form>
+</div>
 {% else %}
-<p class="muted">No readings yet.</p>
+<p class="muted">{{ "No open deals." if closed_deals else "No deals yet." }}</p>
+{% endfor %}
+{% if closed_deals %}
+<details>
+    <summary>Closed deals ({{ closed_deals|length }})</summary>
+    <ul>
+        {% for d in closed_deals %}
+        <li><a href="/crm/deals/{{ d.id }}">{% if d.card_title %}{{ d.card_title }} · {% endif %}{{ d.service_name }}</a>
+            <span class="pill pill-{{ d.outcome }}">{{ "merged" if d.merged_into_id else d.outcome }}</span>
+            {% if d.value_estimate %}· {{ d.value_estimate|money }}{% endif %}</li>
+        {% endfor %}
+    </ul>
+</details>
 {% endif %}
-{% if metric_history|length > latest_metrics|length %}
-<h3>Recent history</h3>
-<table>
-    <tr><th>Metric</th><th>Value</th><th>Note</th><th>Source</th><th>Captured</th></tr>
-    {% for m in metric_history %}
+
+{% if leads %}
+<h2>Leads</h2>
+<div class="table-scroll"><table>
+    <tr><th>Lead</th><th>Service</th><th>Stage</th><th>Next action</th></tr>
+    {% for l in leads %}
     <tr>
-        <td>{{ m.metric_key }}</td>
-        <td>{% if m.numeric_value is not none %}{{ m.numeric_value }}{% endif %}</td>
-        <td>{{ m.text_value or "" }}</td>
-        <td>{{ m.source }}</td>
-        <td>{{ captured(m.captured_at) }}</td>
+        <td><a href="/crm/leads/{{ l.id }}">{{ l.company_name or l.contact_name or l.name or ("Lead #" ~ l.id) }}</a></td>
+        <td>{{ l.service_name or "" }}</td>
+        <td><span class="pill pill-stage">{{ l.stage|stage_label }}</span></td>
+        <td>{{ l.next_action or "" }}{% if l.next_action_date %} <span class="muted">{{ l.next_action_date|day }}</span>{% endif %}</td>
     </tr>
     {% endfor %}
-</table>
+</table></div>
 {% endif %}
-<form method="post" action="/contacts/partners/{{ partner.id }}/metrics">
-    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-    <div class="form-row">
-        <label for="metric_key">Metric</label>
-        <input type="text" id="metric_key" name="metric_key"{{ invalid_attrs("metric_key") }} value="{{ metric_form.metric_key }}" placeholder="google-rating" aria-label="Metric key">
-    </div>
-    <div class="form-row">
-        <label for="numeric_value">Number</label>
-        <input type="text" id="numeric_value" name="numeric_value"{{ invalid_attrs("numeric_value") }} value="{{ metric_form.numeric_value }}" placeholder="4.8" aria-label="Numeric value">
-    </div>
-    <div class="form-row">
-        <label for="text_value">Note</label>
-        <input type="text" id="text_value" name="text_value" value="{{ metric_form.text_value }}" placeholder="optional" aria-label="Text value">
-    </div>
-    <div class="form-row">
-        <label for="source">Source</label>
-        <input type="text" id="source" name="source"{{ invalid_attrs("source") }} value="{{ metric_form.source }}" placeholder="google-maps" aria-label="Source">
-    </div>
-    <div class="form-row">
-        <label for="captured_at">Captured</label>
-        <input type="text" id="captured_at" name="captured_at"{{ invalid_attrs("captured_at") }} value="{{ metric_form.captured_at }}" placeholder="blank for now, or 2026-08-01T15:04:00Z" aria-label="Captured at">
-    </div>
-    <button type="submit">Record snapshot</button>
-</form>
-{% if company and company_latest_metrics %}
-<h3>Intel on <a href="/contacts/partners/{{ company.id }}">{{ company.name }}</a></h3>
-<p class="muted">Fit rules for this person use these readings.</p>
-<table>
-    <tr><th>Metric</th><th>Value</th><th>Note</th><th>Source</th><th>Captured</th></tr>
-    {% for m in company_latest_metrics %}
-    <tr>
-        <td>{{ m.metric_key }}</td>
-        <td>{% if m.numeric_value is not none %}{{ m.numeric_value }}{% endif %}</td>
-        <td>{{ m.text_value or "" }}</td>
-        <td>{{ m.source }}</td>
-        <td>{{ captured(m.captured_at) }}</td>
-    </tr>
-    {% endfor %}
-</table>
+</section>
+
+<section class="partner-activity">
+<h2 id="log-activity">Log activity</h2>
+{% set activity_action = "/contacts/partners/" ~ partner.id ~ "/activities" %}{% include "admin/_activity_form.html" %}
+<h2>Timeline</h2>
+{% include "admin/_timeline.html" %}
+</section>
+
+<section class="partner-more">
+{% if tasks %}
+<h2>Delegated tasks</h2>
+<div class="table-scroll">{% include "admin/_tasks_table.html" %}</div>
 {% endif %}
 
 {% if partner.is_company and children %}
-<h2>People in this {{ org_words(request).lower }}</h2>
-<table>
+<h2 id="people">People in this {{ org_words(request).lower }}</h2>
+<div class="table-scroll"><table>
     <tr><th>Name</th><th>Title</th><th>Email</th><th>Deals</th></tr>
     {% for c in children %}
     <tr>
-        <td><a href="/contacts/partners/{{ c.id }}">{{ c.name }}</a></td><td>{{ c.title or "" }}</td><td>{{ c.email or "" }}</td>
+        <td><a href="/contacts/partners/{{ c.id }}">{{ c.name }}</a></td><td>{{ c.title or "" }}</td><td>{% if c.email %}<a href="mailto:{{ c.email }}">{{ c.email }}</a>{% endif %}</td>
         <td>
             {% for d in people_deals.get(c.id, []) %}
             <a href="/crm/deals/{{ d.id }}">{% if d.card_title %}{{ d.card_title }} · {% endif %}{{ d.service_name }}</a> <span class="pill pill-stage">{{ d.stage|stage_label }}</span>{% if not loop.last %} · {% endif %}
@@ -124,7 +145,7 @@
         </td>
     </tr>
     {% endfor %}
-</table>
+</table></div>
 {% if people_activities %}
 <h2>Recent activity with these people</h2>
 {% for a in people_activities %}
@@ -137,85 +158,83 @@
 {% endif %}
 {% endif %}
 
-{% if leads %}
-<h2>Leads</h2>
-<table>
-    <tr><th>Lead</th><th>Service</th><th>Stage</th><th>Next action</th></tr>
-    {% for l in leads %}
+<h2 id="intel">Intel</h2>
+<p class="muted">Timestamped readings for this partner. A new reading is kept alongside the older ones. Company metric fit rules use a company partner. When the partner is a person, they use the parent company.</p>
+{% if latest_metrics %}
+<div class="table-scroll"><table>
+    <tr><th>Metric</th><th>Value</th><th>Note</th><th>Source</th><th>Captured</th></tr>
+    {% for m in latest_metrics %}
     <tr>
-        <td><a href="/crm/leads/{{ l.id }}">{{ l.company_name or l.contact_name or l.name or ("Lead #" ~ l.id) }}</a></td>
-        <td>{{ l.service_name or "" }}</td>
-        <td><span class="pill pill-stage">{{ l.stage|stage_label }}</span></td>
-        <td>{{ l.next_action or "" }}{% if l.next_action_date %} <span class="muted">{{ l.next_action_date|day }}</span>{% endif %}</td>
+        <td>{{ m.metric_key }}</td>
+        <td>{% if m.numeric_value is not none %}{{ m.numeric_value }}{% endif %}</td>
+        <td>{{ m.text_value or "" }}</td>
+        <td>{{ m.source }}</td>
+        <td>{{ captured(m.captured_at) }}</td>
     </tr>
     {% endfor %}
-</table>
-{% endif %}
-
-<h2>Deals</h2>
-{% for d in deals %}
-<div class="deal-card" data-record="{{ d.card_title or d.service_name }}">
-    <strong><a href="/crm/deals/{{ d.id }}">{% if d.card_title %}{{ d.card_title }} · {% endif %}{{ d.service_name }}</a></strong> — {% set record = d %}{% include "admin/_record_badges.html" %} <span class="pill pill-stage">{{ d.stage|stage_label }}</span>
-    {% if d.value_estimate %}· {{ d.value_estimate|money }}{% endif %}
-    {% if d.offer_name %}· {{ d.offer_name }}{% endif %}
-    {% if d.owner_key %}· owner {{ d.owner_key }}{% endif %}
-    {% for tag in d.tags %}
-    {% set tag_deal_id = d.id %}{% set tag_href = "/crm/deals?tag=" ~ tag %}{% include "admin/_deal_tag.html" %}
-    {% endfor %}
-    {% for link in d.campaign_links %}
-    · {% if link.campaign %}<a href="/crm/campaigns/{{ link.campaign.id }}">{{ link.campaign.name }}</a>{% else %}<span class="muted">{{ link.tag }}</span>{% endif %}
-    {% endfor %}
-    {% if d.parent_deal_id %}<span class="muted"> · follow-on of <a href="/crm/deals/{{ d.parent_deal_id }}">deal #{{ d.parent_deal_id }}</a></span>{% endif %}
-    {% set kids = deals | selectattr("parent_deal_id", "equalto", d.id) | list %}
-    {% if kids %}
-    <span class="muted"> · ladder:
-      {% for k in kids %}{{ k.service_name }}{% if not loop.last %}, {% endif %}{% endfor %}
-    </span>
-    {% endif %}
-    {% if d.pain_points %}<br><span class="muted">Pain points: {{ d.pain_points }}</span>{% endif %}
-    {% if d.goals %}<br><span class="muted">Goals: {{ d.goals }}</span>{% endif %}
-    {% set retry = next_action_form if next_action_form.deal_id == d.id else none %}
-    {% if retry %}<p class="error" id="next-action-error" role="alert">{{ retry.error }}</p>{% endif %}
-    {% set date_id = "next_action_date_" ~ d.id %}
-    {{ next_action_date.hint((retry or d).next_action_date, date_id) }}
-    <form class="next-action-form" method="post" action="/crm/deals/{{ d.id }}/next-action">
-        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-        <input type="text" name="next_action" value="{{ retry.next_action if retry else (d.next_action or '') }}" placeholder="Next action" aria-label="Next action">
-        {{ next_action_date.field((retry or d).next_action_date, date_id, label="Next action date", error_id="next-action-error" if retry else none) }}
-        {% if d.due_status == "overdue" %}<span class="pill pill-overdue">overdue{% if d.days_overdue %} {{ d.days_overdue }}d{% endif %}</span>
-        {% elif d.due_status == "due" %}<span class="pill pill-due">due today</span>{% endif %}
-        <button type="submit">Save</button>
-    </form>
-    <p><a class="btn btn-secondary" href="/crm/deals/{{ d.id }}/edit">Edit deal</a></p>
-    <form class="stage-form" method="post" action="/crm/deals/{{ d.id }}/stage">
-        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-        <select name="stage" aria-label="Stage for deal #{{ d.id }}"
-                hx-post="/crm/deals/{{ d.id }}/stage" hx-include="closest form" hx-swap="none" hx-trigger="change"
-                data-autosubmit>
-            {% for s in stages %}
-            <option value="{{ s.key }}" {% if d.stage == s.key %}selected{% endif %}>{{ s.label }}</option>
-            {% endfor %}
-        </select>
-        <noscript><button type="submit">Move</button></noscript>
-    </form>
-</div>
+</table></div>
 {% else %}
-<p class="muted">No deals yet.</p>
-{% endfor %}
-
-{% if tasks %}
-<h2>Delegated tasks</h2>
-{% include "admin/_tasks_table.html" %}
+<p class="muted">No readings yet.</p>
 {% endif %}
-
-<h2>Activity</h2>
-{% set activity_action = "/contacts/partners/" ~ partner.id ~ "/activities" %}{% include "admin/_activity_form.html" %}
-{% for a in activities %}
-<div class="activity">
-    <span class="pill">{{ a.type | words }}</span> {{ a|activity_text }}
-    {% include "admin/_activity_meta.html" %}
+{% if metric_history|length > latest_metrics|length %}
+<h3>Recent history</h3>
+<div class="table-scroll"><table>
+    <tr><th>Metric</th><th>Value</th><th>Note</th><th>Source</th><th>Captured</th></tr>
+    {% for m in metric_history %}
+    <tr>
+        <td>{{ m.metric_key }}</td>
+        <td>{% if m.numeric_value is not none %}{{ m.numeric_value }}{% endif %}</td>
+        <td>{{ m.text_value or "" }}</td>
+        <td>{{ m.source }}</td>
+        <td>{{ captured(m.captured_at) }}</td>
+    </tr>
+    {% endfor %}
+</table></div>
+{% endif %}
+<details{% if metric_error %} open{% endif %}>
+    <summary>Record a reading by hand</summary>
+    {% if metric_error %}<p class="error" id="form-error" role="alert">{{ metric_error }}</p>{% endif %}
+    <form method="post" action="/contacts/partners/{{ partner.id }}/metrics" data-warn-unsaved{% if metric_error %}="rejected"{% endif %}>
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <div class="form-row">
+            <label for="metric_key">Metric</label>
+            <input type="text" id="metric_key" name="metric_key"{{ invalid_attrs("metric_key") }}{% if "metric_key" in error_fields %} autofocus{% endif %} value="{{ metric_form.metric_key }}" placeholder="google-rating" aria-label="Metric key">
+        </div>
+        <div class="form-row">
+            <label for="numeric_value">Number</label>
+            <input type="text" id="numeric_value" name="numeric_value"{{ invalid_attrs("numeric_value") }}{% if "numeric_value" in error_fields %} autofocus{% endif %} value="{{ metric_form.numeric_value }}" placeholder="4.8" aria-label="Numeric value">
+        </div>
+        <div class="form-row">
+            <label for="text_value">Note</label>
+            <input type="text" id="text_value" name="text_value" value="{{ metric_form.text_value }}" placeholder="optional" aria-label="Text value">
+        </div>
+        <div class="form-row">
+            <label for="source">Source</label>
+            <input type="text" id="source" name="source"{{ invalid_attrs("source") }}{% if "source" in error_fields %} autofocus{% endif %} value="{{ metric_form.source }}" placeholder="google-maps" aria-label="Source">
+        </div>
+        <div class="form-row">
+            <label for="captured_at">Captured</label>
+            <input type="text" id="captured_at" name="captured_at"{{ invalid_attrs("captured_at") }}{% if "captured_at" in error_fields %} autofocus{% endif %} value="{{ metric_form.captured_at }}" placeholder="blank for now, or 2026-08-01T15:04:00Z" aria-label="Captured at">
+        </div>
+        <button type="submit">Record snapshot</button>
+    </form>
+</details>
+{% if company and company_latest_metrics %}
+<h3>Intel on <a href="/contacts/partners/{{ company.id }}">{{ company.name }}</a></h3>
+<p class="muted">Fit rules for this person use these readings.</p>
+<div class="table-scroll"><table>
+    <tr><th>Metric</th><th>Value</th><th>Note</th><th>Source</th><th>Captured</th></tr>
+    {% for m in company_latest_metrics %}
+    <tr>
+        <td>{{ m.metric_key }}</td>
+        <td>{% if m.numeric_value is not none %}{{ m.numeric_value }}{% endif %}</td>
+        <td>{{ m.text_value or "" }}</td>
+        <td>{{ m.source }}</td>
+        <td>{{ captured(m.captured_at) }}</td>
+    </tr>
+    {% endfor %}
+</table></div>
+{% endif %}
+</section>
 </div>
-{% else %}
-<p class="muted">No activity yet.</p>
-{% endfor %}
 {% endblock %}

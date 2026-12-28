@@ -697,8 +697,13 @@ def _partner_detail_context(request, user, partner, *, metric_error=None, metric
 
     partner_id = partner["id"]
     activities = list_activities_for_partner(partner_id)
-    deals = annotate_deals(list_deals(partner_id=partner_id))
+    deals = annotate_deals(list_deals(partner_id=partner_id, include_lost=True))
+    open_deals, closed_deals = [], []
     for d in deals:
+        # A rejected next action is shown again even if its deal has closed since.
+        is_open = d["outcome"] == "open" or d["id"] == (next_action_form or {}).get("deal_id")
+        (open_deals if is_open else closed_deals).append(d)
+    for d in open_deals:
         d["campaign_links"] = campaign_links_for_tags(d.get("tags"))
     children = get_children(partner_id) if partner["is_company"] else []
     company = get_partner(partner["parent_id"]) if partner["parent_id"] else None
@@ -711,7 +716,7 @@ def _partner_detail_context(request, user, partner, *, metric_error=None, metric
         "partner_tags": tags_for_partner(partner_id),
         "children": children,
         "company": company,
-        "deals": deals,
+        "open_deals": open_deals, "closed_deals": closed_deals,
         "leads": list_deals(partner_id=partner_id, type="lead"),
         "tasks": list_tasks(partner_id=partner_id),
         "deal_names": {d["id"]: d["service_name"] for d in deals},
@@ -774,7 +779,7 @@ async def record_partner_metric_submit(
             status_code=400,
         )
     flash(request, f"Recorded {_short(metric_key)} for {_short(partner['name'])}.")
-    return RedirectResponse(f"/contacts/partners/{partner_id}", status_code=303)
+    return RedirectResponse(f"/contacts/partners/{partner_id}#intel", status_code=303)
 
 
 @router.get("/contacts/partners/{partner_id}/edit", response_class=HTMLResponse)

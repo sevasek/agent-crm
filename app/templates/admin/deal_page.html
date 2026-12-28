@@ -47,7 +47,8 @@
 </div>
 
 {% include "admin/_deal_form_error.html" %}
-<form class="deal-fields" method="post" action="/crm/deals/{{ deal.id }}" data-warn-unsaved{% if error %}="rejected"{% endif %}>
+{# autocomplete off: on a reload Firefox refills the fields but not `was`, so old values would pass as edits. #}
+<form class="deal-fields" method="post" autocomplete="off" action="/crm/deals/{{ deal.id }}" data-warn-unsaved{% if error %}="rejected"{% endif %}>
     <input type="hidden" name="was" value="{{ was }}">
     <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
     {% if title_field %}

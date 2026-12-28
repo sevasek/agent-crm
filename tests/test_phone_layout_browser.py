@@ -238,9 +238,13 @@ def test_typing_a_call_note_does_not_scroll_the_page(page, records):
     assert page.evaluate("scrollY") == 0
 
 
-@pytest.mark.parametrize("width, height, text", [
-    (320, 568, 16), (375, 553, 16), (390, 664, 16), (390, 844, 16), (390, 844, 20), (390, 844, 24), (412, 915, 24), (430, 932, 24), (430, 932, 20)])
-def test_the_outcome_bar_covers_neither_call_nor_what_has_the_focus(page, ordinary_records, width, height, text):
+@pytest.mark.parametrize("width, height, text, sticky", [
+    (375, 553, 16, True), (390, 664, 16, True), (390, 844, 16, True), (320, 640, 16, True), (430, 932, 20, True),
+    # At the limits of the media query, and past them: too small, or too large a text.
+    (320, 588, 16, True), (352, 552, 16, True), (360, 552, 16, True),
+    (320, 568, 16, False), (304, 844, 16, False), (360, 544, 16, False),
+    (390, 844, 20, False), (390, 844, 24, False), (412, 915, 24, False), (430, 932, 24, False)])
+def test_the_outcome_bar_covers_neither_call_nor_what_has_the_focus(page, ordinary_records, width, height, text, sticky):
     page.set_viewport_size({"width": width, "height": height})
     _text_size(page, text)
     page.goto(ordinary_records[0])
@@ -249,8 +253,8 @@ def test_the_outcome_bar_covers_neither_call_nor_what_has_the_focus(page, ordina
     assert page.evaluate("getComputedStyle(document.documentElement).fontSize") == f"{text * 0.92:g}px"
     call = page.locator(".btn-tel-big").bounding_box()
     assert call["y"] + call["height"] <= bar.bounding_box()["y"]
-    if text == 16 and width > 320:  # and there the bar is in view at once
-        expect(bar).to_be_in_viewport(ratio=1)
+    in_view = bar.bounding_box()["y"] + bar.bounding_box()["height"] <= height + 1
+    assert in_view == sticky
     page.locator(".call-view details").evaluate("d => { d.open = true; }")
     for control in page.locator(".call-view :is(a, button, input:not([type=hidden]), select, summary)").all():
         if control.evaluate("e => !!e.closest('.call-view-outcome-form')"):

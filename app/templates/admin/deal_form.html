@@ -4,7 +4,7 @@
 {% import "admin/_next_action_date.html" as next_action_date %}
 <h1>{{ "Edit deal" if deal else "New deal" }} {% if deal %}{% set record = deal %}{% include "admin/_record_badges.html" %}{% endif %}</h1>
 {% include "admin/_deal_form_error.html" %}
-<form method="post" action="{{ '/crm/deals/' ~ deal.id ~ '/edit' if deal else '/crm/deals/new' }}">
+<form method="post" action="{{ '/crm/deals/' ~ deal.id ~ '/edit' if deal else '/crm/deals/new' }}"{% if deal %} autocomplete="off"{% endif %}>
     <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
     {% if deal %}
     <input type="hidden" name="back" value="{{ back }}">

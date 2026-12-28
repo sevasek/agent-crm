@@ -99,14 +99,18 @@ if command -v docker >/dev/null 2>&1 && compose_cmd ps --status running --servic
 fi
 
 mkdir -p "$(dirname "$DEST")"
-rm -f "${DEST}-wal" "${DEST}-shm"
+# The WAL can hold changes that are in no other file, so it goes only after the copy aside.
 if command -v python3 >/dev/null 2>&1 && \
    PYTHONPATH="$REPO_ROOT" python3 -c "from app.backup import restore_snapshot" >/dev/null 2>&1; then
   PYTHONPATH="$REPO_ROOT" python3 -m app.backup --restore "$SNAPSHOT" --restore-dest "$DEST"
 else
+  aside="${DEST}.pre-restore-$(date -u +%Y-%m-%dT%H%M%SZ).db"
+  for suffix in "" -wal; do
+    [[ ! -f "$DEST$suffix" ]] || cp "$DEST$suffix" "$aside$suffix"
+  done
+  rm -f "${DEST}-wal" "${DEST}-shm"
   cp "$SNAPSHOT" "$DEST"
   chmod 600 "$DEST"
-  rm -f "${DEST}-wal" "${DEST}-shm"
 fi
 chmod 600 "$DEST" || true
 echo "Restored $SNAPSHOT -> $DEST"

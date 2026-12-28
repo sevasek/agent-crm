@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import argparse
 import os
+import shutil
 import sqlite3
 import sys
 import time
@@ -19,6 +20,10 @@ from pathlib import Path
 
 class BackupError(Exception):
     """Backup or restore failed (missing file, integrity_check, etc.)."""
+
+
+class CorruptError(BackupError):
+    """The database was read, but fails integrity_check."""
 
 
 def resolve_db_path(explicit: str | None = None) -> str:
@@ -70,7 +75,8 @@ def online_backup(source_path: str, dest_path: str, *, timeout: float = 30.0) ->
         raise BackupError("source and destination are the same path")
 
     dest_dir = os.path.dirname(dest_path) or "."
-    _secure_dir(dest_dir)
+    if dest_dir != os.path.dirname(source_path):  # beside the source: not ours to change
+        _secure_dir(dest_dir)
 
     flags = os.O_CREAT | os.O_EXCL | os.O_WRONLY
     try:
@@ -111,7 +117,7 @@ def online_backup(source_path: str, dest_path: str, *, timeout: float = 30.0) ->
             os.remove(dest_path)
         except OSError:
             pass
-        raise BackupError(f"integrity_check failed: {result}")
+        raise CorruptError(f"integrity_check failed: {result}")
     return dest_path
 
 
@@ -173,6 +179,27 @@ def assert_sqlite_snapshot(path: str) -> None:
         raise BackupError(f"snapshot integrity_check failed: {result}")
 
 
+def _copy_aside(db_path: str) -> str:
+    """Safety copy of the database a restore is about to replace.
+
+    Raises if a readable database can't be copied. A corrupt one can't be
+    backed up, so its files are copied as they are, WAL included.
+    """
+    stamp = time.strftime("%Y-%m-%dT%H%M%SZ", time.gmtime())
+    aside = f"{db_path}.pre-restore-{stamp}.db"
+    try:
+        return online_backup(db_path, aside)
+    except sqlite3.OperationalError as exc:  # locked, disk full, no permission: not corrupt
+        raise BackupError(f"could not copy the current database aside: {exc}") from exc
+    except (sqlite3.DatabaseError, CorruptError) as exc:
+        print(f"the current database is damaged ({exc}); copying its files as they are", file=sys.stderr)
+    for suffix in ("", "-wal"):
+        if os.path.exists(db_path + suffix):
+            shutil.copy2(db_path + suffix, aside + suffix)
+            os.chmod(aside + suffix, 0o600)
+    return aside
+
+
 def restore_snapshot(snapshot_path: str, dest_path: str) -> str:
     """Replace dest_path with snapshot_path and drop WAL/SHM sidecars.
 
@@ -181,10 +208,9 @@ def restore_snapshot(snapshot_path: str, dest_path: str) -> str:
 
     The snapshot is checked (sqlite header + PRAGMA integrity_check) before
     dest is touched. If dest already exists it is copied aside as
-    dest.pre-restore-<stamp>.db so a bad restore is not the only copy.
+    dest.pre-restore-<stamp>.db, with what is still in its WAL, so a bad
+    restore is not the only copy. If that copy fails, nothing is restored.
     """
-    import shutil
-
     snapshot_path = os.path.abspath(snapshot_path)
     dest_path = os.path.abspath(dest_path)
     assert_sqlite_snapshot(snapshot_path)
@@ -192,13 +218,7 @@ def restore_snapshot(snapshot_path: str, dest_path: str) -> str:
     dest_dir = os.path.dirname(dest_path) or "."
     os.makedirs(dest_dir, exist_ok=True)
     if os.path.isfile(dest_path):
-        stamp = time.strftime("%Y-%m-%dT%H%M%SZ", time.gmtime())
-        aside = f"{dest_path}.pre-restore-{stamp}.db"
-        shutil.copy2(dest_path, aside)
-        try:
-            os.chmod(aside, 0o600)
-        except OSError:
-            pass
+        _copy_aside(dest_path)
     for suffix in ("-wal", "-shm"):
         sidecar = dest_path + suffix
         if os.path.exists(sidecar):

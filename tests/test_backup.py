@@ -160,6 +160,70 @@ def test_restore_sh_no_docker(tmp_path):
     assert not (tmp_path / "restored.db-wal").exists()
 
 
+def _kill_with_a_row_in_the_wal(path: Path) -> None:
+    """Commit a row and die without the checkpoint a clean close does."""
+    subprocess.run([sys.executable, "-c", """
+import os, sqlite3, sys
+db = sqlite3.connect(sys.argv[1])
+db.execute("PRAGMA journal_mode=WAL")
+db.execute("INSERT INTO partners (name) VALUES ('recent')")
+db.commit()
+os._exit(0)
+""", str(path)], check=True)
+    assert Path(f"{path}-wal").stat().st_size
+
+
+@pytest.mark.parametrize("how", ["function", "restore.sh", "restore.sh without python"])
+def test_safety_copy_has_what_was_still_in_the_wal(tmp_path, how):
+    live, snap = tmp_path / "live.db", tmp_path / "snap.db"
+    _make_db(live, rows=2)
+    online_backup(str(live), str(snap))
+    _kill_with_a_row_in_the_wal(live)
+    if how == "function":
+        restore_snapshot(str(snap), str(live))
+    else:
+        env = dict(os.environ)
+        if how.endswith("without python"):
+            fake = tmp_path / "bin"
+            fake.mkdir()
+            (fake / "python3").write_text("#!/bin/sh\nexit 1\n")
+            (fake / "python3").chmod(0o755)
+            env["PATH"] = f"{fake}:{env['PATH']}"
+        subprocess.run(["bash", str(REPO_ROOT / "scripts/restore.sh"), "--yes", "--no-start",
+                        str(snap), str(live)], check=True, env=env)
+    assert _count(live) == 2
+    [aside] = tmp_path.glob("live.db.pre-restore-*.db")
+    assert aside.stat().st_mode & 0o777 == 0o600
+    assert _count(aside) == 3
+
+
+def test_restore_stops_when_the_safety_copy_fails(tmp_path, monkeypatch):
+    live, snap = tmp_path / "live.db", tmp_path / "snap.db"
+    _make_db(live, rows=2)
+    online_backup(str(live), str(snap))
+    _kill_with_a_row_in_the_wal(live)
+
+    def disk_full(*args, **kwargs):
+        raise sqlite3.OperationalError("database or disk is full")
+    monkeypatch.setattr("app.backup.online_backup", disk_full)
+    with pytest.raises(BackupError, match="disk is full"):
+        restore_snapshot(str(snap), str(live))
+    assert _count(live) == 3
+
+
+def test_restore_replaces_a_corrupt_database_and_keeps_its_files(tmp_path):
+    live, snap = tmp_path / "live.db", tmp_path / "snap.db"
+    _make_db(live, rows=500)
+    online_backup(str(live), str(snap))
+    damaged = bytearray(live.read_bytes())
+    damaged[4096:8192] = b"\xff" * 4096
+    live.write_bytes(damaged)
+    restore_snapshot(str(snap), str(live))
+    assert _count(live) == 500
+    [aside] = tmp_path.glob("live.db.pre-restore-*.db")
+    assert aside.read_bytes() == damaged
+
+
 def test_restore_refuses_non_sqlite(tmp_path):
     dest = tmp_path / "live.db"
     _make_db(dest, rows=2)

@@ -220,7 +220,15 @@ def test_full_form_compares_custom_fields_and_long_text(logged_in_client, deal):
     assert resp.status_code == 409 and "Days is now “Tue, Wed”" in resp.text
 
 
-@pytest.mark.parametrize("was", ["", "junk", "[1]", '{"next_action": {"a": 1}}'])
+@pytest.mark.parametrize("path", ["", "/edit"])
+def test_a_reload_never_brings_back_old_input(logged_in_client, deal, path):
+    """Firefox refills a reloaded form, but not the hidden `was`, so old values would pass as edits."""
+    text = logged_in_client.get(f"/crm/deals/{deal}{path}").text
+    form = next(f for f in re.findall(r"<form.*?</form>", text, re.S) if 'name="was"' in f)
+    assert 'autocomplete="off"' in form.split(">", 1)[0]
+
+
+@pytest.mark.parametrize("was", ["", "junk", "[1]", '{"next_action": {"a": 1}}', "[" * 100_000])
 def test_a_broken_record_of_the_old_values_is_harmless(logged_in_client, deal, was):
     resp = _post(logged_in_client, f"/crm/deals/{deal}", was=was, next_action="Mine")
     assert resp.status_code in (303, 409)

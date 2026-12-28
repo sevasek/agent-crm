@@ -1494,7 +1494,7 @@ def _merge_changes(posted, now):
     changed. A form without `was` is taken as it is."""
     try:
         was = json.loads(str(posted.get("was") or "{}"))
-    except ValueError:
+    except (ValueError, RecursionError):
         was = {}
     if not isinstance(was, dict):
         was = {}

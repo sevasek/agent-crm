@@ -175,3 +175,12 @@ def test_more_cards_take_no_more_queries(logged_in_client, deals, monkeypatch):
         deal = create_deal(create_partner(f"Person {i}"), service, stage="new", value_estimate=5, next_action="Call")
         apply_deal_tags(deal, add=["vip"])
     assert (count(), count("?q=e")) == before
+
+
+def test_an_expired_move_does_not_list_the_filters_as_typed(logged_in_client, deals):
+    filters = {"q": "jane", "service": "consulting", "owner": "alice", "tag": "vip", "due": "1"}
+    resp = logged_in_client.post(f"/crm/deals/{deals[0]}/stage", headers={"Origin": "http://testserver"}, data={
+        **filters, "next": "pipeline", "stage": "contacted", "csrf_token": "old"})
+    assert re.findall(r"<dt>(.*?)</dt>", resp.text) == ["Stage"]
+    for name, value in filters.items():
+        assert f'name="{name}" value="{value}"' in resp.text

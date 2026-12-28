@@ -1,5 +1,6 @@
 """Every visible form control has a label: <label for>, a wrapping <label>, or
 aria-label in tables where the column heading does the visual work."""
+import re
 from html.parser import HTMLParser
 
 from app.services import icp, offers
@@ -10,6 +11,11 @@ from app.services.deals import create_deal, mark_lost
 from app.services.lead_records import create_lead
 from app.services.partners import create_partner
 from app.services.stage_automations import create_automation
+
+from app.services.deal_tags import define_tag
+
+DEFINITIONS = [f"/definitions/{page}" for page in (
+    "services", "stages", "deal-fields", "automations", "tags", "lost-reasons", "offers", "icp")]
 
 
 class _Controls(HTMLParser):
@@ -46,6 +52,7 @@ def test_every_form_control_has_a_label(logged_in_client):
     icp.create_criterion("industry", "is_not_null", "", weight=1)
     create_automation("Follow up", "won", actions=[
         {"type": "delegated_task", "title": "Call", "owner": "agent"}])
+    define_tag("vip")
     campaign, _ = create_campaign("Spring")
     deal, lost_deal = create_deal(person, service), create_deal(company, service)
     mark_lost(lost_deal, lost_reason="Not now")
@@ -61,7 +68,8 @@ def test_every_form_control_has_a_label(logged_in_client):
         f"/crm/deals/{deal}/edit", f"/crm/deals/{lost_deal}/edit",
         f"/crm/leads/{lead['id']}", f"/actions/deals/{deal}/call",
         f"/crm/campaigns/{campaign['id']}", f"/crm/campaigns/{campaign['id']}/edit",
-        f"/definitions/services/{service}/edit", "/crm/pipeline?lost=1",
+        *(re.search(rf'href="({page}/[^"]+/edit)"', logged_in_client.get(page).text).group(1)
+          for page in DEFINITIONS), "/crm/pipeline?lost=1",
     ]
     checked, problems = 0, {}
     for path in pages:

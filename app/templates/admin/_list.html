@@ -1,0 +1,44 @@
+{# Shared by the list pages. `view` is a ListPage (app/routers/listing.py). #}
+
+{# The filter form. The caller's fields apply as soon as one changes: htmx swaps
+   the results and the parts that depend on the filters, never the form, so
+   focus stays where it is. Without JavaScript it is a plain GET form. #}
+{% macro filter_form(view) %}
+<form method="get" action="{{ view.path }}" class="list-filters" autocomplete="off"
+      hx-get="{{ view.path }}" hx-trigger="change, submit" hx-sync="this:replace" hx-push-url="true"
+      hx-target="#results" hx-select="#results" hx-swap="outerHTML"
+      hx-select-oob="#list-count:innerHTML,#list-clear,#filters-on,#deal-show,#deal-views">
+    {{ caller() }}
+    {% for name, value in view.order() %}<input type="hidden" name="{{ name }}" value="{{ value }}">{% endfor %}
+</form>
+{% endmacro %}
+
+{% macro summary(view, one, many) %}
+<p class="list-summary">
+    <span id="list-count" role="status">{% if view.pages > 1 %}{{ view.first }}–{{ view.last }} of {% endif %}{{ view.total }} {{ one if view.total == 1 else many }}</span>
+    <span id="list-clear">{% if view.filters %}<a href="{{ view.clear_url }}">Clear filters</a>{% endif %}</span>
+</p>
+{% endmacro %}
+
+{% macro th(view, column, label, class="") %}
+<th scope="col"{% if class %} class="{{ class }}"{% endif %}{% if view.sort == column %} aria-sort="{{ 'descending' if view.descending else 'ascending' }}"{% endif %}><a id="sort-{{ column }}" href="{{ view.sort_url(column) }}">{{ label }}{% if view.sort == column %} <span aria-hidden="true">{{ "↓" if view.descending else "↑" }}</span>{% endif %}</a></th>
+{%- endmacro %}
+
+{# `none`: there are no records at all. `closed`: there are, but the default view hides them. #}
+{% macro empty(view, columns, many, any, closed="") %}
+<tr><td colspan="{{ columns }}" class="muted">
+    {%- if not any %}No {{ many }} yet.
+    {%- elif view.filters %}No {{ many }} match these filters. <a href="{{ view.clear_url }}">Clear filters</a>
+    {%- else %}No open {{ many }}. <a href="{{ closed }}">Show lost {{ many }}</a>{% endif -%}
+</td></tr>
+{% endmacro %}
+
+{% macro pager(view) %}
+{% if view.pages > 1 %}
+<nav class="pager" aria-label="Pages">
+    {% if view.page > 1 %}<a class="btn btn-secondary" rel="prev" href="{{ view.url(view.page - 1) }}">Previous</a>{% endif %}
+    <span>Page {{ view.page }} of {{ view.pages }}</span>
+    {% if view.page < view.pages %}<a class="btn btn-secondary" rel="next" href="{{ view.url(view.page + 1) }}">Next</a>{% endif %}
+</nav>
+{% endif %}
+{% endmacro %}

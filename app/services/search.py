@@ -18,6 +18,14 @@ def _partners(query, limit):
     return len(rows), rows[:limit]
 
 
+def deal_search_values(row, card_title):
+    """(phones, texts) of a deal or lead, for `matcher`: what finds it here and on the board."""
+    return (row["phone"], row["partner_phone"]), (
+        row["name"], row["contact_name"], row["company_name"], row["email"], row["website"],
+        row["partner_name"], row["partner_email"], row["partner_company"], card_title,
+    )
+
+
 def _deals(query, limit, record_type):
     """Open records first, then lost, then merged, newest change first."""
     title = deal_fields.title_field()
@@ -35,11 +43,8 @@ def _deals(query, limit, record_type):
         """, (record_type,)).fetchall()
     found = [
         row for row in rows
-        if matches((row["phone"], row["partner_phone"]), (
-            row["name"], row["contact_name"], row["company_name"], row["email"], row["website"],
-            row["partner_name"], row["partner_email"], row["partner_company"],
-            deal_fields.load_values(dict(row)).get(title["key"]) if title else None,
-        ))
+        if matches(*deal_search_values(
+            row, deal_fields.load_values(dict(row)).get(title["key"]) if title else None))
     ]
     shown = found[:limit]
     if not shown:
@@ -48,10 +53,7 @@ def _deals(query, limit, record_type):
         d["id"]: d for d in
         list_deals(type=record_type, include_lost=True, deal_ids=[row["id"] for row in shown])
     }
-    extra = ("partner_email", "partner_phone", "partner_company")
-    return len(found), [
-        {**full[row["id"]], **{key: row[key] for key in extra}} for row in shown if row["id"] in full
-    ]
+    return len(found), [full[row["id"]] for row in shown if row["id"] in full]
 
 
 def _campaigns(query, limit):

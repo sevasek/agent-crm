@@ -290,7 +290,8 @@ _SORT_COLUMNS = {
 
 def list_partners(search: str = "", tags=None, sort: str = "name", direction: str = "asc"):
     """`search` looks at name, email, phone, website and company name.
-    `tags` is an AND filter: a partner must carry every listed tag."""
+    `tags` is an AND filter: a partner must carry every listed tag.
+    Partners with nothing in the sorted column come last in both directions."""
     sort_col = _SORT_COLUMNS.get(sort, _SORT_COLUMNS["name"])
     order_dir = "DESC" if direction == "desc" else "ASC"
     where_clauses = []
@@ -314,7 +315,7 @@ def list_partners(search: str = "", tags=None, sort: str = "name", direction: st
             SELECT p.*, company.name AS company_name FROM partners p
             LEFT JOIN partners company ON company.id = p.parent_id
             {where_sql}
-            ORDER BY {sort_col} {order_dir}, p.name COLLATE NOCASE ASC
+            ORDER BY IFNULL({sort_col}, '') = '', {sort_col} {order_dir}, p.name COLLATE NOCASE ASC, p.id
         """, params).fetchall()
     if search:
         matches = matcher(search)
@@ -323,6 +324,11 @@ def list_partners(search: str = "", tags=None, sort: str = "name", direction: st
             if matches((r["phone"],), (r["name"], r["email"], r["website"], r["company_name"]))
         ]
     return [dict(r) for r in rows]
+
+
+def has_partners() -> bool:
+    with get_db() as db:
+        return db.execute("SELECT 1 FROM partners LIMIT 1").fetchone() is not None
 
 
 def get_children(parent_id: int):

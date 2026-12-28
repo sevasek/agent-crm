@@ -228,8 +228,14 @@ document.addEventListener("keydown", function (event) {
         };
         if (repeats(job)) return;
         jobs.push(job);
+        tellSaving(true);
         next();
     });
+
+    // For code that redraws a part of the page itself: not while a change is being saved.
+    function tellSaving(saving) {
+        document.dispatchEvent(new CustomEvent("crm:saving", { detail: saving }));
+    }
 
     // A double-click. One call has one outcome, whichever button came second.
     // A dropdown never repeats: it only fires when a deal was really moved.
@@ -269,6 +275,7 @@ document.addEventListener("keydown", function (event) {
             else if (goTo) window.location.href = goTo;
             goTo = "";
             stay = false;
+            tellSaving(false);
             return;
         }
         var elt = findElement(job);
@@ -402,7 +409,7 @@ document.addEventListener("keydown", function (event) {
         if (!form || !select) return;
         var stage = destStage(evt.to);
         if (!stage) return;
-        if (!card.cameFrom) card.cameFrom = { stage: destStage(evt.from), index: evt.oldIndex };
+        if (!card.cameFrom) card.cameFrom = { stage: destStage(evt.from), order: evt.from.savedOrder };
         var pos = form.querySelector("input[name=position]");
         if (!pos) {
             pos = document.createElement("input");
@@ -432,7 +439,14 @@ document.addEventListener("keydown", function (event) {
         if (!list) return;
         card.remove();
         if (document.querySelector('.pipeline-card[data-deal-id="' + card.getAttribute("data-deal-id") + '"]')) return;
-        list.insertBefore(card, list.children[from.index] || null);
+        // Below the nearest card that was above it and has not been moved itself.
+        // Its old index would be wrong if a card above it was moved first.
+        var above = null;
+        from.order.slice(0, from.order.indexOf(card.getAttribute("data-deal-id"))).forEach(function (id) {
+            var other = list.querySelector('.pipeline-card[data-deal-id="' + id + '"]');
+            if (other && !other.cameFrom) above = other;
+        });
+        list.insertBefore(card, above ? above.nextElementSibling : list.firstElementChild);
         window.htmx.process(card);  // htmx lets go of a card that was redrawn away
     });
 
@@ -440,6 +454,10 @@ document.addEventListener("keydown", function (event) {
         if (typeof Sortable === "undefined") return;
         document.querySelectorAll(".pipeline-card-list").forEach(function (list) {
             if (Sortable.get(list)) return;
+            // The order the server sent: a moved column comes back as a new list.
+            list.savedOrder = Array.prototype.map.call(list.children, function (card) {
+                return card.getAttribute("data-deal-id");
+            });
             Sortable.create(list, {
                 group: "pipeline",
                 animation: 150,
@@ -467,6 +485,67 @@ document.addEventListener("keydown", function (event) {
         bindLists();
     }
     document.body.addEventListener("htmx:afterSwap", bindLists);
+
+    // A redrawn column keeps its scroll position, and a card moved by keyboard
+    // stays in view with the focus on it.
+    var scrolled = {};
+    document.addEventListener("htmx:oobBeforeSwap", function (event) {
+        var list = event.detail.target.querySelector(".pipeline-card-list");
+        if (list) scrolled[event.detail.target.id] = list.scrollTop;
+    });
+    document.addEventListener("htmx:afterSettle", function () {
+        Object.keys(scrolled).forEach(function (id) {
+            var list = document.querySelector("#" + CSS.escape(id) + " .pipeline-card-list");
+            if (list) list.scrollTop = scrolled[id];
+        });
+        scrolled = {};
+        // After the message is in (see announce): it takes some of the board's height.
+        window.setTimeout(function () {
+            var menu = document.activeElement;
+            if (!menu.matches(".stage-menu:focus-visible")) return;
+            menu.closest(".pipeline-card").scrollIntoView({ block: "nearest", inline: "nearest" });
+        }, 60);
+    });
+
+    // Keys that would pick another stage while the menu is closed, and so move
+    // the deal at once, open the menu instead.
+    document.addEventListener("keydown", function (event) {
+        var menu = event.target;
+        if (!menu.matches || !menu.matches(".stage-menu") || !menu.showPicker) return;
+        if (event.ctrlKey || event.metaKey || event.altKey || event.key === " ") return;
+        if (event.key.length > 1 && !/^(Arrow|Home$|End$|Page)/.test(event.key)) return;
+        event.preventDefault();
+        menu.showPicker();
+    });
+})();
+
+// Definitions > Stages: drag a row by its handle to reorder. The hidden
+// #stage-order form saves the whole order. One save at a time: a second drag
+// waits for the answer, so a failed one can go back to an order that was saved.
+(function () {
+    var rows = document.getElementById("stage-rows");
+    var form = document.getElementById("stage-order");
+    if (!rows || typeof Sortable === "undefined" || !window.htmx) return;
+    var saved;
+    var list = Sortable.create(rows, {
+        handle: ".drag-handle",
+        animation: 150,
+        ghostClass: "sortable-ghost",
+        onEnd: function () {
+            var order = list.toArray();
+            if (order.join() === saved.join()) return;
+            list.option("disabled", true);
+            form.elements.order.value = order.join();
+            window.htmx.trigger(form, "submit");  // on success the page reloads
+        }
+    });
+    saved = list.toArray();
+    document.addEventListener("crm:put-back", function (event) {
+        if (event.detail.elt !== form) return;
+        list.sort(saved);
+        list.option("disabled", false);
+    });
+    rows.querySelectorAll(".drag-handle").forEach(function (handle) { handle.hidden = false; });
 })();
 
 // The search box in the bar (_search_box.html): htmx puts the results page's
@@ -552,5 +631,64 @@ document.addEventListener("keydown", function (event) {
         event.preventDefault();
         input.focus();
         input.select();
+    });
+})();
+
+// The filters of a list page (admin/_list.html): htmx swaps the results in, so
+// focus stays in the form. If that fails, load the page the ordinary way: it
+// shows the results, the login page or the error.
+(function () {
+    var form = document.querySelector("form.list-filters");
+    if (!form || !window.htmx) return;
+    // Back loads the page again: app.js would not run on a copy htmx kept.
+    window.htmx.config.historyCacheSize = 0;
+    window.htmx.config.refreshOnHistoryMiss = true;
+    var wasInside = false;  // focus was in the results that are being replaced
+
+    function ours(event) {
+        var request = event.detail.requestConfig;
+        return request && request.elt === form;
+    }
+    ["htmx:responseError", "htmx:sendError", "htmx:timeout"].forEach(function (name) {
+        form.addEventListener(name, function (event) {
+            event.stopPropagation();  // or the page says something was not saved
+            form.submit();
+        });
+    });
+    // While a change to a row is being saved, its answer needs that row, and the
+    // results would miss the change. So a filter waits, and one already on its
+    // way is cancelled. It is sent once everything is saved.
+    var saving = false;
+    var waiting = false;
+    form.addEventListener("htmx:confirm", function (event) {
+        if (!saving) return;
+        event.preventDefault();
+        waiting = true;
+    });
+    document.addEventListener("crm:saving", function (event) {
+        saving = event.detail;
+        if (saving && form.classList.contains("htmx-request")) {
+            waiting = true;
+            window.htmx.trigger(form, "htmx:abort");
+        } else if (!saving && waiting) {
+            waiting = false;
+            window.htmx.trigger(form, "change");
+        }
+    });
+    // Cancelled for a save, or a newer choice replaced this one.
+    form.addEventListener("htmx:sendAbort", function (event) { event.stopPropagation(); });
+    document.addEventListener("htmx:beforeSwap", function (event) {
+        if (!ours(event) || !event.detail.shouldSwap) return;
+        if (event.detail.serverResponse.indexOf('id="results"') < 0) {  // the session has ended
+            event.preventDefault();
+            form.submit();
+            return;
+        }
+        wasInside = document.getElementById("results").contains(document.activeElement);
+    });
+    document.addEventListener("htmx:afterSettle", function (event) {
+        if (!ours(event) || !wasInside) return;
+        wasInside = false;
+        if (document.activeElement === document.body) document.getElementById("results").focus();
     });
 })();

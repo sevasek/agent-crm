@@ -5,40 +5,21 @@
 <h1>Lost reasons</h1>
 <p class="muted">A lost reason is the explanation you pick when you stop pursuing a deal. <a href="{{ help_url('lost-reasons') }}" target="_blank" rel="noopener">Learn more ↗</a></p>
 <p class="muted">A reason a lead or deal can be marked lost. A disqualification is reported as disqualified, not as a sales loss.</p>
-{% if error %}<p class="error" role="alert">{{ error }}</p>{% endif %}
+<a class="btn" href="/definitions/lost-reasons/new">+ New lost reason</a>
+<div class="table-scroll">
 <table>
-    <tr>
-        <th>Name</th><th>Triggers nurture</th><th>Disqualification</th><th>Active</th><th></th>
-    </tr>
+    <tr><th>Name</th><th>Triggers nurture</th><th>Disqualification</th><th>Active</th><th></th></tr>
     {% for r in reasons %}
-    <form id="reason-edit-{{ r.id }}" method="post" action="/definitions/lost-reasons/{{ r.id }}/edit"></form>
     <tr>
-        <td><input type="text" name="name" value="{{ r.name }}" form="reason-edit-{{ r.id }}" aria-label="Name"></td>
-        <td><input type="checkbox" name="triggers_nurture" form="reason-edit-{{ r.id }}" aria-label="Triggers nurture" {% if r.triggers_nurture %}checked{% endif %}></td>
-        <td><input type="checkbox" name="is_disqualification" form="reason-edit-{{ r.id }}" aria-label="Disqualification" {% if r.is_disqualification %}checked{% endif %}></td>
-        <td><input type="checkbox" name="active" form="reason-edit-{{ r.id }}" aria-label="Active" {% if r.active %}checked{% endif %}></td>
-        <td>
-            <input type="hidden" name="csrf_token" value="{{ csrf_token }}" form="reason-edit-{{ r.id }}">
-            <button type="submit" form="reason-edit-{{ r.id }}">Save</button>
-        </td>
+        <td>{{ r.name }}</td>
+        <td>{{ "yes" if r.triggers_nurture else "no" }}</td>
+        <td>{{ "yes" if r.is_disqualification else "no" }}</td>
+        <td>{{ "yes" if r.active else "no" }}</td>
+        <td><a href="/definitions/lost-reasons/{{ r.id }}/edit" aria-label="Edit {{ r.name }}">Edit</a></td>
     </tr>
     {% else %}
     <tr><td colspan="5" class="muted">No lost reasons yet.</td></tr>
     {% endfor %}
 </table>
-
-<h2>Add a lost reason</h2>
-<form method="post" action="/definitions/lost-reasons/new">
-    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-    <div class="form-row">
-        <label for="name">Name</label>
-        <input type="text" id="name" name="name" required>
-    </div>
-    <div class="form-row">
-        <label><input type="checkbox" name="triggers_nurture"> Triggers nurture</label>
-        <label><input type="checkbox" name="is_disqualification"> Disqualification</label>
-        <label><input type="checkbox" name="active" checked> Active</label>
-    </div>
-    <button type="submit">Add lost reason</button>
-</form>
+</div>
 {% endblock %}

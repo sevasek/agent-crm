@@ -226,6 +226,8 @@ def test_a_reload_never_brings_back_old_input(logged_in_client, deal, path):
     text = logged_in_client.get(f"/crm/deals/{deal}{path}").text
     form = next(f for f in re.findall(r"<form.*?</form>", text, re.S) if 'name="was"' in f)
     assert 'autocomplete="off"' in form.split(">", 1)[0]
+    if not path:
+        assert 'autocomplete="off"' in re.search(r'<select id="deal-stage"[^>]*>', text)[0]
 
 
 @pytest.mark.parametrize("was", ["", "junk", "[1]", '{"next_action": {"a": 1}}', "[" * 100_000])
@@ -278,7 +280,7 @@ def test_board_and_list_open_the_deal_with_the_partner_second(logged_in_client, 
             assert opens.group(1) == ("Zoe" if titled else "Jane Doe")
             assert partner.group(1) == ("Jane Doe" if titled else "View partner")
             assert opens.start() < partner.start()
-    assert "<tr><th>Deal</th>" in html
+    assert '>Deal</a></th>' in html
 
 
 @pytest.mark.parametrize("came_from, returns_to", [

@@ -1,0 +1,58 @@
+{% extends "admin/_definition_form.html" %}
+{% block before %}
+{% if merge %}
+<article class="tag-merge" role="alert">
+    <p><code>{{ merge.tag }}</code> already exists ({{ merge.total }} deal{{ "s" if merge.total != 1 }}). Merge <code>{{ item.tag }}</code> ({{ item.total }} deal{{ "s" if item.total != 1 }}) into it? Every deal with <code>{{ item.tag }}</code> gets <code>{{ merge.tag }}</code> instead, and <code>{{ item.tag }}</code> is removed. <code>{{ merge.tag }}</code> keeps its description and colour.</p>
+    <form method="post" action="{{ item_url }}/rename" class="tag-row-form">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <input type="hidden" name="new_tag" value="{{ merge.tag }}">
+        <input type="hidden" name="merge" value="1">
+        <button type="submit">Merge into {{ merge.tag }}</button>
+        <a class="btn btn-secondary" href="{{ item_url }}/edit">Cancel</a>
+    </form>
+</article>
+{% endif %}
+{% endblock %}
+{% block fields %}
+    <div class="form-row">
+        <label for="tag">Tag</label>
+        {% if item %}
+        <input type="text" id="tag" value="{{ item.tag }}" disabled>
+        {% else %}
+        <input type="text" id="tag" name="tag"{{ invalid_attrs("tag") }} value="{{ form.tag }}" placeholder="e.g. missing:bond" required>
+        {% endif %}
+    </div>
+    <div class="form-row">
+        <label for="description">Description</label>
+        <input type="text" id="description" name="description" value="{{ form.description }}" placeholder="e.g. Bond not paid yet">
+    </div>
+    <div class="form-row">
+        <label for="color">Colour</label>
+        <select id="color" name="color"{{ invalid_attrs("color") }}>
+            <option value="">None</option>
+            {% for c in colors %}<option value="{{ c }}"{% if form.color == c %} selected{% endif %}>{{ c | capitalize }}</option>{% endfor %}
+        </select>
+    </div>
+{% endblock %}
+{% block after %}
+<h2>Rename, merge or delete</h2>
+{% if item.tag.startswith("campaign:") %}
+<p class="muted">This tag is campaign membership: rename or remove it on the <a href="/crm/campaigns">Campaigns</a> page.</p>
+{% else %}
+<p class="muted">Rename it to a tag that already exists to merge the two. The page asks first.</p>
+<form method="post" action="{{ item_url }}/rename">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <div class="form-row">
+        <label for="new_tag">New name</label>
+        <input type="text" id="new_tag" name="new_tag"{{ invalid_attrs("new_tag") }} value="{{ form.new_tag }}" list="tag-suggestions" required>
+        <datalist id="tag-suggestions">{% for tag in tag_defs(request) if tag != item.tag %}<option value="{{ tag }}">{% endfor %}</datalist>
+    </div>
+    <button type="submit" class="btn-secondary">Rename</button>
+</form>
+<form method="post" action="{{ item_url }}/delete">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <button type="submit" class="btn-secondary"
+            data-confirm="Delete {{ item.tag }}? It is removed from {{ item.total }} deal{{ 's' if item.total != 1 }}.">Delete</button>
+</form>
+{% endif %}
+{% endblock %}

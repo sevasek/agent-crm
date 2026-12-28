@@ -27,6 +27,12 @@ as `vX.Y.Z` and `latest`, as documented in the README.
 
 ### Added
 
+- Leads, Deals and Partners show how many there are and come in pages of 50, with
+  links that keep the filters and the sort. Leads used to show the first 50 and
+  not say so (#276).
+- Leads and Deals sort by their column headers, as Partners did, and have an
+  Updated column (Leads also Added) in place of the Sort list. The headers stay
+  in view on long lists (#286).
 - A page for each deal, `/crm/deals/{id}`: stage, card title, company, value and
   next action to change in place, Won and Lost buttons, a box to log activity,
   and the deal's details and timeline. Board cards, list rows, search and the
@@ -154,6 +160,26 @@ as `vX.Y.Z` and `latest`, as documented in the README.
   were not on the page before. A deal's pain points and goals are on the deal's
   own page. Email is a link, and a phone number that can't be dialled is shown
   as text (#287).
+- Pipeline cards are shorter, so at least five per column show at 1440x900, and
+  show the company, the value and the next action with its date. The stage
+  dropdown is now a small menu, and tags on a card have no × (use the deal page
+  or the Deals list). Columns scroll inside themselves, so their headers stay
+  visible, and show the total value and how many deals have none. The board can
+  be searched, and filtered by service, owner and due as well as by tag and
+  lost (#285).
+- The Definitions pages list plain rows, with full offer names and pitches, and
+  an Edit link to a form for that one record, as Services did. Editing one can
+  no longer lose edits to another. Delete, archive, rename and merge are on the
+  edit page (#290).
+- Stages reorder by dragging a row. The arrows still work, also without
+  JavaScript. An order that can't be saved goes back and says so (#290).
+- "Lost stage (migrated)" is no longer offered as a lost reason (migration 21).
+  `/api/v1` still records it; tick Active on it to offer it again (#309).
+- Leads, Deals and Partners: the search or filters are one line above the table
+  and apply as soon as one changes. Old links with filters still work. On Deals,
+  stage and tag are lists, and there is one Lost filter: every lost deal, and any
+  in a lost stage, which is also what `?stage=lost` now opens. Rows with nothing
+  in the sorted column come last (#286).
 - Saving the full deal form returns to the page it was opened from, not always
   the partner (#280).
 - The Partners and Leads searches, and `q` / `query` in
@@ -207,6 +233,24 @@ as `vX.Y.Z` and `latest`, as documented in the README.
 
 ### Fixed
 
+- A card dropped on a filtered board lands beside the card it was dropped by,
+  not at that number among all the cards (#285).
+- After a move by keyboard, the focus stays on the card. An arrow key on a
+  closed stage menu opens it instead of moving the deal (#285).
+- Two cards dragged out of a column go back in their old order when both moves
+  fail or are cancelled (#316).
+- The Definitions forms, Mark lost, Change lost reason and the workspace label
+  keep what was typed when they are refused, and mark the field. A new offer,
+  tag or service whose name or slug is taken is refused instead of dropping
+  what was typed, and an offer price that is not a number is an error (#301).
+- A form sent after its page expired shows what was typed and can be sent again.
+  Forms holding a secret, such as a password, get only a message (#301).
+- The leads list, on the page and in `GET /api/v1/leads`, looks up tags, fit and
+  notes for the rows it returns, not for every lead: about 0.3 seconds instead
+  of 27 with 35,000 leads. Results and order are the same (#276).
+- An empty list says whether there are no records, none open, or none that match
+  the filters, with a link that clears them (#286).
+- A failed tag removal on the Leads and Deals lists names the record (#316).
 - Saving a deal without touching its value keeps the cents, and the deal and
   lead convert forms accept them. A value that is not a number is refused with
   a message; the edit form used to ignore it and the new deal form failed (#304).

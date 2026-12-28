@@ -5,99 +5,25 @@
 <h1>Offers</h1>
 <p class="muted">An offer is the price and the short pitch for a service that you use on a call. <a href="{{ help_url('offers') }}" target="_blank" rel="noopener">Learn more ↗</a></p>
 <p class="muted">A priced package attached to a service.</p>
-{% if error %}<p class="error">{{ error }}</p>{% endif %}
+<a class="btn" href="/definitions/offers/new">+ New offer</a>
 <div class="table-scroll">
-<table class="wide-form-table">
-    <tr>
-        <th>Name</th><th>Service</th><th class="num">Price</th><th>Currency</th>
-        <th>Description</th><th>Pitch</th><th>Proof</th><th>Anchor</th>
-        <th>Default</th><th>Active</th><th style="min-width:9rem;">In use</th><th></th>
-    </tr>
+<table class="definition-table">
+    <tr><th>Name</th><th>Service</th><th class="num">Price</th><th>Pitch</th><th>Default</th><th>Active</th><th>In use</th><th></th></tr>
     {% for o in offers %}
-    <form id="offer-edit-{{ o.id }}" method="post" action="/definitions/offers/{{ o.id }}/edit"></form>
     <tr>
-        <td><input type="text" name="name" value="{{ o.name }}" form="offer-edit-{{ o.id }}" aria-label="Name"></td>
-        <td>
-            <select name="service_id" form="offer-edit-{{ o.id }}" aria-label="Service">
-                <option value="">— none —</option>
-                {% for s in services %}
-                <option value="{{ s.id }}" {% if o.service_id == s.id %}selected{% endif %}>{{ s.name }}</option>
-                {% endfor %}
-            </select>
-        </td>
-        <td class="num"><input type="number" name="price" step="0.01" min="0" value="{% if o.price is not none %}{{ o.price }}{% endif %}" form="offer-edit-{{ o.id }}" aria-label="Price"></td>
-        <td><input type="text" name="currency" value="{{ o.currency }}" form="offer-edit-{{ o.id }}" size="4" aria-label="Currency"></td>
-        <td><input type="text" name="description" value="{{ o.description or '' }}" form="offer-edit-{{ o.id }}" aria-label="Description"></td>
-        <td><input type="text" name="pitch" value="{{ o.pitch or '' }}" form="offer-edit-{{ o.id }}" aria-label="Pitch"></td>
-        <td><input type="text" name="proof_point" value="{{ o.proof_point or '' }}" form="offer-edit-{{ o.id }}" aria-label="Proof point"></td>
-        <td><input type="text" name="price_anchor" value="{{ o.price_anchor or '' }}" form="offer-edit-{{ o.id }}" aria-label="Price anchor"></td>
-        <td><input type="checkbox" name="is_default" form="offer-edit-{{ o.id }}" aria-label="Default" {% if o.is_default %}checked{% endif %}></td>
-        <td><input type="checkbox" name="active" form="offer-edit-{{ o.id }}" aria-label="Active" {% if o.active %}checked{% endif %}></td>
+        <td class="wrap">{{ o.name }}{% if o.description %}<div class="muted">{{ o.description }}</div>{% endif %}</td>
+        <td>{{ service_names.get(o.service_id, "—") }}</td>
+        {% set price = format_money(o.price, o.currency) %}
+        <td class="num">{{ price or "—" }}{% if o.price_anchor and o.price_anchor != price %}<div class="muted">{{ o.price_anchor }}</div>{% endif %}</td>
+        <td class="wrap">{{ o.pitch or "—" }}{% if o.proof_point %}<div class="muted">{{ o.proof_point }}</div>{% endif %}</td>
+        <td>{{ "yes" if o.is_default else "no" }}</td>
+        <td>{{ "yes" if o.active else "no" }}</td>
         <td>{% set usage_id = o.id %}{% include "admin/_definition_usage.html" %}</td>
-        <td>
-            <input type="hidden" name="csrf_token" value="{{ csrf_token }}" form="offer-edit-{{ o.id }}">
-            <button type="submit" form="offer-edit-{{ o.id }}">Save</button>
-        </td>
+        <td><a href="/definitions/offers/{{ o.id }}/edit" aria-label="Edit {{ o.name }}">Edit</a></td>
     </tr>
     {% else %}
-    <tr><td colspan="12" class="muted">No offers yet — add one below.</td></tr>
+    <tr><td colspan="8" class="muted">No offers yet.</td></tr>
     {% endfor %}
 </table>
 </div>
-
-<h2>Add an offer</h2>
-<form method="post" action="/definitions/offers/new">
-    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-    <div class="form-row">
-        <label for="name">Name</label>
-        <input type="text" id="name" name="name" placeholder="e.g. Discovery Session" required>
-    </div>
-    <div class="form-row">
-        <label for="service_id">Service</label>
-        <select id="service_id" name="service_id">
-            <option value="">— none —</option>
-            {% for s in services %}
-            <option value="{{ s.id }}">{{ s.name }}</option>
-            {% endfor %}
-        </select>
-    </div>
-    <div class="form-row">
-        <label for="price">Price</label>
-        <input type="number" id="price" name="price" step="0.01" min="0" placeholder="350">
-    </div>
-    <div class="form-row">
-        <label for="currency">Currency</label>
-        <input type="text" id="currency" name="currency" value="{{ user.currency }}">
-    </div>
-    <div class="form-row">
-        <label for="description">Description</label>
-        <input type="text" id="description" name="description" placeholder="Discovery / deposit.">
-    </div>
-    <div class="form-row">
-        <label for="pitch">Pitch (your 30-second open)</label>
-        <input type="text" id="pitch" name="pitch" placeholder="e.g. A paid discovery session to map where time is leaking">
-    </div>
-    <div class="form-row">
-        <label for="proof_point">Proof point</label>
-        <input type="text" id="proof_point" name="proof_point" placeholder="e.g. Saved a retail centre 10 hrs/week">
-    </div>
-    <div class="form-row">
-        <label for="price_anchor">Price anchor</label>
-        <input type="text" id="price_anchor" name="price_anchor" placeholder="e.g. {{ 350|money }} — filled from price if blank">
-    </div>
-    <div class="form-row">
-        <label><input type="checkbox" name="is_default"> Default for new deals</label>
-        <label><input type="checkbox" name="active" checked> Active</label>
-    </div>
-    <button type="submit">Add offer</button>
-</form>
-
-<h2>Delete an offer</h2>
-<p class="muted">Only an offer no deal currently uses can be deleted.</p>
-{% for o in offers %}
-<form method="post" action="/definitions/offers/{{ o.id }}/delete" style="display:inline;">
-    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-    <button type="submit" class="btn-secondary" data-confirm="Delete this offer?">Delete {{ o.name }}</button>
-</form>
-{% endfor %}
 {% endblock %}

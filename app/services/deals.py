@@ -9,6 +9,8 @@ from app.services.deal_tags import (
 from app.services.actor import current_actor
 from app.services.activities import insert_activity, log_activity, log_system_activity
 from app.services.catalog import get_service
+from app.services.list_order import sort_rows
+from app.services.matching import fold
 from app.services.partners import get_partner
 from app.services.nurture import SENT as NURTURE_SENT, SKIPPED as NURTURE_SKIPPED, enroll_partner_in_nurture
 from app.services.nurture import is_configured as nurture_configured
@@ -463,13 +465,16 @@ def list_deals(stage: str = None, partner_id: int = None, owner_key: str = None,
     record_type = type if type in ("opportunity", "lead", "all") else "opportunity"
     # LEFT JOIN so a lead with a null partner/service is not dropped (§5.8).
     query = """
-        SELECT deals.*, partners.name AS partner_name, services.name AS service_name,
+        SELECT deals.*, partners.name AS partner_name, partners.email AS partner_email,
+               partners.phone AS partner_phone, company.name AS partner_company,
+               services.name AS service_name,
                services.slug AS service_slug,
                lost_reasons.name AS lost_reason_name,
                lost_reasons.is_disqualification AS is_disqualification,
                offers.name AS offer_name
         FROM deals
         LEFT JOIN partners ON partners.id = deals.partner_id
+        LEFT JOIN partners company ON company.id = partners.parent_id
         LEFT JOIN services ON services.id = deals.service_id
         LEFT JOIN lost_reasons ON lost_reasons.id = deals.lost_reason_id
         LEFT JOIN offers ON offers.id = deals.offer_id
@@ -528,6 +533,35 @@ def list_deals(stage: str = None, partner_id: int = None, owner_key: str = None,
     deal_fields.attach_custom_fields(deals)
     from app.services.deal_outcome import attach_outcomes
     return attach_outcomes(deals)
+
+
+# Sort of the deals list -> whether it runs high to low, unless asked otherwise.
+DEAL_SORTS = {
+    "updated": True, "value": True, "deal": False, "service": False,
+    "stage": False, "tags": False, "next_action": False,
+}
+
+
+def sort_deals(deals, sort, descending) -> list:
+    """Deals from `list_deals` in the order of one of DEAL_SORTS."""
+    if sort == "stage":
+        places = {s["key"]: n for n, s in enumerate(pipeline_stages.list_stages())}
+    value = {
+        "updated": lambda d: d["updated_at"],
+        "value": lambda d: d["value_estimate"],
+        "deal": lambda d: fold(d.get("card_title") or d["partner_name"]),
+        "service": lambda d: fold(d["service_name"]),
+        "stage": lambda d: places.get(d["stage"]),
+        "tags": lambda d: ", ".join(d["tags"]),
+        "next_action": lambda d: d["next_action_date"],
+    }[sort]
+    return sort_rows(deals, value, descending)
+
+
+def has_records(record_type) -> bool:
+    """Whether there is any deal ("opportunity") or lead, lost ones included."""
+    with get_db() as db:
+        return db.execute("SELECT 1 FROM deals WHERE type = ? LIMIT 1", (record_type,)).fetchone() is not None
 
 
 def open_record_counts(column: str) -> dict:

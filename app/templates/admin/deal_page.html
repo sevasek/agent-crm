@@ -20,7 +20,7 @@
             <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
             <input type="hidden" name="next" value="deal">
             <label for="deal-stage">Stage</label>
-            <select id="deal-stage" name="stage" {{ swap() }} hx-include="closest form" hx-trigger="change" data-autosubmit>
+            <select id="deal-stage" autocomplete="off" name="stage" {{ swap() }} hx-include="closest form" hx-trigger="change" data-autosubmit>
                 {% for s in stages %}
                 <option value="{{ s.key }}"{% if deal.stage == s.key %} selected{% endif %}>{{ s.label }}</option>
                 {% endfor %}

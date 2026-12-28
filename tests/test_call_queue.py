@@ -235,7 +235,7 @@ def test_calls_page_empty_state(logged_in_client):
     resp = logged_in_client.get("/actions/calls")
     assert resp.status_code == 200
     assert "Today's calls" in resp.text
-    assert "No qualified deals with a phone number" in resp.text
+    assert "No Qualified deals with a phone number" in resp.text
     assert 'href="/actions/calls"' in resp.text  # nav link
 
 

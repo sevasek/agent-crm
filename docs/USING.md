@@ -29,13 +29,17 @@ A **deal** is a lead you have decided to pursue. It belongs to one partner and o
 - **Tags** — every tag with its description, colour and how many deals have it. Add a tag, change its description or colour, rename it, or delete it from every deal (the page asks first and says how many deals). Renaming a tag to one that already exists merges them: the page asks first, and a deal that had both keeps one. A tag typed on a deal or lead that is not on the list yet is added with no description. The Tags box on the deal and lead forms suggests the tags on this list as you type. On an upgrade, tags already on deals are added, and tags starting with `missing:` get yellow.
 - **Lost reasons** — the list you pick from when a deal is lost. "Not now" can also notify your nurture tool, if you have set one up. Tick Disqualification when that reason should show as disqualified rather than lost. A new install includes a Disqualified reason with that tick on.
 - **ICP** — fit rules. Each matching rule adds the points you gave it. There is no pass mark. You, or your agent, decide. A rule can also award points when the company has a tag, or when the lead itself has a tag. Pick Company has tag or Lead or deal has tag, operator has_tag, and the tag (for example google-ads). One rule per tag. A rule can also use a company metric (for example google-rating at least 4.5, or google-review-count up by 20 over 90 days). The readings live on the company page, each with the time it was captured. A person uses their company's readings.
-- **Settings** — your password and the keys an agent or an import uses. Under Workspace, choose what a company is called here, such as Organisation or Family. That applies to everyone.
+- **Settings** — your password, your currency, and the keys an agent or an import uses. Amounts show in the currency you choose; changing it does not convert them. An offer keeps its own currency. Under Workspace, choose what a company is called here, such as Organisation or Family. That applies to everyone.
 
-A new install starts with seven stages: New, Contacted, Qualified, Nurture, Proposal, Won, and Lost. You can rename them. It does not start with your services, offers, or fit rules. You add those.
+A new install starts with seven stages: New, Contacted, Qualified, Nurture, Proposal, Won, and Lost. You can rename them, and every page then shows the new name, including older entries on a timeline. It does not start with your services, offers, or fit rules. You add those.
 
 ## Follow-ups
 
 A deal can have a next step and a date. When that date is today or earlier, the deal shows as due. Once a day the CRM writes a note on the timeline for each one that is due. Lost deals are skipped. "Today" uses the timezone chosen when the CRM was installed.
+
+## Dates and times
+
+Something from the last day shows as "2 hours ago". Older entries show the date, such as "27 Dec", with the year when it is not this year. Hover to see the full date and time, in the timezone chosen when the CRM was installed. A follow-up date or a deadline is a plain date and is the same in every timezone.
 
 ## The call list
 

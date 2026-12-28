@@ -26,23 +26,23 @@
 {% endif %}
 {% if tag_error %}<p class="error">{{ tag_error }}</p>{% endif %}
 <table>
-    <tr><th>Partner</th><th>Service</th><th>Type</th><th>Stage</th><th>Tags</th><th>Value</th><th>Next action</th><th></th></tr>
+    <tr><th>Partner</th><th>Service</th><th>Type</th><th>Stage</th><th>Tags</th><th class="num">Value</th><th>Next action</th><th></th></tr>
     {% for d in deals %}
     <tr>
         <td>{% if d.partner_id %}<a href="/contacts/partners/{{ d.partner_id }}">{{ d.partner_name }}</a>{% else %}<span class="muted">—</span>{% endif %}</td>
         <td>{% if d.card_title %}<strong>{{ d.card_title }}</strong> · {% endif %}{{ d.service_name }}{% if d.parent_deal_id %}<div class="muted">follow-on of #{{ d.parent_deal_id }}</div>{% endif %}</td>
         <td>{% set record = d %}{% include "admin/_record_badges.html" %}</td>
-        <td><span class="pill">{{ d.stage }}</span></td>
+        <td><span class="pill pill-stage">{{ d.stage|stage_label }}</span></td>
         <td>
             {% for tag in d.tags %}
             {% set tag_deal_id = d.id %}{% set tag_on = current_tag == tag %}{% set tag_href = "/crm/deals?tag=" ~ tag ~ ("&stage=" ~ current_stage if current_stage else "") %}{% include "admin/_deal_tag.html" %}
             {% endfor %}
         </td>
-        <td>{% if d.value_estimate %}${{ "%.0f"|format(d.value_estimate) }}{% endif %}</td>
+        <td class="num">{% if d.value_estimate %}{{ d.value_estimate|money }}{% endif %}</td>
         <td>
             {% if d.due_status == "overdue" %}<span class="pill pill-overdue">overdue{% if d.days_overdue %} {{ d.days_overdue }}d{% endif %}</span>
             {% elif d.due_status == "due" %}<span class="pill pill-due">due today</span>{% endif %}
-            {{ d.next_action or "" }}{% if d.next_action_date %} ({{ (d.next_action_date or "")[:10] }}){% endif %}
+            {{ d.next_action or "" }}{% if d.next_action_date %} ({{ d.next_action_date|day }}){% endif %}
         </td>
         <td><a href="/crm/deals/{{ d.id }}/edit">Edit</a></td>
     </tr>

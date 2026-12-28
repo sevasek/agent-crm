@@ -2,6 +2,8 @@
 {% block title %}{{ partner.name }} — crm{% endblock %}
 {% block main_class %}container container-wide{% endblock %}
 {% block content %}
+{# A reading given as a date alone is stored as midnight UTC: show that date, unshifted. #}
+{% macro captured(value) %}{{ value|day if value.endswith("T00:00:00") else value|when }}{% endmacro %}
 {% import "admin/_next_action_date.html" as next_action_date %}
 <h1>{{ partner.name }} <span class="pill">{{ org_words(request).lower if partner.is_company else "person" }}</span></h1>
 <p class="muted">
@@ -45,7 +47,7 @@
         <td>{% if m.numeric_value is not none %}{{ m.numeric_value }}{% endif %}</td>
         <td>{{ m.text_value or "" }}</td>
         <td>{{ m.source }}</td>
-        <td>{{ m.captured_at }}</td>
+        <td>{{ captured(m.captured_at) }}</td>
     </tr>
     {% endfor %}
 </table>
@@ -62,7 +64,7 @@
         <td>{% if m.numeric_value is not none %}{{ m.numeric_value }}{% endif %}</td>
         <td>{{ m.text_value or "" }}</td>
         <td>{{ m.source }}</td>
-        <td>{{ m.captured_at }}</td>
+        <td>{{ captured(m.captured_at) }}</td>
     </tr>
     {% endfor %}
 </table>
@@ -102,7 +104,7 @@
         <td>{% if m.numeric_value is not none %}{{ m.numeric_value }}{% endif %}</td>
         <td>{{ m.text_value or "" }}</td>
         <td>{{ m.source }}</td>
-        <td>{{ m.captured_at }}</td>
+        <td>{{ captured(m.captured_at) }}</td>
     </tr>
     {% endfor %}
 </table>
@@ -117,7 +119,7 @@
         <td><a href="/contacts/partners/{{ c.id }}">{{ c.name }}</a></td><td>{{ c.title or "" }}</td><td>{{ c.email or "" }}</td>
         <td>
             {% for d in people_deals.get(c.id, []) %}
-            <a href="/crm/deals/{{ d.id }}/edit">{% if d.card_title %}{{ d.card_title }} · {% endif %}{{ d.service_name }}</a> <span class="pill">{{ d.stage }}</span>{% if not loop.last %} · {% endif %}
+            <a href="/crm/deals/{{ d.id }}/edit">{% if d.card_title %}{{ d.card_title }} · {% endif %}{{ d.service_name }}</a> <span class="pill pill-stage">{{ d.stage|stage_label }}</span>{% if not loop.last %} · {% endif %}
             {% else %}<span class="muted">—</span>{% endfor %}
         </td>
     </tr>
@@ -128,8 +130,8 @@
 {% for a in people_activities %}
 <div class="activity">
     <span class="pill">{{ a.type }}</span>
-    <a href="/contacts/partners/{{ a.partner_id }}">{{ a.partner_name }}</a>: {{ a.display_body or a.body or "" }}
-    <div class="meta">{{ a.occurred_at }}</div>
+    <a href="/contacts/partners/{{ a.partner_id }}">{{ a.partner_name }}</a>: {{ a|activity_text }}
+    <div class="meta">{{ a.occurred_at|when }}</div>
 </div>
 {% endfor %}
 {% endif %}
@@ -143,8 +145,8 @@
     <tr>
         <td><a href="/crm/leads/{{ l.id }}">{{ l.company_name or l.contact_name or l.name or ("Lead #" ~ l.id) }}</a></td>
         <td>{{ l.service_name or "" }}</td>
-        <td><span class="pill">{{ l.stage }}</span></td>
-        <td>{{ l.next_action or "" }}{% if l.next_action_date %} <span class="muted">{{ l.next_action_date[:10] }}</span>{% endif %}</td>
+        <td><span class="pill pill-stage">{{ l.stage|stage_label }}</span></td>
+        <td>{{ l.next_action or "" }}{% if l.next_action_date %} <span class="muted">{{ l.next_action_date|day }}</span>{% endif %}</td>
     </tr>
     {% endfor %}
 </table>
@@ -153,8 +155,8 @@
 <h2>Deals</h2>
 {% for d in deals %}
 <div class="deal-card">
-    <strong>{% if d.card_title %}{{ d.card_title }} · {% endif %}{{ d.service_name }}</strong> — {% set record = d %}{% include "admin/_record_badges.html" %} <span class="pill">{{ d.stage }}</span>
-    {% if d.value_estimate %}· ${{ "%.0f"|format(d.value_estimate) }}{% endif %}
+    <strong>{% if d.card_title %}{{ d.card_title }} · {% endif %}{{ d.service_name }}</strong> — {% set record = d %}{% include "admin/_record_badges.html" %} <span class="pill pill-stage">{{ d.stage|stage_label }}</span>
+    {% if d.value_estimate %}· {{ d.value_estimate|money }}{% endif %}
     {% if d.offer_name %}· {{ d.offer_name }}{% endif %}
     {% if d.owner_key %}· owner {{ d.owner_key }}{% endif %}
     {% for tag in d.tags %}
@@ -221,8 +223,8 @@
 </form>
 {% for a in activities %}
 <div class="activity">
-    <span class="pill">{{ a.type }}</span> {{ a.display_body or a.body or "" }}
-    <div class="meta">{{ a.occurred_at }}</div>
+    <span class="pill">{{ a.type }}</span> {{ a|activity_text }}
+    <div class="meta">{{ a.occurred_at|when }}</div>
 </div>
 {% else %}
 <p class="muted">No activity yet.</p>

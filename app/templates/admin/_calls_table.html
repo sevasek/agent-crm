@@ -5,7 +5,7 @@
         <th>Partner</th>
         <th>Phone</th>
         <th>Service</th>
-        <th>Value</th>
+        <th class="num">Value</th>
         <th>Score</th>
         <th>Next</th>
         <th></th>
@@ -20,9 +20,9 @@
                data-call-tap="/actions/deals/{{ d.id }}/call-tel" data-csrf="{{ csrf_token }}">{{ d.partner_phone }}</a>
         </td>
         <td>{{ d.service_name }}</td>
-        <td>{% if d.value_estimate %}${{ "%.0f"|format(d.value_estimate) }}{% endif %}</td>
+        <td class="num">{% if d.value_estimate %}{{ d.value_estimate|money }}{% endif %}</td>
         <td class="score">{{ d.score }}/{{ score_max }}</td>
-        <td>{{ d.next_action or "" }}{% if d.next_action_date %} ({{ d.next_action_date }}){% endif %}</td>
+        <td>{{ d.next_action or "" }}{% if d.next_action_date %} ({{ d.next_action_date|day }}){% endif %}</td>
         <td><a class="btn btn-secondary" href="/actions/deals/{{ d.id }}/call">Call view</a></td>
         <td>
             <form method="post" action="/actions/deals/{{ d.id }}/call-outcome" class="call-outcome-form"
@@ -42,7 +42,7 @@
         </td>
     </tr>
     {% else %}
-    <tr><td colspan="9" class="muted">{% if campaign_slug %}No callable opportunities in this campaign. A lead you can't call doesn't belong on this list.{% else %}No qualified deals with a phone number. A lead you can't call doesn't belong on this list.{% endif %}</td></tr>
+    <tr><td colspan="9" class="muted">{% if campaign_slug %}No callable opportunities in this campaign. A lead you can't call doesn't belong on this list.{% else %}No {{ pool_labels|join(" or ") }} deals with a phone number. A lead you can't call doesn't belong on this list.{% endif %}</td></tr>
     {% endfor %}
 </table>
 </div>

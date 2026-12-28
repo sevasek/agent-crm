@@ -6,10 +6,10 @@ import pytest
 from app.services.auth import generate_csrf_token
 from app.services.catalog import create_service, get_service_by_slug
 from app.services.deals import create_deal, get_deal, list_deals, set_deal_stage
-from app.services.delegated_tasks import complete_task, get_task, list_tasks
+from app.services.delegated_tasks import complete_task, create_task, get_task, list_tasks
 from app.services.offers import create_offer
 from app.services.partners import create_partner
-from app.services.pipeline_stages import create_stage
+from app.services.pipeline_stages import create_stage, update_stage
 from app.services.stage_automations import (
     automation_source,
     create_automation,
@@ -433,3 +433,35 @@ def test_automations_page_requires_login(client, db):
     resp = client.get("/definitions/automations", follow_redirects=False)
     assert resp.status_code == 303
     assert resp.headers["location"] == "/auth/login?next=%2Fdefinitions%2Fautomations"
+
+
+def _prep_automation():
+    create_stage("in_review", "In review", position=20)
+    return _kickoff(name="Prep", stage_key="in_review", actions=[{
+        "type": "delegated_task", "owner": "agent",
+        "title": "Prep for {stage}", "brief": "Now in {stage}.",
+    }])
+
+
+def test_stage_placeholder_uses_the_current_label(db):
+    services, _offer, _other = _catalog()
+    _prep_automation()
+    update_stage("in_review", label="Discovery")
+    _partner, deal_id = _deal(services)
+    set_deal_stage(deal_id, "in_review")
+    task = list_tasks(deal_id=deal_id)[0]
+    assert (task["title"], task["brief"]) == ("Prep for Discovery", "Now in Discovery.")
+
+    # A rename leaves the existing task as it was written.
+    update_stage("in_review", label="Scoping")
+    assert list_tasks(deal_id=deal_id)[0]["title"] == "Prep for Discovery"
+
+
+def test_open_task_titled_with_the_stage_key_is_not_duplicated(db):
+    """Tasks made before {stage} meant the label carry the key."""
+    services, _offer, _other = _catalog()
+    _prep_automation()
+    _partner, deal_id = _deal(services)
+    create_task(deal_id, "Prep for in_review", owner="agent", status="delegated")
+    set_deal_stage(deal_id, "in_review")
+    assert [t["title"] for t in list_tasks(deal_id=deal_id)] == ["Prep for in_review"]

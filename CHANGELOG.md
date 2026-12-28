@@ -121,6 +121,11 @@ as `vX.Y.Z` and `latest`, as documented in the README.
 
 ### Changed
 
+- Times in the web UI read "2 hours ago" for the last day, then "27 Dec" (with
+  the year when it isn't this year). Hovering shows the full time in the
+  install's timezone (`TZ`) instead of raw UTC. Date-only values such as a
+  follow-up date are never converted. The API still returns stored values
+  (part of #292).
 - The open-deal duplicate check (`POST /api/v1/deals`, lead ingest, client
   import, lead convert) compares the card title when a title field is
   defined, so one partner can have several open deals for a service, one
@@ -142,6 +147,15 @@ as `vX.Y.Z` and `latest`, as documented in the README.
 
 ### Fixed
 
+- A renamed stage shows its new label everywhere in the web UI: the deals
+  list, partner, deal, campaign, call and automation pages, and stage changes
+  on a timeline. Stored history and the API keep the stage key. `{stage}` in
+  an automation's task title or brief is now the label too; existing tasks
+  keep their text. Stage pills show the label exactly as typed (#277).
+- Amounts use Settings → Currency, with thousands separators (`€25,000`), and
+  are right-aligned in tables. Forms name the currency's code. An offer added
+  in the web UI starts in that currency, and a price anchor filled from the
+  price uses the offer's own currency instead of always `$` (#278).
 - A rejected form comes back with everything you typed. The deal forms lost
   most fields on an invalid tag, parent, offer, service or custom field, and
   the lead edit, lead convert, partner, service and partner reading forms had

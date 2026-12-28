@@ -10,7 +10,7 @@
         <div class="pipeline-card-head">
             <a class="pipeline-card-title" title="{{ name }}" href="/crm/deals/{{ d.id }}">{{ name }}</a>
             {% if d.active %}
-            <form method="post" action="/crm/deals/{{ d.id }}/stage" class="stage-form">
+            <form method="post" action="/crm/deals/{{ d.id }}/stage" class="stage-form" autocomplete="off">
                 <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
                 <input type="hidden" name="next" value="pipeline">
                 {% for filter, value in filters.items() %}<input type="hidden" name="{{ filter }}" value="{{ value }}">{% endfor %}

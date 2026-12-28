@@ -54,6 +54,8 @@ def deals(logged_in_client):
 def test_card_shows_company_value_and_next_action(logged_in_client, deals):
     html = _board(logged_in_client)
     text = _column(html, "new")
+    # Firefox refills a reloaded form, so an old stage would pass for the saved one.
+    assert 'class="stage-form" autocomplete="off"' in html
     for shown in ("Acme Dental", "$1,000.50", "overdue 3d", "Send the proposal", "vip"):
         assert shown in text
     due = operator_today() - timedelta(days=3)

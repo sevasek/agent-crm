@@ -8,6 +8,7 @@ Every tag is also a row in `tags` (description, pill colour). Applying a
 tag never fails for want of a definition: every write to deal_tags goes
 through `define_tags`, which adds a blank one.
 """
+import json
 import re
 from datetime import datetime, timezone
 
@@ -149,11 +150,10 @@ def tags_for_deals(deal_ids) -> dict:
     ids = [int(i) for i in deal_ids if i]
     if not ids:
         return {}
-    placeholders = ",".join("?" * len(ids))
     with get_db() as db:
         rows = db.execute(
-            f"SELECT deal_id, tag FROM deal_tags WHERE deal_id IN ({placeholders}) ORDER BY tag",
-            ids,
+            "SELECT deal_id, tag FROM deal_tags WHERE deal_id IN (SELECT value FROM json_each(?)) ORDER BY tag",
+            (json.dumps(ids),),  # one parameter: SQLite limits how many a query can have
         ).fetchall()
     grouped = {deal_id: [] for deal_id in ids}
     for row in rows:

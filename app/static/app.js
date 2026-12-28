@@ -522,3 +522,42 @@ document.addEventListener("keydown", function (event) {
         input.select();
     });
 })();
+
+// The filters of a list page (admin/_list.html): htmx swaps the results in, so
+// focus stays in the form. If that fails, load the page the ordinary way: it
+// shows the results, the login page or the error.
+(function () {
+    var form = document.querySelector("form.list-filters");
+    if (!form || !window.htmx) return;
+    // Back loads the page again: app.js would not run on a copy htmx kept.
+    window.htmx.config.historyCacheSize = 0;
+    window.htmx.config.refreshOnHistoryMiss = true;
+    var wasInside = false;  // focus was in the results that are being replaced
+
+    function ours(event) {
+        var request = event.detail.requestConfig;
+        return request && request.elt === form;
+    }
+    ["htmx:responseError", "htmx:sendError", "htmx:timeout"].forEach(function (name) {
+        form.addEventListener(name, function (event) {
+            event.stopPropagation();  // or the page says something was not saved
+            form.submit();
+        });
+    });
+    // A newer choice replaced this one.
+    form.addEventListener("htmx:sendAbort", function (event) { event.stopPropagation(); });
+    document.addEventListener("htmx:beforeSwap", function (event) {
+        if (!ours(event) || !event.detail.shouldSwap) return;
+        if (event.detail.serverResponse.indexOf('id="results"') < 0) {  // the session has ended
+            event.preventDefault();
+            form.submit();
+            return;
+        }
+        wasInside = document.getElementById("results").contains(document.activeElement);
+    });
+    document.addEventListener("htmx:afterSettle", function (event) {
+        if (!ours(event) || !wasInside) return;
+        wasInside = false;
+        if (document.activeElement === document.body) document.getElementById("results").focus();
+    });
+})();

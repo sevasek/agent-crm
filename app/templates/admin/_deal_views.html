@@ -1,6 +1,6 @@
 {# Board | List: the pipeline and the deals list show the same deals. Set `view` to "board" or "list". Keeps the tag and lost filters. #}
 {% set view_query = {"tag": current_tag, "lost": "1" if current_lost else ""} | dictsort | selectattr(1) | list | urlencode %}
-<nav class="view-switch" aria-label="Deal view">
+<nav class="view-switch" aria-label="Deal view" id="deal-views">
     <a href="/crm/pipeline{{ '?' ~ view_query if view_query }}"{% if view == "board" %} aria-current="page"{% endif %}>Board</a>
     <a href="/crm/deals{{ '?' ~ view_query if view_query }}"{% if view == "list" %} aria-current="page"{% endif %}>List</a>
 </nav>

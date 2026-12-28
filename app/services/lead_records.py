@@ -4,7 +4,7 @@ from datetime import date, datetime, timezone
 from urllib.parse import urlsplit, urlunsplit
 
 from app.database import get_db
-from app.services.activities import list_activities_for_deal, log_activity
+from app.services.activities import insert_activity, list_activities_for_deal, log_activity
 from app.services.auth import clean_owner_key, sanitize_text
 from app.services.catalog import get_service, get_service_by_slug
 from app.services import deal_fields
@@ -14,7 +14,9 @@ from app.services.deal_tags import (
 from app.services.deals import (
     get_deal,
     get_open_deal_for_partner_service,
-    mark_lost,
+    nurture_lost,
+    set_deal_stage,
+    write_lost,
 )
 from app.services.icp import (
     MATCHABLE_FIELDS, build_matchable_row, criterion_display, list_criteria, score_fit,
@@ -714,7 +716,11 @@ def convert_lead(
     offer_id=None, next_action=None, next_action_date=None, owner=None,
     owner_key=None, note="", priority=None,
 ):
-    """Returns (result_dict, None) or (None, error, extra)."""
+    """Returns (result_dict, None) or (None or details, error).
+
+    The lead becomes a deal in the default stage. Another `stage` is then an
+    ordinary move, with its close date, webhook and automations.
+    """
     lead = get_deal(lead_id)
     if not lead or lead.get("type") != "lead":
         return None, "not_a_lead"
@@ -750,7 +756,6 @@ def convert_lead(
     if other:
         return {"deal_id": other["id"]}, "duplicate_open_opportunity"
     _copy_lead_to_partner(partner, lead)
-    target_stage = stage if stage and pipeline_stages.get_stage(stage) else pipeline_stages.default_stage_key()
     now = _now()
     owner_value = clean_owner_key(owner_key if owner_key not in (None, "") else owner)
     offer_value = offer_id if offer_id and get_offer(offer_id) else lead.get("offer_id")
@@ -770,7 +775,7 @@ def convert_lead(
                    updated_at = ?
                WHERE id = ?""",
             (
-                partner["id"], service["id"], now, target_stage,
+                partner["id"], service["id"], now, pipeline_stages.default_stage_key(),
                 value_estimate, expected_close,
                 _clean_int(probability, minimum=0, maximum=100) if probability is not None else None,
                 _clean_int(priority, minimum=0, maximum=3) if priority is not None else None,
@@ -800,6 +805,8 @@ def convert_lead(
     if note:
         body += f" {sanitize_text(note, max_len=2000, allow_newlines=True)}"
     activity_id = log_activity(partner["id"], "system", body, deal_id=lead_id)
+    if stage:
+        set_deal_stage(lead_id, stage)
     opportunity = get_deal(lead_id)
     return {
         "opportunity": opportunity,
@@ -810,7 +817,28 @@ def convert_lead(
 
 
 def merge_leads(target_id: int, source_ids):
-    """Fill-empty + move children; sources become lost with merged_into_id."""
+    """Fill-empty + move children; sources become lost with merged_into_id.
+
+    All or nothing, and it holds the write lock from the first check to the last
+    write, so two merges of the same leads can't both pass the checks.
+    """
+    with get_db() as db:
+        db.execute("BEGIN IMMEDIATE")
+        result, error = _merge_leads(db, target_id, source_ids)
+        if error:
+            return result, error
+        db.commit()
+    # After the commit: these can call a webhook and write on their own connection.
+    for source in result["sources"]:
+        nurture_lost(source, result["reason"])
+    return {
+        "target": get_deal(target_id), "merged_ids": [s["id"] for s in result["sources"]],
+    }, None
+
+
+def _merge_leads(db, target_id, source_ids):
+    """`merge_leads` inside its transaction. `get_deal` and the other reads use their
+    own connection: they see what was committed before it, not what `db` has written."""
     if not source_ids or len(source_ids) > 10:
         return None, "invalid_merge"
     target = get_deal(target_id)
@@ -845,7 +873,8 @@ def merge_leads(target_id: int, source_ids):
         return None, "invalid_merge"
     # Resolve the merge lost reason before any writes: if it was renamed or
     # deleted, fail up front rather than after children already moved.
-    if not resolve_lost_reason(lost_reason="Duplicate"):
+    reason = resolve_lost_reason(lost_reason="Duplicate")
+    if not reason:
         return None, "invalid_lost_reason"
     sources.sort(key=lambda r: (r.get("created_at") or "", r["id"]))
     fill_keys = list(LEAD_WRITE_FIELDS) + [
@@ -867,57 +896,38 @@ def merge_leads(target_id: int, source_ids):
     if updates:
         updates["updated_at"] = _now()
         set_clause = ", ".join(f"{k} = ?" for k in updates)
-        with get_db() as db:
-            db.execute(
-                f"UPDATE deals SET {set_clause} WHERE id = ?",
-                list(updates.values()) + [target_id],
-            )
-            db.commit()
-        target = get_deal(target_id)
-    partner_id = target.get("partner_id")
-    merged_ids = []
+        db.execute(
+            f"UPDATE deals SET {set_clause} WHERE id = ?",
+            list(updates.values()) + [target_id],
+        )
+    partner_id = updates.get("partner_id") or target.get("partner_id")
     for source in sources:
-        with get_db() as db:
-            db.execute(
-                "UPDATE activities SET deal_id = ? WHERE deal_id = ?",
-                (target_id, source["id"]),
-            )
-            if partner_id:
+        db.execute(
+            "UPDATE activities SET deal_id = ? WHERE deal_id = ?",
+            (target_id, source["id"]),
+        )
+        db.execute(
+            "INSERT OR IGNORE INTO deal_tags (deal_id, tag) SELECT ?, tag FROM deal_tags WHERE deal_id = ?",
+            (target_id, source["id"]),
+        )
+        db.execute("DELETE FROM deal_tags WHERE deal_id = ?", (source["id"],))
+        db.execute(
+            "UPDATE delegated_tasks SET deal_id = ? WHERE deal_id = ?",
+            (target_id, source["id"]),
+        )
+        if partner_id:
+            for table in ("activities", "delegated_tasks"):
                 db.execute(
-                    """UPDATE activities SET partner_id = ?
-                       WHERE deal_id = ? AND partner_id IS NULL""",
+                    f"UPDATE {table} SET partner_id = ? WHERE deal_id = ? AND partner_id IS NULL",
                     (partner_id, target_id),
                 )
-            db.execute(
-                "INSERT OR IGNORE INTO deal_tags (deal_id, tag) SELECT ?, tag FROM deal_tags WHERE deal_id = ?",
-                (target_id, source["id"]),
-            )
-            db.execute("DELETE FROM deal_tags WHERE deal_id = ?", (source["id"],))
-            db.execute(
-                "UPDATE delegated_tasks SET deal_id = ? WHERE deal_id = ?",
-                (target_id, source["id"]),
-            )
-            if partner_id:
-                db.execute(
-                    """UPDATE delegated_tasks SET partner_id = ?
-                       WHERE deal_id = ? AND partner_id IS NULL""",
-                    (partner_id, target_id),
-                )
-            db.commit()
-        marked, error = mark_lost(source["id"], lost_reason="Duplicate")
-        if error:
-            return None, error
-        with get_db() as db:
-            db.execute(
-                "UPDATE deals SET merged_into_id = ? WHERE id = ?",
-                (target_id, source["id"]),
-            )
-            db.commit()
-        merged_ids.append(source["id"])
-    log_activity(
-        target.get("partner_id"),
-        "system",
-        "Merged leads: " + ", ".join(f"#{i}" for i in merged_ids),
-        deal_id=target_id,
+        write_lost(db, source, reason)
+        db.execute(
+            "UPDATE deals SET merged_into_id = ? WHERE id = ?",
+            (target_id, source["id"]),
+        )
+    insert_activity(
+        db, partner_id, target_id, "system",
+        "Merged leads: " + ", ".join(f"#{s['id']}" for s in sources),
     )
-    return {"target": get_deal(target_id), "merged_ids": merged_ids}, None
+    return {"sources": sources, "reason": reason}, None

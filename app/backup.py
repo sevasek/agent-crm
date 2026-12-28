@@ -14,6 +14,7 @@ import os
 import shutil
 import sqlite3
 import sys
+import tempfile
 import time
 from pathlib import Path
 
@@ -177,10 +178,10 @@ def assert_sqlite_snapshot(path: str) -> None:
 def _copy_aside(db_path: str) -> str:
     """Safety copy of the database a restore is about to replace.
 
-    The files are copied as they are before SQLite opens anything: opening can
-    drop a WAL, for one beside an empty database. If that copy fails, this raises.
-    Then the copy and its WAL are made into one file. A damaged database can't be,
-    and stays as copied.
+    The files are copied as they are, and SQLite never opens that copy or the
+    original: opening can change or drop a WAL. If the copy fails, this raises.
+    Then a scratch copy is made into one file, WAL included, which replaces the
+    copied files. A damaged database can't be, so there the copied files stay.
     """
     stamp = time.strftime("%Y-%m-%dT%H%M%SZ", time.gmtime())
     aside = f"{db_path}.pre-restore-{stamp}.db"
@@ -197,13 +198,16 @@ def _copy_aside(db_path: str) -> str:
     if not os.path.exists(aside) or not os.path.getsize(aside):
         return aside
     try:
-        whole = online_backup(aside, aside + ".tmp")
+        with tempfile.TemporaryDirectory(prefix=".restore-", dir=os.path.dirname(aside)) as scratch:
+            copy = os.path.join(scratch, "copy.db")
+            for suffix in ("", "-wal"):
+                if os.path.exists(aside + suffix):
+                    shutil.copy2(aside + suffix, copy + suffix)
+            os.replace(online_backup(copy, os.path.join(scratch, "whole.db")), aside)
+        _remove(aside + "-wal")
     except (BackupError, sqlite3.Error, OSError) as exc:
         print(f"the current database could not be read ({exc}); its files are kept as they are: {aside}*",
               file=sys.stderr)
-        return aside
-    os.replace(whole, aside)
-    _remove(aside + "-wal", aside + "-shm")
     return aside
 
 
@@ -234,15 +238,14 @@ def restore_snapshot(snapshot_path: str, dest_path: str) -> str:
     os.makedirs(dest_dir, exist_ok=True)
     if os.path.exists(dest_path) or os.path.exists(dest_path + "-wal"):
         _copy_aside(dest_path)
-    for suffix in ("-wal", "-shm"):
-        sidecar = dest_path + suffix
-        if os.path.exists(sidecar):
-            os.remove(sidecar)
 
     tmp = dest_path + ".restore-tmp"
     try:
         shutil.copy2(snapshot_path, tmp)
         os.chmod(tmp, 0o600)
+        for suffix in ("-wal", "-shm"):
+            if os.path.exists(dest_path + suffix):
+                os.remove(dest_path + suffix)
         os.replace(tmp, dest_path)
         os.chmod(dest_path, 0o600)
     finally:

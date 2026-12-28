@@ -1,6 +1,7 @@
 """Hermetic backup / restore tests — no Docker, no cloud credentials."""
 import errno
 import os
+import shutil
 import sqlite3
 import stat
 import subprocess
@@ -192,6 +193,10 @@ def test_safety_copy_has_what_was_still_in_the_wal(tmp_path, how):
             env["PATH"] = f"{fake}:{env['PATH']}"
         subprocess.run(["bash", str(REPO_ROOT / "scripts/restore.sh"), "--yes", "--no-start",
                         str(snap), str(live)], check=True, env=env)
+    names = sorted(p.name for p in tmp_path.glob("live.db*")) + list(tmp_path.glob(".*"))
+    if how.endswith("without python"):
+        assert names.pop().endswith(".db-wal")  # no SQLite here to make it one file
+    assert len(names) == 2, names
     assert _count(live) == 2
     [aside] = tmp_path.glob("live.db.pre-restore-*.db")
     assert aside.stat().st_mode & 0o777 == 0o600
@@ -206,10 +211,30 @@ def test_restore_stops_when_the_safety_copy_fails(tmp_path, monkeypatch):
 
     def disk_full(*args, **kwargs):
         raise OSError(errno.ENOSPC, "No space left on device")
+    copy2 = shutil.copy2
     monkeypatch.setattr("app.backup.shutil.copy2", disk_full)
     with pytest.raises(BackupError, match="No space left"):
         restore_snapshot(str(snap), str(live))
+    # The same when only the snapshot does not fit.
+    monkeypatch.setattr("app.backup.shutil.copy2",
+                        lambda src, dst: disk_full() if dst.endswith(".restore-tmp") else copy2(src, dst))
+    with pytest.raises(OSError, match="No space left"):
+        restore_snapshot(str(snap), str(live))
     assert _count(live) == 3
+
+
+def test_restore_without_python_refuses_a_file_that_is_no_database(tmp_path):
+    live, junk = tmp_path / "live.db", tmp_path / "junk.db"
+    _make_db(live, rows=2)
+    junk.write_text("not a database")
+    (tmp_path / "bin").mkdir()
+    (tmp_path / "bin/python3").write_text("#!/bin/sh\nexit 1\n")
+    (tmp_path / "bin/python3").chmod(0o755)
+    done = subprocess.run(
+        ["bash", str(REPO_ROOT / "scripts/restore.sh"), "--yes", "--no-start", str(junk), str(live)],
+        env={**os.environ, "PATH": f"{tmp_path / 'bin'}:{os.environ['PATH']}"})
+    assert done.returncode == 1
+    assert _count(live) == 2
 
 
 @pytest.mark.parametrize("offset, junk", [
@@ -220,13 +245,15 @@ def test_restore_replaces_a_corrupt_database_and_keeps_its_files(tmp_path, offse
     live, snap = tmp_path / "live.db", tmp_path / "snap.db"
     _make_db(live, rows=500)
     online_backup(str(live), str(snap))
+    _kill_with_a_row_in_the_wal(live)
+    wal = Path(f"{live}-wal").read_bytes()
     damaged = bytearray(live.read_bytes())
     damaged[offset:offset + len(junk)] = junk
     live.write_bytes(damaged)
     restore_snapshot(str(snap), str(live))
     assert _count(live) == 500
-    [aside] = tmp_path.glob("live.db.pre-restore-*")
-    assert aside.read_bytes() == damaged
+    aside, aside_wal = sorted(tmp_path.glob("live.db.pre-restore-*"))
+    assert aside.read_bytes() == damaged and aside_wal.read_bytes() == wal
 
 
 @pytest.mark.parametrize("main_file", ["empty", "missing"])

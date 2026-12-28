@@ -108,16 +108,18 @@ if command -v python3 >/dev/null 2>&1 && \
    PYTHONPATH="$REPO_ROOT" python3 -c "from app.backup import restore_snapshot" >/dev/null 2>&1; then
   PYTHONPATH="$REPO_ROOT" python3 -m app.backup --restore "$SNAPSHOT" --restore-dest "$DEST"
 else
+  [[ "$(head -c 15 "$SNAPSHOT")" == "SQLite format 3" ]] || { echo "Not a sqlite database: $SNAPSHOT" >&2; exit 1; }
   aside="${DEST}.pre-restore-$(date -u +%Y-%m-%dT%H%M%SZ).db"
   for suffix in "" -wal; do
     [[ ! -f "$DEST$suffix" ]] || cp "$DEST$suffix" "$aside$suffix"
   done
+  cp "$SNAPSHOT" "$DEST.restore-tmp"
   rm -f "${DEST}-wal" "${DEST}-shm"
-  cp "$SNAPSHOT" "$DEST"
-  chmod 600 "$DEST"
+  mv -f "$DEST.restore-tmp" "$DEST"
 fi
 chmod 600 "$DEST" || true
 echo "Restored $SNAPSHOT -> $DEST"
+trap - EXIT
 
 if [[ "$WAS_RUNNING" -eq 1 && "$NO_START" -ne 1 ]]; then
   echo "Starting compose project…"

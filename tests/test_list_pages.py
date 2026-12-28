@@ -212,8 +212,8 @@ def test_first_row_is_high_and_headers_stay(page, many, path):
     assert page.locator("tbody tr").first.bounding_box()["y"] < 300
     page.evaluate("scrollTo(0, 1200)")
     assert page.locator("thead th").first.bounding_box()["y"] == 0
-    # On a phone the table scrolls inside its own box, both ways.
-    page.set_viewport_size({"width": 390, "height": 844})
+    # In a narrow window the table scrolls inside its own box, both ways. (On a phone it is cards.)
+    page.set_viewport_size({"width": 720, "height": 844})
     page.goto(path)
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
     box = page.locator(".list-table")
@@ -380,7 +380,7 @@ def test_a_value_of_zero_shows_and_sorts_as_a_value(logged_in_client):
     for name, value in (("Partner 01", None), ("Partner 02", 0), ("Partner 03", 5)):
         create_deal(create_partner(name), sid, value_estimate=value)
     html = logged_in_client.get("/crm/deals?sort=value&dir=asc").text
-    cells = [c.strip() for c in re.findall(r'<td class="num">(.*?)</td>', html, re.S)]
+    cells = [c.strip() for c in re.findall(r'<td [^>]*class="num">(.*?)</td>', html, re.S)]
     assert [bool(c) for c in cells] == [True, True, False]
     assert cells[0].endswith("0") and "5" in cells[1]
 

@@ -7,15 +7,15 @@
 <p class="muted">The <strong>card title</strong> field names the deal on the pipeline, instead of the contact. A contact can have several open deals for the same service when their titles differ. A field's type can't change after it's added. Archiving a field hides it but keeps what was entered.</p>
 <a class="btn" href="/definitions/deal-fields/new">+ New deal field</a>
 <div class="table-scroll">
-<table>
+<table class="cards">
     <tr><th>Field</th><th>Type</th><th>Choices</th><th>Services</th><th>Shown</th><th></th></tr>
     {% for f in fields %}
     <tr{% if f.archived %} class="muted"{% endif %}>
         <td>{{ f.label }}{% if f.required %} <span class="pill">required</span>{% endif %}{% if f.archived %} <span class="pill">archived</span>{% endif %}</td>
-        <td>{{ f.type_label }}</td>
-        <td>{{ f.choices | join(", ") or "—" }}</td>
-        <td>{% for id in f.service_ids or [] %}{{ service_names.get(id, "#" ~ id) }}{% if not loop.last %}, {% endif %}{% else %}All{% endfor %}</td>
-        <td>{% if f.is_title %}Card title{% elif f.show_on_card %}On card{% else %}<span class="muted">Deal page</span>{% endif %}</td>
+        <td data-label="Type">{{ f.type_label }}</td>
+        <td data-label="Choices">{{ f.choices | join(", ") or "—" }}</td>
+        <td data-label="Services">{% for id in f.service_ids or [] %}{{ service_names.get(id, "#" ~ id) }}{% if not loop.last %}, {% endif %}{% else %}All{% endfor %}</td>
+        <td data-label="Shown">{% if f.is_title %}Card title{% elif f.show_on_card %}On card{% else %}<span class="muted">Deal page</span>{% endif %}</td>
         <td><a href="/definitions/deal-fields/{{ f.key }}/edit" aria-label="Edit {{ f.label }}">Edit</a></td>
     </tr>
     {% else %}

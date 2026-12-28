@@ -7,15 +7,15 @@
 <p class="muted">Define a tag so everyone spells it the same way. The description shows when you hover a tag, and the colour is used for its pill. A tag typed on a deal that is not here yet is added automatically.</p>
 <a class="btn" href="/definitions/tags/new">+ New tag</a>
 <div class="table-scroll">
-<table>
+<table class="cards">
     <tr><th>Tag</th><th>Description</th><th>Colour</th><th>Deals</th><th></th></tr>
     {% for t in tags %}
     {% set tag_color = tag_pill_colors.get(t.color) %}
     <tr>
         <td><span class="pill pill-tag{% if tag_color %} pill-tag-color{% endif %}"{% if tag_color %} style="--tag-bg-light: {{ tag_color.bg_light }}; --tag-bg-dark: {{ tag_color.bg_dark }}; --tag-fg-light: {{ tag_color.fg_light }}; --tag-fg-dark: {{ tag_color.fg_dark }};"{% endif %}>{{ t.tag }}</span></td>
-        <td>{{ t.description or "—" }}</td>
-        <td>{{ (t.color or "—") | capitalize }}</td>
-        <td>{% if t.count %}<a href="/crm/deals?tag={{ t.tag }}">{{ t.count }}</a>{% else %}<span class="muted">0</span>{% endif %}</td>
+        <td data-label="Description">{{ t.description or "—" }}</td>
+        <td data-label="Colour">{{ (t.color or "—") | capitalize }}</td>
+        <td data-label="Deals">{% if t.count %}<a href="/crm/deals?tag={{ t.tag }}">{{ t.count }}</a>{% else %}<span class="muted">0</span>{% endif %}</td>
         <td><a href="/definitions/tags/{{ t.tag }}/edit" aria-label="Edit {{ t.tag }}">Edit</a></td>
     </tr>
     {% else %}

@@ -88,15 +88,15 @@
 
 {% if api_key_error %}<p class="error">{{ api_key_error }}</p>{% endif %}
 
-<table>
+<table class="cards">
     <tr><th>Label</th><th>Key</th><th>Scope</th><th>Created</th><th>Last used</th><th></th></tr>
     {% for k in api_keys %}
     <tr>
         <td>{{ k.label }}</td>
-        <td><code>{{ k.key_prefix }}…</code></td>
-        <td>{{ k.scope | capitalize }}</td>
-        <td class="nowrap">{{ k.created_at|when }}</td>
-        <td class="nowrap">{{ k.last_used_at|when or "Never" }}</td>
+        <td data-label="Key"><code>{{ k.key_prefix }}…</code></td>
+        <td data-label="Scope">{{ k.scope | capitalize }}</td>
+        <td data-label="Created" class="nowrap">{{ k.created_at|when }}</td>
+        <td data-label="Last used" class="nowrap">{{ k.last_used_at|when or "Never" }}</td>
         <td>
             <form method="post" action="/settings/api-keys/{{ k.id }}/delete" style="display:inline;">
                 <input type="hidden" name="csrf_token" value="{{ csrf_token }}">

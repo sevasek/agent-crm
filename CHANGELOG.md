@@ -44,7 +44,9 @@ as `vX.Y.Z` and `latest`, as documented in the README.
   "Edit offer: Audit — agent-crm" (#292).
 - Not-found and server-error pages with the menu, instead of raw JSON or plain
   text. A partner, deal, lead or campaign that doesn't exist says so instead of
-  opening the list. `/api/v1`, htmx and scripts get the same answers as before (#292).
+  opening the list. For a missing record, htmx and scripts now get a 404 too,
+  where they got a redirect. Their other answers, and all of `/api/v1`, are as
+  before (#292).
 - The login form starts in the email box and works with password managers (#292).
 - A page for each deal, `/crm/deals/{id}`: stage, card title, company, value and
   next action to change in place, Won and Lost buttons, a box to log activity,
@@ -167,6 +169,12 @@ as `vX.Y.Z` and `latest`, as documented in the README.
 
 ### Changed
 
+- On a phone, tables are shown as cards, one per row, with the column's name
+  beside each value, so no page scrolls sideways apart from the board (and the
+  campaign's period figures, in their own box). On Calls, a card has a Call
+  button and the outcome buttons, and tapping the rest of it opens the call view.
+  There, the note and the outcome buttons stay at the bottom of the screen.
+  Fields no longer make an iPhone zoom in, and small links are easier to tap (#288).
 - Signing in, `/` and `/admin` open Today instead of Partners. `?next=` works as
   before (#282).
 - The partner page puts work first: contact details, open deals, the activity
@@ -250,6 +258,8 @@ as `vX.Y.Z` and `latest`, as documented in the README.
 
 ### Fixed
 
+- The Partners list no longer scrolls sideways when an email is very long, and the
+  one-line call note in the call view is one line high (#288).
 - The Definitions forms ask before another button or a link throws away typed
   changes. A changed tick now counts as a change on every form that asks, and an
   untouched one no longer does (#328).

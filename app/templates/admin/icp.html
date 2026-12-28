@@ -6,17 +6,17 @@
 <p class="muted">ICP fit criteria are the rules this CRM uses to score how well a lead or deal matches the customer you want. <a href="{{ help_url('icp') }}" target="_blank" rel="noopener">Learn more ↗</a></p>
 <a class="btn" href="/definitions/icp/new">+ New fit rule</a>
 <div class="table-scroll">
-<table class="definition-table">
+<table class="cards definition-table">
     <tr><th>Rule</th><th>Field</th><th>Operator</th><th>Value</th><th>Metric</th><th>Weight</th><th>Active</th><th></th></tr>
     {% for c in criteria %}
     <tr>
         <td class="wrap">{{ c|icp_label }}</td>
-        <td>{{ fields.get(c.field, c.field) }}</td>
-        <td>{{ operators.get(c.operator, c.operator) }}</td>
-        <td>{{ c.value or "—" }}</td>
-        <td>{{ c.metric_key or "—" }}{% if c.period_days %}, change over {{ c.period_days }} days{% endif %}</td>
-        <td>{{ c.weight }}</td>
-        <td>{{ "yes" if c.active else "no" }}</td>
+        <td data-label="Field">{{ fields.get(c.field, c.field) }}</td>
+        <td data-label="Operator">{{ operators.get(c.operator, c.operator) }}</td>
+        <td data-label="Value">{{ c.value or "—" }}</td>
+        <td data-label="Metric">{{ c.metric_key or "—" }}{% if c.period_days %}, change over {{ c.period_days }} days{% endif %}</td>
+        <td data-label="Weight">{{ c.weight }}</td>
+        <td data-label="Active">{{ "yes" if c.active else "no" }}</td>
         <td><a href="/definitions/icp/{{ c.id }}/edit" aria-label="Edit {{ c|icp_label }}">Edit</a></td>
     </tr>
     {% else %}

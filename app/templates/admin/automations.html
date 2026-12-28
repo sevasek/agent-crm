@@ -8,15 +8,15 @@
 
 <a class="btn" href="/definitions/automations/new">+ New automation</a>
 <div class="table-scroll">
-<table class="definition-table">
+<table class="cards definition-table">
     <tr><th>Name</th><th>When a deal enters</th><th>Only for</th><th>What it does</th><th>Enabled</th><th></th></tr>
     {% for a in automations %}
     <tr>
         <td class="wrap">{{ a.name }}{% for warning in a.warnings %}<div class="error">{{ warning }}</div>{% endfor %}</td>
-        <td>{{ a.stage_key|stage_label }}</td>
-        <td>{% if a.service_id %}<div>{{ service_names.get(a.service_id, "#" ~ a.service_id) }}</div>{% endif %}{% if a.offer_id %}<div>{{ offer_names.get(a.offer_id, "#" ~ a.offer_id) }}</div>{% endif %}{% if not a.service_id and not a.offer_id %}Any deal{% endif %}</td>
-        <td class="wrap">{% for action in a.actions %}<div>{% if action.type == "delegated_task" %}Task for {{ action.owner }}: {{ action.title }}{% if action.due_in_days is not none %} (due in {{ action.due_in_days }} days){% endif %}{% else %}New deal: {% for id in action.service_ids %}{{ service_names.get(id, "#" ~ id) }}{% if not loop.last %}, {% endif %}{% endfor %}{% endif %}</div>{% endfor %}</td>
-        <td>{{ "yes" if a.enabled else "no" }}</td>
+        <td data-label="When a deal enters">{{ a.stage_key|stage_label }}</td>
+        <td data-label="Only for">{% if a.service_id %}<div>{{ service_names.get(a.service_id, "#" ~ a.service_id) }}</div>{% endif %}{% if a.offer_id %}<div>{{ offer_names.get(a.offer_id, "#" ~ a.offer_id) }}</div>{% endif %}{% if not a.service_id and not a.offer_id %}Any deal{% endif %}</td>
+        <td data-label="What it does" class="wrap">{% for action in a.actions %}<div>{% if action.type == "delegated_task" %}Task for {{ action.owner }}: {{ action.title }}{% if action.due_in_days is not none %} (due in {{ action.due_in_days }} days){% endif %}{% else %}New deal: {% for id in action.service_ids %}{{ service_names.get(id, "#" ~ id) }}{% if not loop.last %}, {% endif %}{% endfor %}{% endif %}</div>{% endfor %}</td>
+        <td data-label="Enabled">{{ "yes" if a.enabled else "no" }}</td>
         <td><a href="/definitions/automations/{{ a.id }}/edit" aria-label="Edit {{ a.name }}">Edit</a></td>
     </tr>
     {% else %}

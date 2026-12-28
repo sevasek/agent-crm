@@ -7,18 +7,18 @@
 <p class="muted">A priced package attached to a service.</p>
 <a class="btn" href="/definitions/offers/new">+ New offer</a>
 <div class="table-scroll">
-<table class="definition-table">
+<table class="cards definition-table">
     <tr><th>Name</th><th>Service</th><th class="num">Price</th><th>Pitch</th><th>Default</th><th>Active</th><th>In use</th><th></th></tr>
     {% for o in offers %}
     <tr>
         <td class="wrap">{{ o.name }}{% if o.description %}<div class="muted">{{ o.description }}</div>{% endif %}</td>
-        <td>{{ service_names.get(o.service_id, "—") }}</td>
+        <td data-label="Service">{{ service_names.get(o.service_id, "—") }}</td>
         {% set price = format_money(o.price, o.currency) %}
-        <td class="num">{{ price or "—" }}{% if o.price_anchor and o.price_anchor != price %}<div class="muted">{{ o.price_anchor }}</div>{% endif %}</td>
-        <td class="wrap">{{ o.pitch or "—" }}{% if o.proof_point %}<div class="muted">{{ o.proof_point }}</div>{% endif %}</td>
-        <td>{{ "yes" if o.is_default else "no" }}</td>
-        <td>{{ "yes" if o.active else "no" }}</td>
-        <td>{% set usage_id = o.id %}{% include "admin/_definition_usage.html" %}</td>
+        <td data-label="Price" class="num">{{ price or "—" }}{% if o.price_anchor and o.price_anchor != price %}<div class="muted">{{ o.price_anchor }}</div>{% endif %}</td>
+        <td data-label="Pitch" class="wrap">{{ o.pitch or "—" }}{% if o.proof_point %}<div class="muted">{{ o.proof_point }}</div>{% endif %}</td>
+        <td data-label="Default">{{ "yes" if o.is_default else "no" }}</td>
+        <td data-label="Active">{{ "yes" if o.active else "no" }}</td>
+        <td data-label="In use">{% set usage_id = o.id %}{% include "admin/_definition_usage.html" %}</td>
         <td><a href="/definitions/offers/{{ o.id }}/edit" aria-label="Edit {{ o.name }}">Edit</a></td>
     </tr>
     {% else %}

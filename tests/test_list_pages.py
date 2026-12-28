@@ -13,6 +13,7 @@ from app.services.partner_tags import apply_partner_tags
 from app.services.partners import create_partner, list_partners
 from app.services.partner_metrics import record_snapshot
 from tests.test_button_layout_browser import base_url, page, playwright_sync  # noqa: F401  (fixtures)
+from tests.test_messages_browser import Gate
 
 expect = playwright_sync.expect
 LISTS = {"/crm/leads": "leads", "/crm/deals": "deals", "/contacts/partners": "partners"}
@@ -309,3 +310,84 @@ def test_failed_tag_removal_names_the_record(page, many, path, name):
     page.goto(path)
     page.locator("tr", has_text=name).get_by_label("Remove tag odd").click()
     expect(page.locator("#messages").get_by_role("alert")).to_contain_text(f"the change to {name} may not have been saved")
+
+
+FILTERS = {
+    "/crm/leads": (lambda page: page.get_by_label("Include lost").check(), "61 leads"),
+    "/crm/deals": (lambda page: page.locator("select[name=stage]").select_option("new"), "60 deals"),
+}
+
+
+def _until_sent(gate):
+    for _ in range(100):
+        if gate.routes:
+            return
+        gate.page.wait_for_timeout(30)
+    raise AssertionError("no request was sent")
+
+
+@pytest.mark.parametrize("first", ["removal", "filter"])
+@pytest.mark.parametrize("fails", [False, True])
+@pytest.mark.parametrize("path", FILTERS)
+def test_a_filter_waits_for_a_slow_tag_removal(page, many, path, fails, first):
+    """The removal's answer needs its row, and the results must be read after it."""
+    create_lead(company_name="Tagged Co", tags=["odd"])
+    name = "Tagged Co" if path == "/crm/leads" else "Partner 59"
+    choose, count = FILTERS[path]
+    # Two answers the test holds back: the removal, and the filter sent before it.
+    removals, filters = Gate(page), Gate(page, re.escape(path) + r"\?")
+    page.goto(path)
+    if path == "/crm/leads":
+        page.locator("summary").click()
+    remove = page.locator("tr", has_text=name).get_by_label("Remove tag odd")
+    answer = {"status": 500, "body": ""} if fails else {}
+    if first == "filter":
+        choose(page)
+        _until_sent(filters)
+        stale = filters.routes[0].fetch()  # read before the removal, delivered after it
+        remove.click()
+        removals.answer(0, **answer)
+        try:
+            filters.routes[0].fulfill(response=stale)
+        except playwright_sync.Error:
+            pass  # cancelled
+        later = 1
+    else:
+        remove.click()
+        _until_sent(removals)
+        choose(page)
+        page.wait_for_timeout(200)
+        later = len(filters.routes)
+        for route in filters.routes:
+            route.continue_()
+        page.wait_for_timeout(200)
+        removals.answer(0, **answer)
+    page.wait_for_timeout(200)
+    for route in filters.routes[later:]:
+        route.continue_()
+    messages = page.locator("#messages")
+    if fails:
+        expect(messages.get_by_role("alert")).to_contain_text(f"the change to {name} may not have been saved")
+    else:
+        expect(messages.get_by_role("status")).to_contain_text("Removed the tag odd from")
+    expect(page.locator("#list-count")).to_contain_text(count)
+    expect(page).to_have_url(re.compile("lost=1" if path == "/crm/leads" else "stage=new"))
+    expect(remove).to_have_count(1 if fails else 0)
+
+
+def test_a_value_of_zero_shows_and_sorts_as_a_value(logged_in_client):
+    sid = create_service("Consulting", "consulting")
+    for name, value in (("Partner 01", None), ("Partner 02", 0), ("Partner 03", 5)):
+        create_deal(create_partner(name), sid, value_estimate=value)
+    html = logged_in_client.get("/crm/deals?sort=value&dir=asc").text
+    cells = [c.strip() for c in re.findall(r'<td class="num">(.*?)</td>', html, re.S)]
+    assert [bool(c) for c in cells] == [True, True, False]
+    assert cells[0].endswith("0") and "5" in cells[1]
+
+
+def test_a_long_email_does_not_widen_the_page(page, many):
+    create_lead(company_name="Long Co", contact_name="Pat", email="a" * 60 + "@" + "b" * 60 + ".example")
+    for width in (1030, 1130, 1440):
+        page.set_viewport_size({"width": width, "height": 900})
+        page.goto("/crm/leads")
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth"), width

@@ -63,7 +63,7 @@
             {% set tag_deal_id = d.id %}{% set tag_on = current_tag == tag %}{% set tag_href = view.url(tag=tag) %}{% include "admin/_deal_tag.html" %}
             {% endfor %}
         </td>
-        <td class="num">{% if d.value_estimate %}{{ d.value_estimate|money }}{% endif %}</td>
+        <td class="num">{% if d.value_estimate is not none %}{{ d.value_estimate|money }}{% endif %}</td>
         <td>
             {% if d.due_status == "overdue" %}<span class="pill pill-overdue">overdue{% if d.days_overdue %} {{ d.days_overdue }}d{% endif %}</span>
             {% elif d.due_status == "due" %}<span class="pill pill-due">due today</span>{% endif %}

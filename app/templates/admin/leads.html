@@ -60,7 +60,7 @@
         </td>
         <td>
             {{ d.contact_name or "" }}
-            {% if d.email %}<div class="muted">{{ d.email }}</div>{% endif %}
+            {% if d.email %}<div class="muted lead-email">{{ d.email }}</div>{% endif %}
             {% if d.phone %}<div class="muted">{{ d.phone }}</div>{% endif %}
         </td>
         <td class="score">{% if d.fit_score is not none %}{{ d.fit_score }}{% endif %}</td>

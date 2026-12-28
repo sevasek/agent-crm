@@ -228,8 +228,14 @@ document.addEventListener("keydown", function (event) {
         };
         if (repeats(job)) return;
         jobs.push(job);
+        tellSaving(true);
         next();
     });
+
+    // For code that redraws a part of the page itself: not while a change is being saved.
+    function tellSaving(saving) {
+        document.dispatchEvent(new CustomEvent("crm:saving", { detail: saving }));
+    }
 
     // A double-click. One call has one outcome, whichever button came second.
     // A dropdown never repeats: it only fires when a deal was really moved.
@@ -269,6 +275,7 @@ document.addEventListener("keydown", function (event) {
             else if (goTo) window.location.href = goTo;
             goTo = "";
             stay = false;
+            tellSaving(false);
             return;
         }
         var elt = findElement(job);
@@ -576,7 +583,27 @@ document.addEventListener("keydown", function (event) {
             form.submit();
         });
     });
-    // A newer choice replaced this one.
+    // While a change to a row is being saved, its answer needs that row, and the
+    // results would miss the change. So a filter waits, and one already on its
+    // way is cancelled. It is sent once everything is saved.
+    var saving = false;
+    var waiting = false;
+    form.addEventListener("htmx:confirm", function (event) {
+        if (!saving) return;
+        event.preventDefault();
+        waiting = true;
+    });
+    document.addEventListener("crm:saving", function (event) {
+        saving = event.detail;
+        if (saving && form.classList.contains("htmx-request")) {
+            waiting = true;
+            window.htmx.trigger(form, "htmx:abort");
+        } else if (!saving && waiting) {
+            waiting = false;
+            window.htmx.trigger(form, "change");
+        }
+    });
+    // Cancelled for a save, or a newer choice replaced this one.
     form.addEventListener("htmx:sendAbort", function (event) { event.stopPropagation(); });
     document.addEventListener("htmx:beforeSwap", function (event) {
         if (!ours(event) || !event.detail.shouldSwap) return;

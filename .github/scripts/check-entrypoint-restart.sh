@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # The entrypoint survives a restart with the production capability set
-# (issue 70). Run by ci.yml and scripts/ci.sh. Usage: ... IMAGE
+# (issue 70). Run by scripts/ci.sh. Usage: ... IMAGE
 set -euo pipefail
 
 image=${1:?usage: check-entrypoint-restart.sh IMAGE}

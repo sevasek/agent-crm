@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Scan the history of HEAD with a pinned, checksum-verified gitleaks. Run by
-# ci.yml and scripts/ci.sh. The download is cached in .ci/ (gitignored).
+# scripts/ci.sh. The download is cached in .ci/ (gitignored).
 # Binary rather than gitleaks-action, which needs a licence on org repos.
 set -euo pipefail
 cd "$(dirname "$0")/../.."

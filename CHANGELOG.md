@@ -173,7 +173,8 @@ as `vX.Y.Z` and `latest`, as documented in the README.
   beside each value, so no page scrolls sideways apart from the board (and the
   campaign's period figures, in their own box). On Calls, a card has a Call
   button and the outcome buttons, and tapping the rest of it opens the call view.
-  There, the note and the outcome buttons stay at the bottom of the screen.
+  There, the note and the outcome buttons stay at the bottom of the screen,
+  unless the screen is very small or its text very large.
   Fields no longer make an iPhone zoom in, and small links are easier to tap (#288).
 - Signing in, `/` and `/admin` open Today instead of Partners. `?next=` works as
   before (#282).

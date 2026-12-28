@@ -1,5 +1,6 @@
 """Lead records: create, update, list, duplicates, merge, convert."""
-from datetime import datetime, timezone
+import json
+from datetime import date, datetime, timezone
 from urllib.parse import urlsplit, urlunsplit
 
 from app.database import get_db
@@ -7,16 +8,23 @@ from app.services.activities import list_activities_for_deal, log_activity
 from app.services.auth import clean_owner_key, sanitize_text
 from app.services.catalog import get_service, get_service_by_slug
 from app.services import deal_fields
-from app.services.deal_tags import apply_deal_tags, parse_tag_list, tags_for_deal
+from app.services.deal_tags import (
+    apply_deal_tags, coerce_tag_filter, parse_tag_list, tags_for_deal, tags_for_deals,
+)
 from app.services.deals import (
     get_deal,
     get_open_deal_for_partner_service,
     mark_lost,
 )
-from app.services.icp import MATCHABLE_FIELDS, build_matchable_row, criterion_display, score_fit
+from app.services.icp import (
+    MATCHABLE_FIELDS, build_matchable_row, criterion_display, list_criteria, score_fit,
+)
+from app.services.list_order import sort_rows
 from app.services.lost_reasons import get_lost_reason, resolve_lost_reason
-from app.services.matching import matcher
+from app.services.matching import fold, matcher
 from app.services.offers import get_offer
+from app.services.partner_metrics import series_for_partners
+from app.services.partner_tags import tags_for_partners
 from app.services.partners import (
     create_partner,
     find_all_partner_matches,
@@ -46,7 +54,11 @@ LEAD_WRITE_FIELDS = LEAD_CONTACT_FIELDS + (
     "source", "pain_points", "goals", "next_action", "next_action_date",
     "external_ref", "expected_close",
 )
-LIST_SORTS = ("fit", "created", "updated", "next_action_date", "last_research")
+# Sort -> whether it runs high to low, or newest to oldest, unless asked otherwise.
+LIST_SORTS = {
+    "updated": True, "created": True, "fit": True, "last_research": True,
+    "next_action_date": False, "name": False, "contact": False,
+}
 
 
 def _now():
@@ -404,17 +416,22 @@ def find_duplicates(lead_id=None, **fields):
     return results, None
 
 
-def _research_stats(deal_id: int):
+def _research_stats(lead_ids) -> dict:
+    """{lead_id: (number of research notes, when the last one was)}, in one query."""
+    stats = {i: (0, None) for i in lead_ids}
     with get_db() as db:
-        row = db.execute(
-            """SELECT COUNT(*) AS n, MAX(occurred_at) AS last_at
-               FROM activities WHERE deal_id = ? AND type = 'research'""",
-            (deal_id,),
-        ).fetchone()
-    return int(row["n"] or 0), row["last_at"]
+        rows = db.execute(
+            """SELECT deal_id, COUNT(*) AS n, MAX(occurred_at) AS last_at
+               FROM activities
+               WHERE type = 'research' AND deal_id IN (SELECT value FROM json_each(?))
+               GROUP BY deal_id""",
+            (json.dumps(list(stats)),),
+        ).fetchall()
+    stats.update((row["deal_id"], (row["n"], row["last_at"])) for row in rows)
+    return stats
 
 
-def _conversion_readiness(lead, duplicates, fit):
+def _conversion_readiness(lead, duplicates, fit, notes):
     missing = []
     if not lead.get("service_id"):
         missing.append("service")
@@ -425,7 +442,6 @@ def _conversion_readiness(lead, duplicates, fit):
         warnings.append("possible_duplicate_partner")
     if any(d["kind"] == "lead" for d in duplicates):
         warnings.append("possible_duplicate_lead")
-    notes, _last = _research_stats(lead["id"])
     if notes == 0:
         warnings.append("no_research_notes")
     if not (lead.get("contact_name") or "").strip():
@@ -446,6 +462,32 @@ def _fit_for_lead(lead):
     return score_fit(build_matchable_row(partner or {}, lead))
 
 
+def _fits(leads, tags) -> dict:
+    """{lead_id: score_fit} for many leads, with one query for each thing the
+    rules read. `tags` is {lead_id: tags}."""
+    criteria = list_criteria(active_only=True)
+    with get_db() as db:
+        # Tag and metric rules read the lead's company, or its contact's.
+        companies = {row["id"]: row["company_id"] for row in db.execute(
+            """SELECT d.id, CASE WHEN p.is_company THEN p.id WHEN c.is_company THEN c.id END AS company_id
+               FROM deals d
+               JOIN partners p ON p.id = d.partner_id
+               LEFT JOIN partners c ON c.id = p.parent_id
+               WHERE d.id IN (SELECT value FROM json_each(?))""",
+            (json.dumps([lead["id"] for lead in leads]),),
+        )}
+    company_ids = {i for i in companies.values() if i}
+    company_tags, series = tags_for_partners(company_ids), series_for_partners(company_ids)
+    fits = {}
+    for lead in leads:
+        company_id = companies.get(lead["id"])
+        fits[lead["id"]] = score_fit(build_matchable_row(
+            {}, lead, deal_tags=tags[lead["id"]], company_tags=company_tags.get(company_id, []),
+            company_metric_series=series.get(company_id, {}),
+        ), criteria)
+    return fits
+
+
 def get_lead(lead_id: int, *, include_extras=True):
     lead = get_deal(lead_id)
     if not lead:
@@ -458,7 +500,7 @@ def get_lead(lead_id: int, *, include_extras=True):
             lead["lost_reason"] = get_lost_reason(lead["lost_reason_id"])
         return _with_outcome(lead)
     activities = list_activities_for_deal(lead_id, research_first=True)
-    research_count, last_researched = _research_stats(lead_id)
+    research_count, last_researched = _research_stats([lead_id])[lead_id]
     duplicates, _err = find_duplicates(lead_id=lead_id)
     fit = _fit_for_lead(lead)
     partner = get_partner(lead.get("partner_id")) if lead.get("partner_id") else None
@@ -466,7 +508,7 @@ def get_lead(lead_id: int, *, include_extras=True):
     lead["last_researched_at"] = last_researched
     lead["research_note_count"] = research_count
     lead["possible_duplicates"] = duplicates or []
-    lead["conversion_readiness"] = _conversion_readiness(lead, duplicates or [], fit)
+    lead["conversion_readiness"] = _conversion_readiness(lead, duplicates or [], fit, research_count)
     lead["fit"] = {
         "score": fit["score"],
         "max": fit["max"],
@@ -485,17 +527,16 @@ def _with_outcome(lead):
     return lead
 
 
-def list_leads(*, query="", owner="", service_slug="", tags=None, source_prefix="",
+def find_leads(*, query="", owner="", service_slug="", tags=None, source_prefix="",
                min_fit=None, due_only=False, include_lost=False, sort="updated",
-               limit=50):
-    from app.services.deal_tags import coerce_tag_filter
-
+               descending=None) -> list:
+    """Every matching lead, in order, as stored. `lead_details` adds the rest,
+    for the rows that are shown. `descending` None is the sort's usual direction."""
     wanted, impossible = coerce_tag_filter(tags)
     if impossible:
         return []
-    limit = max(1, int(limit or 50))  # callers cap it: REST pages by offset + limit
-    sort_key = sort if sort in LIST_SORTS else "updated"
-    rows = []
+    sort = sort if sort in LIST_SORTS else "updated"
+    descending = LIST_SORTS[sort] if descending is None else descending
     sql = "SELECT * FROM deals WHERE type = 'lead'"
     params = []
     if not include_lost:
@@ -512,46 +553,68 @@ def list_leads(*, query="", owner="", service_slug="", tags=None, source_prefix=
     if source_prefix:
         sql += " AND lower(IFNULL(source, '')) LIKE lower(?) || '%'"
         params.append(source_prefix)
-    with get_db() as db:
-        deals = [dict(r) for r in db.execute(sql, params).fetchall()]
+    for tag in wanted:
+        sql += " AND EXISTS (SELECT 1 FROM deal_tags WHERE deal_id = deals.id AND tag = ?)"
+        params.append(tag)
+    # Equal rows follow the id, in the sort's direction. Fit is oldest first.
+    sql += " ORDER BY id" + (" DESC" if descending and sort != "fit" else "")
     matches = matcher(query)
-    today = operator_today()
-    for deal in deals:
-        if wanted:
-            deal_tags = set(tags_for_deal(deal["id"]))
-            if not set(wanted) <= deal_tags:
-                continue
-        if not matches((deal.get("phone"),), [
-            deal.get(k) for k in ("name", "company_name", "contact_name", "email", "website")
-        ]):
-            continue
-        if due_only:
-            action = parse_action_date(deal.get("next_action_date"))
-            if action is None or action > today:
-                continue
-        deal["tags"] = tags_for_deal(deal["id"])
-        fit = _fit_for_lead(deal)
-        deal["fit_score"] = fit["score"]
-        if min_fit is not None and fit["score"] < int(min_fit):
-            continue
-        notes, last_at = _research_stats(deal["id"])
-        deal["last_researched_at"] = last_at
-        deal["research_note_count"] = notes
-        deal["conversion_readiness"] = _conversion_readiness(deal, [], fit)
-        rows.append(deal)
-    if sort_key == "fit":
-        rows.sort(key=lambda d: (-(d.get("fit_score") or 0), d["id"]))
-    elif sort_key == "created":
-        rows.sort(key=lambda d: (d.get("created_at") or "", d["id"]), reverse=True)
-    elif sort_key == "next_action_date":
-        rows.sort(key=lambda d: (d.get("next_action_date") or "9999", d["id"]))
-    elif sort_key == "last_research":
-        rows.sort(key=lambda d: (d.get("last_researched_at") or "", d["id"]), reverse=True)
-    else:
-        rows.sort(key=lambda d: (d.get("updated_at") or "", d["id"]), reverse=True)
-    rows = rows[:limit]
+    with get_db() as db:
+        leads = [dict(row) for row in db.execute(sql, params) if matches(
+            (row["phone"],),
+            [row[k] for k in ("name", "company_name", "contact_name", "email", "website")],
+        )]
+    if due_only:
+        today = operator_today()
+        leads = [d for d in leads if (parse_action_date(d["next_action_date"]) or date.max) <= today]
+    if min_fit is not None or sort == "fit":
+        fits = _fits(leads, tags_for_deals([d["id"] for d in leads]))
+        if min_fit is not None:
+            leads = [d for d in leads if fits[d["id"]]["score"] >= int(min_fit)]
+    if sort == "fit":
+        return sort_rows(leads, lambda d: fits[d["id"]]["score"], descending)
+    if sort == "last_research":
+        stats = _research_stats([d["id"] for d in leads])
+        return sort_rows(leads, lambda d: stats[d["id"]][1], descending)
+    if sort == "name":
+        return sort_rows(leads, lambda d: fold(lead_label(d)), descending)
+    if sort == "contact":
+        return sort_rows(leads, lambda d: fold(d["contact_name"] or d["email"] or d["phone"]), descending)
+    if sort == "next_action_date" and not descending:
+        # The API's order: no date counts as 9999, so it comes before text that is not a date.
+        return sort_rows(leads, lambda d: d["next_action_date"] or "9999")
+    column = {"created": "created_at", "updated": "updated_at"}.get(sort, sort)
+    return sort_rows(leads, lambda d: d[column], descending)
+
+
+def lead_label(lead) -> str:
+    """What the Leads page calls a lead."""
+    return (lead["company_name"] or lead["contact_name"] or lead["name"] or lead["email"]
+            or f"Lead #{lead['id']}")
+
+
+def lead_details(leads) -> list:
+    """Add tags, fit, research notes and outcome to leads from `find_leads`."""
     from app.services.deal_outcome import attach_outcomes
-    return attach_outcomes(rows)
+
+    ids = [lead["id"] for lead in leads]
+    tags, stats = tags_for_deals(ids), _research_stats(ids)
+    fits = _fits(leads, tags)
+    for lead in leads:
+        notes, last_at = stats[lead["id"]]
+        fit = fits[lead["id"]]
+        lead["tags"] = tags[lead["id"]]
+        lead["fit_score"] = fit["score"]
+        lead["last_researched_at"] = last_at
+        lead["research_note_count"] = notes
+        lead["conversion_readiness"] = _conversion_readiness(lead, [], fit, notes)
+    return attach_outcomes(leads)
+
+
+def list_leads(*, limit=50, **filters) -> list:
+    """The first `limit` leads of `find_leads`, with their details."""
+    # Callers cap the limit: REST pages by offset + limit.
+    return lead_details(find_leads(**filters)[:max(1, int(limit or 50))])
 
 
 def _copy_lead_to_partner(partner, lead):

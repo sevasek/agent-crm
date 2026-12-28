@@ -128,7 +128,7 @@ opportunity needs both.
 | `lost_reason_id` | INTEGER | FK to `lost_reasons(id)`. Required when `active = 0`. |
 | `lost_note` | TEXT | Free text for the loss. |
 | `merged_into_id` | INTEGER | FK to `deals(id)`. Set by `merge_leads` on the source. |
-| `board_position` | INTEGER NOT NULL DEFAULT 0 | 0-based order within `stage` on the pipeline board. Drag-and-drop and `set_deal_stage(..., position=)` rewrite the column; a stage change without a position appends. A card dropped on a filtered board goes beside the card it was dropped by. The deals list still sorts by `updated_at`. |
+| `board_position` | INTEGER NOT NULL DEFAULT 0 | 0-based order within `stage` on the pipeline board. Drag-and-drop and `set_deal_stage(..., position=)` rewrite the column; a stage change without a position appends. A card dropped on a filtered board goes beside the card it was dropped by. The deals list sorts by `updated_at` unless another column is chosen. |
 | `custom_fields` | TEXT | Migration 19. JSON object of custom field values keyed by `deal_fields.key`. NULL when there are none. Read code adds `custom_fields` (a dict) and `card_title` (the title field's value) to every deal; `title` stays the lead contact column. |
 
 `list_deals()` defaults to `type = 'opportunity'` and `include_lost = false`.
@@ -263,7 +263,9 @@ Seed names: "Not a fit", "No budget", "Not now" (`triggers_nurture = 1`),
 "No response", "Lost to competitor", "Duplicate", "Lost stage (migrated)",
 and "Disqualified" (`is_disqualification = 1`). The Disqualified row is
 inserted with `INSERT OR IGNORE` on its name, then the flag is set, so a
-reason already created by hand with that exact name is kept.
+reason already created by hand with that exact name is kept. Migration 21 sets
+"Lost stage (migrated)" to inactive, so people are not offered it; the app finds
+it by name either way. An operator can turn it back on.
 Managed at `/definitions/lost-reasons` (and `/admin/lost-reasons`) and via `/api/v1/lost-reasons`.
 
 `mark_lost` on a deal that is already lost, with a different reason, updates

@@ -1,0 +1,53 @@
+{% extends "admin/_definition_form.html" %}
+{% block fields %}
+    <div class="form-row">
+        <label for="name">Name</label>
+        <input type="text" id="name" name="name"{{ invalid_attrs("name") }} value="{{ form.name }}" placeholder="e.g. Discovery Session" required>
+    </div>
+    <div class="form-row">
+        <label for="service_id">Service</label>
+        <select id="service_id" name="service_id"{{ invalid_attrs("service_id") }}>
+            <option value="">— none —</option>
+            {% for s in services %}
+            <option value="{{ s.id }}"{% if form.service_id|string == s.id|string %} selected{% endif %}>{{ s.name }}</option>
+            {% endfor %}
+        </select>
+    </div>
+    <div class="form-row">
+        <label for="price">Price</label>
+        <input type="number" id="price" name="price"{{ invalid_attrs("price") }} step="0.01" min="0" value="{{ form.price }}" placeholder="350">
+    </div>
+    <div class="form-row">
+        <label for="currency">Currency</label>
+        <input type="text" id="currency" name="currency" value="{{ form.currency }}">
+    </div>
+    <div class="form-row">
+        <label for="description">Description</label>
+        <textarea id="description" name="description" placeholder="Discovery / deposit.">{{ form.description }}</textarea>
+    </div>
+    <div class="form-row">
+        <label for="pitch">Pitch (your 30-second open)</label>
+        <textarea id="pitch" name="pitch" placeholder="e.g. A paid discovery session to map where time is leaking">{{ form.pitch }}</textarea>
+    </div>
+    <div class="form-row">
+        <label for="proof_point">Proof point</label>
+        <input type="text" id="proof_point" name="proof_point" value="{{ form.proof_point }}" placeholder="e.g. Saved a retail centre 10 hrs/week">
+    </div>
+    <div class="form-row">
+        <label for="price_anchor">Price anchor</label>
+        <input type="text" id="price_anchor" name="price_anchor" value="{{ form.price_anchor }}"
+               placeholder="e.g. {{ 350|money }}{% if not item %} — filled from price if blank{% endif %}">
+    </div>
+    <div class="form-row">
+        <label><input type="checkbox" name="is_default" {% if form.is_default %}checked{% endif %}> Default for new deals</label>
+        <label><input type="checkbox" name="active" {% if form.active %}checked{% endif %}> Active</label>
+    </div>
+{% endblock %}
+{% block after %}
+<h2>Delete this offer</h2>
+<p class="muted">Only an offer no deal uses can be deleted.</p>
+<form method="post" action="{{ item_url }}/delete">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <button type="submit" class="btn-secondary" data-confirm="Delete the offer {{ item.name }}?">Delete</button>
+</form>
+{% endblock %}

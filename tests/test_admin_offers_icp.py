@@ -177,7 +177,7 @@ def test_create_tag_icp_criterion_via_admin_form(logged_in_client, db):
 
     page = logged_in_client.get("/definitions/icp")
     assert "Company has tag" in page.text
-    assert "has_tag" in page.text
+    assert "has this tag" in page.text
     assert "google-ads" in page.text
 
 

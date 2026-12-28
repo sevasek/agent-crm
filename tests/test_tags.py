@@ -164,7 +164,9 @@ def test_tags_page_lists_definitions(logged_in_client, db):
     define_tag("missing:bond", description="Bond not paid yet", color="yellow", set_color=True)
     html = logged_in_client.get("/definitions/tags").text
     assert 'href="/definitions/tags" aria-current="page"' in html
-    assert "missing:bond" in html and 'value="Bond not paid yet"' in html
+    assert "missing:bond" in html and "<td>Bond not paid yet</td>" in html
+    html = logged_in_client.get("/definitions/tags/missing:bond/edit").text
+    assert 'value="Bond not paid yet"' in html
     assert '<option value="yellow" selected>Yellow</option>' in html
     assert 'data-confirm="Delete missing:bond? It is removed from 1 deal."' in html
 
@@ -174,34 +176,34 @@ def test_page_create_edit_rename_merge_delete(logged_in_client, db):
     deal_id = _deal(tags=["missing:imms", "missing:immunisation"])
     post = lambda url, **data: c.post(url, data={**data, "csrf_token": _csrf(c)}, follow_redirects=False)
 
-    assert post("/definitions/tags/save", tag="priority:p1", description="Call today", color="orange").status_code == 303
+    assert post("/definitions/tags/new", tag="priority:p1", description="Call today", color="orange").status_code == 303
     assert _defs()["priority:p1"]["color"] == "orange"
-    assert post("/definitions/tags/save", tag="priority:p1", description="Call first", color="").status_code == 303
+    assert post("/definitions/tags/priority:p1/edit", description="Call first", color="").status_code == 303
     assert _defs()["priority:p1"]["color"] is None
-    assert post("/definitions/tags/save", tag="priority:p1", color="mauve").status_code == 400
+    assert post("/definitions/tags/priority:p1/edit", color="mauve").status_code == 400
 
     # Rename onto an existing tag: confirm panel, nothing changed yet.
-    resp = post("/definitions/tags/rename", tag="missing:imms", new_tag="missing:immunisation")
+    resp = post("/definitions/tags/missing:imms/rename", new_tag="missing:immunisation")
     assert resp.status_code == 200
     assert "Merge into missing:immunisation" in resp.text
     assert "missing:imms" in tags_for_deal(deal_id)
-    resp = post("/definitions/tags/rename", tag="missing:imms", new_tag="missing:immunisation", merge="1")
+    resp = post("/definitions/tags/missing:imms/rename", new_tag="missing:immunisation", merge="1")
     assert resp.status_code == 303
     assert tags_for_deal(deal_id) == ["missing:immunisation"]
 
-    assert post("/definitions/tags/rename", tag="priority:p1", new_tag="priority:high").status_code == 303
+    assert post("/definitions/tags/priority:p1/rename", new_tag="priority:high").status_code == 303
     assert "priority:high" in _defs()
 
-    assert post("/definitions/tags/delete", tag="missing:immunisation").status_code == 303
+    assert post("/definitions/tags/missing:immunisation/delete").status_code == 303
     assert tags_for_deal(deal_id) == []
 
 
 def test_tag_posts_require_csrf(logged_in_client, db):
     deal_id = _deal(tags=["clinic"])
     for url, data in (
-        ("/definitions/tags/save", {"tag": "new-tag"}),
-        ("/definitions/tags/rename", {"tag": "clinic", "new_tag": "clinics"}),
-        ("/definitions/tags/delete", {"tag": "clinic"}),
+        ("/definitions/tags/new", {"tag": "new-tag"}),
+        ("/definitions/tags/clinic/rename", {"new_tag": "clinics"}),
+        ("/definitions/tags/clinic/delete", {}),
     ):
         assert logged_in_client.post(url, data=data).status_code == 422, url
         resp = logged_in_client.post(url, data={**data, "csrf_token": "bad"}, follow_redirects=False)
@@ -213,7 +215,7 @@ def test_tag_posts_require_csrf(logged_in_client, db):
 def test_tag_pages_require_login(client, db):
     deal_id = _deal(tags=["clinic"])
     assert client.get("/definitions/tags", follow_redirects=False).headers["location"].startswith("/auth/login")
-    for url in ("/definitions/tags/save", "/definitions/tags/rename", "/definitions/tags/delete"):
+    for url in ("/definitions/tags/new", "/definitions/tags/clinic/rename", "/definitions/tags/clinic/delete"):
         resp = client.post(url, data={"tag": "clinic", "new_tag": "x", "csrf_token": "x"}, follow_redirects=False)
         assert resp.status_code == 303 and resp.headers["location"].startswith("/auth/login"), url
     assert tags_for_deal(deal_id) == ["clinic"]

@@ -211,6 +211,7 @@ def create_app() -> FastAPI:
     application.include_router(api_metrics.router)
     application.include_router(api_schema.router)
     application.add_exception_handler(RequestValidationError, api_validation_handler)
+    application.add_exception_handler(admin.ExpiredForm, admin.expired_form_page)
     application.add_exception_handler(StarletteHTTPException, api_http_exception_handler)
 
     @application.middleware("http")

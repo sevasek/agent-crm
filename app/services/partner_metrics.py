@@ -10,6 +10,7 @@ the same shape as tags. Nothing in the product hard-codes a key or a source.
 ICP company-metric rules read the company partner (a person's parent
 company), not a person's own rows — see `company_id_for`.
 """
+import json
 import math
 from datetime import datetime, timezone
 
@@ -382,19 +383,24 @@ def series_for_partner(partner_id: int) -> dict:
     Scoring needs the whole history so a change-over-period rule can find
     the baseline. Listing for an agent uses `list_snapshots` instead.
     """
+    return series_for_partners([partner_id])[int(partner_id)]
+
+
+def series_for_partners(partner_ids) -> dict:
+    """{partner_id: series_for_partner}, in one query."""
+    grouped = {int(i): {} for i in partner_ids}
     with get_db() as db:
         rows = db.execute(
             """
             SELECT * FROM partner_metric_snapshots
-            WHERE partner_id = ?
+            WHERE partner_id IN (SELECT value FROM json_each(?))
             ORDER BY captured_at ASC, id ASC
             """,
-            (int(partner_id),),
+            (json.dumps(list(grouped)),),
         ).fetchall()
-    grouped = {}
     for row in rows:
         item = _snapshot_dict(row)
-        grouped.setdefault(item["metric_key"], []).append(item)
+        grouped[item["partner_id"]].setdefault(item["metric_key"], []).append(item)
     return grouped
 
 

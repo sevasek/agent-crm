@@ -1,0 +1,33 @@
+{% extends "admin/_definition_form.html" %}
+{% block fields %}
+    <div class="form-row">
+        <label for="label">Label</label>
+        <input type="text" id="label" name="label"{{ invalid_attrs("label") }} value="{{ form.label }}" placeholder="e.g. Demo scheduled" required>
+    </div>
+    <div class="form-row">
+        <label for="key">Key <span class="muted">(can't change once the stage exists)</span></label>
+        {% if item %}
+        <input type="text" id="key" value="{{ item.key }}" disabled>
+        {% else %}
+        <input type="text" id="key" name="key"{{ invalid_attrs("key") }} value="{{ form.key }}" placeholder="e.g. in_review" required>
+        {% endif %}
+    </div>
+    <div class="form-row">
+        <label><input type="checkbox" name="is_default" {% if form.is_default %}checked{% endif %}> Default for new deals</label>
+        <label><input type="checkbox" name="is_qualified_pool" {% if form.is_qualified_pool %}checked{% endif %}> Qualified pool (call queue)</label>
+        <label><input type="checkbox" name="triggers_nurture" {% if form.triggers_nurture %}checked{% endif %}> Triggers nurture enrollment</label>
+        <label><input type="checkbox" name="is_won"{{ invalid_attrs("is_won") }} {% if form.is_won %}checked{% endif %}> Won (closes the deal)</label>
+        {# Only an older Lost stage has this role: a new one is refused. #}
+        {% if form.is_lost or item.is_lost %}
+        <label><input type="checkbox" name="is_lost"{{ invalid_attrs("is_lost") }} {% if form.is_lost %}checked{% endif %}> Lost (closes the deal)</label>
+        {% endif %}
+    </div>
+{% endblock %}
+{% block after %}
+<h2>Delete this stage</h2>
+<p class="muted">Only a stage with no deals in it can be deleted.</p>
+<form method="post" action="{{ item_url }}/delete">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <button type="submit" class="btn-secondary" data-confirm="Delete the stage {{ item.label }}?">Delete</button>
+</form>
+{% endblock %}

@@ -228,8 +228,14 @@ document.addEventListener("keydown", function (event) {
         };
         if (repeats(job)) return;
         jobs.push(job);
+        tellSaving(true);
         next();
     });
+
+    // For code that redraws a part of the page itself: not while a change is being saved.
+    function tellSaving(saving) {
+        document.dispatchEvent(new CustomEvent("crm:saving", { detail: saving }));
+    }
 
     // A double-click. One call has one outcome, whichever button came second.
     // A dropdown never repeats: it only fires when a deal was really moved.
@@ -269,6 +275,7 @@ document.addEventListener("keydown", function (event) {
             else if (goTo) window.location.href = goTo;
             goTo = "";
             stay = false;
+            tellSaving(false);
             return;
         }
         var elt = findElement(job);
@@ -512,6 +519,35 @@ document.addEventListener("keydown", function (event) {
     });
 })();
 
+// Definitions > Stages: drag a row by its handle to reorder. The hidden
+// #stage-order form saves the whole order. One save at a time: a second drag
+// waits for the answer, so a failed one can go back to an order that was saved.
+(function () {
+    var rows = document.getElementById("stage-rows");
+    var form = document.getElementById("stage-order");
+    if (!rows || typeof Sortable === "undefined" || !window.htmx) return;
+    var saved;
+    var list = Sortable.create(rows, {
+        handle: ".drag-handle",
+        animation: 150,
+        ghostClass: "sortable-ghost",
+        onEnd: function () {
+            var order = list.toArray();
+            if (order.join() === saved.join()) return;
+            list.option("disabled", true);
+            form.elements.order.value = order.join();
+            window.htmx.trigger(form, "submit");  // on success the page reloads
+        }
+    });
+    saved = list.toArray();
+    document.addEventListener("crm:put-back", function (event) {
+        if (event.detail.elt !== form) return;
+        list.sort(saved);
+        list.option("disabled", false);
+    });
+    rows.querySelectorAll(".drag-handle").forEach(function (handle) { handle.hidden = false; });
+})();
+
 // The search box in the bar (_search_box.html): htmx puts the results page's
 // list in the panel; this opens and closes it and handles the keys.
 (function () {
@@ -595,5 +631,64 @@ document.addEventListener("keydown", function (event) {
         event.preventDefault();
         input.focus();
         input.select();
+    });
+})();
+
+// The filters of a list page (admin/_list.html): htmx swaps the results in, so
+// focus stays in the form. If that fails, load the page the ordinary way: it
+// shows the results, the login page or the error.
+(function () {
+    var form = document.querySelector("form.list-filters");
+    if (!form || !window.htmx) return;
+    // Back loads the page again: app.js would not run on a copy htmx kept.
+    window.htmx.config.historyCacheSize = 0;
+    window.htmx.config.refreshOnHistoryMiss = true;
+    var wasInside = false;  // focus was in the results that are being replaced
+
+    function ours(event) {
+        var request = event.detail.requestConfig;
+        return request && request.elt === form;
+    }
+    ["htmx:responseError", "htmx:sendError", "htmx:timeout"].forEach(function (name) {
+        form.addEventListener(name, function (event) {
+            event.stopPropagation();  // or the page says something was not saved
+            form.submit();
+        });
+    });
+    // While a change to a row is being saved, its answer needs that row, and the
+    // results would miss the change. So a filter waits, and one already on its
+    // way is cancelled. It is sent once everything is saved.
+    var saving = false;
+    var waiting = false;
+    form.addEventListener("htmx:confirm", function (event) {
+        if (!saving) return;
+        event.preventDefault();
+        waiting = true;
+    });
+    document.addEventListener("crm:saving", function (event) {
+        saving = event.detail;
+        if (saving && form.classList.contains("htmx-request")) {
+            waiting = true;
+            window.htmx.trigger(form, "htmx:abort");
+        } else if (!saving && waiting) {
+            waiting = false;
+            window.htmx.trigger(form, "change");
+        }
+    });
+    // Cancelled for a save, or a newer choice replaced this one.
+    form.addEventListener("htmx:sendAbort", function (event) { event.stopPropagation(); });
+    document.addEventListener("htmx:beforeSwap", function (event) {
+        if (!ours(event) || !event.detail.shouldSwap) return;
+        if (event.detail.serverResponse.indexOf('id="results"') < 0) {  // the session has ended
+            event.preventDefault();
+            form.submit();
+            return;
+        }
+        wasInside = document.getElementById("results").contains(document.activeElement);
+    });
+    document.addEventListener("htmx:afterSettle", function (event) {
+        if (!ours(event) || !wasInside) return;
+        wasInside = false;
+        if (document.activeElement === document.body) document.getElementById("results").focus();
     });
 })();

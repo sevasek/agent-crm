@@ -176,7 +176,7 @@ PAGES = {
     "child deal": "/crm/deals/{child}/edit", "new deal": "/crm/deals/new?partner_id={person}",
     "person": "/contacts/partners/{person}", "company": "/contacts/partners/{company}",
     "campaign": "/crm/campaigns/{campaign}", "call": "/actions/deals/{deal}/call",
-    "calls": "/actions/calls", "lead": "/crm/leads/{lead}", "automations": "/definitions/automations",
+    "calls": "/actions/calls", "lead": "/crm/leads/{lead}", "automations": "/definitions/automations/new",
 }
 
 
@@ -229,7 +229,7 @@ def test_amounts_use_the_chosen_currency(crm, page):
 
 
 @pytest.mark.parametrize("page", [
-    "/crm/deals/new", "/crm/deals/{deal}", "/crm/deals/{deal}/edit", "/crm/leads/{lead}", "/definitions/offers",
+    "/crm/deals/new", "/crm/deals/{deal}", "/crm/deals/{deal}/edit", "/crm/leads/{lead}", "/definitions/offers/new",
     "/crm/campaigns/new",
 ])
 def test_forms_name_the_chosen_currency(crm, page):
@@ -293,8 +293,9 @@ def test_offer_with_no_currency_is_usd_on_screen_and_when_saved(crm):
         db.execute("UPDATE offers SET currency = NULL WHERE id = ?", (offer["id"],))
         db.commit()
     set_user_currency(1, "EUR")
-    html = crm["get"]("/definitions/offers")
-    box = re.search(rf'name="currency" value="([^"]*)" form="offer-edit-{offer["id"]}"', html)
+    assert ">$350<" in crm["get"]("/definitions/offers")
+    html = crm["get"](f"/definitions/offers/{offer['id']}/edit")
+    box = re.search(r'name="currency" value="([^"]*)"', html)
     assert box.group(1) == "USD"
     csrf = html.split('name="csrf_token" value="')[1].split('"')[0]
     crm["client"].post(f"/definitions/offers/{offer['id']}/edit", data={

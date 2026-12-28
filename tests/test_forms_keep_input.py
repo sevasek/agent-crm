@@ -38,7 +38,7 @@ class _Form(HTMLParser):
             self.described.add(a.get("aria-describedby"))
         if tag == "input" and a.get("name"):
             if a.get("type") != "checkbox" or "checked" in a:
-                self.add(a["name"], a.get("value") or "")
+                self.add(a["name"], a.get("value", "on" if a.get("type") == "checkbox" else ""))
         elif tag == "select":
             self.select = (a["name"], [])
         elif tag == "option" and self.select:

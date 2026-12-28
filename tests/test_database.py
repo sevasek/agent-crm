@@ -31,6 +31,7 @@ from app.database import (
     migrate_018,
     migrate_019,
     migrate_020,
+    migrate_021,
     row_to_dict,
 )
 
@@ -106,8 +107,8 @@ def test_init_db_sets_user_version(db):
 
 def test_schema_version_is_only_applied_via_numbered_migration():
     """Future columns must be a new migrate_00N + SCHEMA_VERSION bump."""
-    assert SCHEMA_VERSION == 20
-    assert set(MIGRATIONS) == {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20}
+    assert SCHEMA_VERSION == 21
+    assert set(MIGRATIONS) == {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21}
     assert MIGRATIONS[1] is migrate_001
     assert MIGRATIONS[2] is migrate_002
     assert MIGRATIONS[3] is migrate_003
@@ -128,6 +129,7 @@ def test_schema_version_is_only_applied_via_numbered_migration():
     assert MIGRATIONS[18] is migrate_018
     assert MIGRATIONS[19] is migrate_019
     assert MIGRATIONS[20] is migrate_020
+    assert MIGRATIONS[21] is migrate_021
 
 
 def test_init_db_refuses_newer_schema(tmp_path, monkeypatch):
@@ -820,6 +822,31 @@ def test_init_db_migrates_v19_leaves_existing_activities_without_an_author(tmp_p
         assert [r["actor_type"] for r in conn.execute(authors)] == [None, None, "system"]
 
 
+def test_init_db_migrates_v20_stops_offering_the_internal_lost_reason(tmp_path, monkeypatch):
+    path = tmp_path / "data" / "crm.db"
+    path.parent.mkdir()
+    monkeypatch.setattr("app.database.DB_PATH", str(path))
+    monkeypatch.delenv("BACKUP_DIR", raising=False)
+    with get_db() as db:
+        for version in range(1, 21):
+            MIGRATIONS[version](db)
+        db.execute("INSERT OR IGNORE INTO lost_reasons (name) VALUES ('Lost stage (migrated)')")
+        internal = db.execute("SELECT id FROM lost_reasons WHERE name = 'Lost stage (migrated)'").fetchone()[0]
+        db.execute("UPDATE lost_reasons SET active = 1")
+        db.execute("INSERT INTO partners (id, name) VALUES (1, 'Jane Doe')")
+        db.execute("INSERT INTO services (id, name, slug) VALUES (1, 'Consulting', 'consulting')")
+        db.execute("INSERT INTO deals (id, partner_id, service_id, active, lost_reason_id) VALUES (1, 1, 1, 0, ?)",
+                   (internal,))
+        db.execute("PRAGMA user_version = 20")
+        db.commit()
+    init_db()
+    with get_db() as conn:
+        assert get_user_version(conn) == SCHEMA_VERSION
+        hidden = [r["name"] for r in conn.execute("SELECT name FROM lost_reasons WHERE active = 0")]
+        assert hidden == ["Lost stage (migrated)"]
+        assert conn.execute("SELECT lost_reason_id FROM deals").fetchone()[0] == internal
+
+
 def test_fresh_database_records_authors(tmp_path, monkeypatch):
     monkeypatch.setattr("app.database.DB_PATH", str(tmp_path / "crm.db"))
     init_db()
@@ -846,6 +873,7 @@ UPGRADE_TESTS = {
     18: test_init_db_migrates_v17_drops_oauth_tables,
     19: test_init_db_migrates_v18_adds_deal_fields_and_workspace_settings,
     20: test_init_db_migrates_v19_leaves_existing_activities_without_an_author,
+    21: test_init_db_migrates_v20_stops_offering_the_internal_lost_reason,
 }
 # Shipped before this guard with no upgrade test of their own. Never add to it.
 GRANDFATHERED = frozenset({2, 6, 8, 10, 11})

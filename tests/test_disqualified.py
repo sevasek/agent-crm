@@ -267,8 +267,8 @@ def test_lists_and_pages_say_disqualified(logged_in_client, db):
 
 
 def test_admin_edits_disqualification_and_changes_reason(logged_in_client, db):
-    page = logged_in_client.get("/definitions/lost-reasons")
-    assert 'aria-label="Disqualification"' in page.text
+    page = logged_in_client.get("/definitions/lost-reasons/new")
+    assert 'name="is_disqualification"' in page.text
     created = logged_in_client.post("/definitions/lost-reasons/new", data={
         "csrf_token": _csrf(logged_in_client),
         "name": "Out of area",

@@ -29,6 +29,7 @@ One process, one sqlite database. No queue, no second service.
 | `app/routers/admin.py`, templates | Operator web UI (HTML forms, CSRF) |
 | `app/dates.py` | How the web UI shows dates and times: stored UTC in the `TZ` timezone, date-only values unconverted |
 | `app/routers/messages.py` | The one message a page shows about the last action: `flash()` in a route, delivered by the middleware (signed cookie after a redirect, `HX-Trigger` for htmx) |
+| `app/routers/listing.py`, `admin/_list.html` | What the Leads, Deals and Partners pages share: page, sort, links that keep the filters, filter form, empty message. The services return every matching row in order; `ListPage.show` cuts it, and details such as tags and fit are looked up after that |
 | `app/routers/auth.py`, `services/auth.py` | Login, sessions, passwords, rate limits |
 | `app/routers/api.py` | `/api/v1` REST: lead ingest, pipeline stages |
 | `app/routers/api_common.py`, `api_<group>.py` | `/api/v1` shared auth/body/pagination helpers, and one router per resource group (partners, deals, ...) |
@@ -64,7 +65,13 @@ Existing exceptions are tracked in #223: `services/deal_tags.py` imports from
 - **Operator action:** form POST → `admin.py` (session + CSRF check) →
   service → sqlite → redirect/re-render. Every route that changes something
   calls `flash()` with a message naming the record. A form refused for what was
-  typed comes back with it and its error, and does not flash.
+  typed comes back with it and its error, and does not flash. A form whose CSRF
+  token has expired gets a page that holds what was typed and can send it again
+  (`check_expired_form`). That page carries a new token, so it is shown only when
+  Origin or Referer names this host and no field is a secret (password, API key,
+  webhook address). Any other form gets a message, and its route refuses it.
+- **Definitions pages:** a list of plain rows, and one form page per record that
+  extends `admin/_definition_form.html` (`_definition_form()` in `admin.py`).
 - **Saving a deal in the web UI:** both deal forms post what they first showed
   (`was`, JSON). `_merge_changes` in `admin.py` keeps the current value of every
   field the person left alone, and a field that someone else changed too is a 409

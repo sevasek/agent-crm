@@ -3,6 +3,7 @@
 Validation (slug shape, parsing, filter coercion) is shared with deals' tags;
 only storage is separate, since a partner and a deal are different entities.
 """
+import json
 from datetime import datetime, timezone
 
 from app.database import get_db
@@ -24,11 +25,10 @@ def tags_for_partners(partner_ids) -> dict:
     ids = [int(i) for i in partner_ids if i]
     if not ids:
         return {}
-    placeholders = ",".join("?" * len(ids))
     with get_db() as db:
         rows = db.execute(
-            f"SELECT partner_id, tag FROM partner_tags WHERE partner_id IN ({placeholders}) ORDER BY tag",
-            ids,
+            "SELECT partner_id, tag FROM partner_tags WHERE partner_id IN (SELECT value FROM json_each(?)) ORDER BY tag",
+            (json.dumps(ids),),  # one parameter: SQLite limits how many a query can have
         ).fetchall()
     grouped = {partner_id: [] for partner_id in ids}
     for row in rows:

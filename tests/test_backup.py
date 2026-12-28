@@ -218,9 +218,38 @@ def test_restore_stops_when_the_safety_copy_fails(tmp_path, monkeypatch):
     # The same when only the snapshot does not fit.
     monkeypatch.setattr("app.backup.shutil.copy2",
                         lambda src, dst: disk_full() if dst.endswith(".restore-tmp") else copy2(src, dst))
-    with pytest.raises(OSError, match="No space left"):
+    with pytest.raises(BackupError, match="No space left"):
         restore_snapshot(str(snap), str(live))
     assert _count(live) == 3
+
+
+@pytest.mark.parametrize("live_exists", [True, False])
+@pytest.mark.parametrize("python", [True, False])
+def test_restore_as_root_leaves_the_database_to_its_owner(tmp_path, python, live_exists):
+    """In a user namespace, where this test can be root and own files as someone else."""
+    userns = ["unshare", "--map-auto", "--map-root-user"]
+    if not shutil.which("unshare") or subprocess.run([*userns, "true"], capture_output=True).returncode:
+        pytest.skip("no user namespaces with subordinate ids")
+    data, snap = tmp_path / "data", tmp_path / "snap.db"
+    data.mkdir()
+    _make_db(snap, rows=2)
+    if live_exists:
+        _make_db(data / "live.db", rows=1)
+    (tmp_path / "bin").mkdir()
+    if not python:
+        (tmp_path / "bin/python3").write_text("#!/bin/sh\nexit 1\n")
+        (tmp_path / "bin/python3").chmod(0o755)
+    script = """
+trap 'chown -R 0:0 "$1"' EXIT  # or pytest could not delete it
+chown -R 1000:1000 "$1"
+bash "$2" --yes --no-start "$3" "$1/live.db" >&2 && stat -c %u:%g:%a "$1/live.db"
+"""
+    done = subprocess.run(
+        [*userns, "bash", "-c", script, "-", str(data), str(REPO_ROOT / "scripts/restore.sh"), str(snap)],
+        env={**os.environ, "PATH": f"{tmp_path / 'bin'}:{os.environ['PATH']}"},
+        capture_output=True, text=True)
+    assert done.stdout.strip() == "1000:1000:600", done.stderr
+    assert _count(data / "live.db") == 2
 
 
 def test_restore_without_python_refuses_a_file_that_is_no_database(tmp_path):

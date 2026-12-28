@@ -208,6 +208,9 @@ It stops if that copy fails:
 ./scripts/restore.sh backups/crm-YYYY-MM-DDTHHMMSSZ.db
 ```
 
+From a damaged database, or on a host without Python, the copy can be two files,
+`.db` and `.db-wal`. Keep them together.
+
 The entrypoint repairs ownership of `./data` on first boot when it can
 traverse the volume; later restarts skip that step so `cap_drop: ALL`
 survives a restart. If start fails on an unreadable bind-mount, `chown`

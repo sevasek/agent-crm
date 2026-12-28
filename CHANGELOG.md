@@ -279,7 +279,8 @@ as `vX.Y.Z` and `latest`, as documented in the README.
   Through the API, converting to a lost stage marks the deal lost (#308).
 - The copy that a restore makes of the current database includes changes still in
   the WAL, and the restore stops if that copy fails. A damaged database can still
-  be replaced: its files are copied as they are (#300).
+  be replaced: its files are copied as they are (#300). Run with `sudo`, a restore
+  no longer leaves the database to root, where the app could not open it.
 - Merging two leads into each other at the same moment closed both. One merge is
   now refused, and a merge that breaks off changes nothing (#335).
 - Notes typed on Today's calls stay when another row's outcome redraws the list,

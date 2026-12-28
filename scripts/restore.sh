@@ -111,9 +111,13 @@ else
   [[ "$(head -c 15 "$SNAPSHOT")" == "SQLite format 3" ]] || { echo "Not a sqlite database: $SNAPSHOT" >&2; exit 1; }
   aside="${DEST}.pre-restore-$(date -u +%Y-%m-%dT%H%M%SZ).db"
   for suffix in "" -wal; do
-    [[ ! -f "$DEST$suffix" ]] || cp "$DEST$suffix" "$aside$suffix"
+    [[ ! -f "$DEST$suffix" ]] || cp "$DEST$suffix" "$aside$suffix" || { rm -f "$aside" "$aside-wal"; exit 1; }
   done
-  cp "$SNAPSHOT" "$DEST.restore-tmp"
+  cp "$SNAPSHOT" "$DEST.restore-tmp" || { rm -f "$DEST.restore-tmp"; exit 1; }
+  # Run with sudo, the new file would be root's, and the app could not open it.
+  owner=$DEST
+  [[ -f "$owner" ]] || owner=$(dirname "$DEST")
+  chown --reference="$owner" "$DEST.restore-tmp" 2>/dev/null || true
   rm -f "${DEST}-wal" "${DEST}-shm"
   mv -f "$DEST.restore-tmp" "$DEST"
 fi

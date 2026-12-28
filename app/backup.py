@@ -72,8 +72,7 @@ def online_backup(source_path: str, dest_path: str, *, timeout: float = 30.0) ->
         raise BackupError("source and destination are the same path")
 
     dest_dir = os.path.dirname(dest_path) or "."
-    if dest_dir != os.path.dirname(source_path):  # beside the source: not ours to change
-        _secure_dir(dest_dir)
+    _secure_dir(dest_dir)
 
     flags = os.O_CREAT | os.O_EXCL | os.O_WRONLY
     try:
@@ -243,11 +242,19 @@ def restore_snapshot(snapshot_path: str, dest_path: str) -> str:
     try:
         shutil.copy2(snapshot_path, tmp)
         os.chmod(tmp, 0o600)
+        # Run with sudo, the new file would be root's, and the app could not open it.
+        owner = os.stat(dest_path if os.path.exists(dest_path) else dest_dir)
+        try:
+            os.chown(tmp, owner.st_uid, owner.st_gid)
+        except PermissionError:
+            pass  # not root
         for suffix in ("-wal", "-shm"):
             if os.path.exists(dest_path + suffix):
                 os.remove(dest_path + suffix)
         os.replace(tmp, dest_path)
         os.chmod(dest_path, 0o600)
+    except OSError as exc:
+        raise BackupError(f"could not put the snapshot in place: {exc}") from exc
     finally:
         if os.path.exists(tmp):
             try:

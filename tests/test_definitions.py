@@ -217,6 +217,8 @@ def test_lost_forms_keep_the_note(logged_in_client, db):
     for url in (f"/crm/deals/{lost}/lost", f"/crm/leads/{lost_lead}/lost"):
         html = _rejected(logged_in_client, url, {"lost_reason": "Not now", "note": "typed"}, "lost_reason")
         assert "Change lost reason" in html
+        # Firefox refills a reloaded form, so an old reason would pass for the saved one.
+        assert '<select id="lost_reason" autocomplete="off"' in html
     assert get_deal(deal)["active"] == get_deal(lead)["active"] == 1
 
 

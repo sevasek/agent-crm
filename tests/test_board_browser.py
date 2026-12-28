@@ -4,6 +4,7 @@ import re
 import pytest
 
 from app.services.catalog import create_service
+from app.services.deal_fields import define_field, save_values
 from app.services.deals import create_deal, get_deal, list_deals
 from app.services.partners import create_partner
 from tests.test_button_layout_browser import base_url, page, playwright_sync  # noqa: F401  (fixtures)
@@ -200,3 +201,37 @@ def test_filter_and_move_without_javascript(page, base_url, board):  # noqa: F81
     expect(plain.locator("#pipeline-col-proposal .pipeline-card")).to_have_count(1)
     assert "q=company+new+3" in plain.url
     context.close()
+
+
+@pytest.mark.parametrize("width", [1440, 390])
+def test_a_long_company_name_gives_way_to_the_partner_link(page, width):
+    service = create_service("Audit", "audit")
+    company = create_partner("Northern Beaches Family Dental Group Pty Ltd", is_company=True)
+    long_name = "Bartholomew Featherstonehaugh-Cholmondeley the Third"
+    short, long = (create_deal(create_partner(name, parent_id=company), service, stage="new")
+                   for name in ("Jane Doe", long_name))
+    page.set_viewport_size({"width": width, "height": 900})
+
+    def line(deal_id):
+        """Whether the link is cut, and how much of the line the company has."""
+        return page.locator(f'[data-deal-id="{deal_id}"] .pipeline-card-line').first.evaluate("""l => {
+            const a = l.querySelector("a"), box = l.getBoundingClientRect(), r = a.getBoundingClientRect();
+            return {text: a.textContent, title: a.title, cut: a.scrollWidth > a.clientWidth,
+                    inside: r.right <= box.right + 1,
+                    company: l.querySelector("span").getBoundingClientRect().width / box.width}; }""")
+
+    page.goto("/crm/pipeline")
+    link = line(short)
+    assert link["text"] == "View partner" and not link["cut"] and link["inside"]
+    assert link["company"] > 0.3
+
+    define_field(label="Child", type="text", is_title=True)
+    for deal_id in (short, long):
+        save_values(deal_id, {"child": "Zoe"})
+    page.goto("/crm/pipeline")
+    link = line(short)
+    assert link["text"] == "Jane Doe" and not link["cut"] and link["inside"]
+    # A long person's name is cut too, so both keep some room, and it can be read on hover.
+    link = line(long)
+    assert link["cut"] and link["inside"] and link["title"] == long_name
+    assert link["company"] > 0.2

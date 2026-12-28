@@ -429,7 +429,8 @@ body:has(.pipeline-board) { display: flex; flex-direction: column; min-height: 1
 .pipeline-card-title, .pipeline-card-line > :is(a, span) {
     min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
-.pipeline-card-line > a { flex: 0 2 auto; }
+/* The company gives way first. The link can be a person's name, so it has a limit. */
+.pipeline-card-line > a { flex: none; max-width: 60%; }
 .pipeline-card-title { font-weight: 600; font-size: 0.95rem; }
 .pipeline-card-line strong { color: var(--fg); }
 .pipeline-card-line .pill { flex: none; padding: 0 0.5rem; font-weight: inherit; }

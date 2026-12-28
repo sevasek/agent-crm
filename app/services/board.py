@@ -65,7 +65,7 @@ def full_position(deal_id, stage, position, filters):
     if position is None:
         return None
     everyone = [d["id"] for d in list_deals(stage=stage, order="board") if d["id"] != deal_id]
-    shown = [d["id"] for d in _shown(filters) if d["stage"] == stage and d["id"] != deal_id]
+    shown = [d["id"] for d in _shown({**(filters or {}), "lost": ""}) if d["stage"] == stage and d["id"] != deal_id]
     if not shown:
         return len(everyone)
     if position >= len(shown):

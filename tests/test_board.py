@@ -132,6 +132,15 @@ def test_drop_on_a_filtered_board_lands_beside_the_card_it_was_dropped_by(logged
     assert [d["id"] for d in list_deals(stage="contacted", order="board")] == [ids[n] for n in order]
 
 
+def test_a_position_on_the_lost_board_is_not_an_error(logged_in_client, deals):
+    """No control sends this: lost cards can't be moved. A hand-made request can."""
+    jane, bo, zoe = deals
+    mark_lost(bo, lost_reason="Not a fit")
+    assert get_deal(bo)["stage"] == "new"
+    assert _move(logged_in_client, jane, stage="new", position="0", lost="1").status_code == 200
+    assert [d["id"] for d in list_deals(stage="new", order="board")] == [jane, zoe]
+
+
 def test_children_are_counted_whatever_the_filter(logged_in_client, deals):
     jane, _bo, _zoe = deals
     child = create_deal(get_deal(jane)["partner_id"], create_service("Extra", "extra"), stage="new")

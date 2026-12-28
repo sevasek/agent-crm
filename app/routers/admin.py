@@ -1,3 +1,4 @@
+import json
 import math
 
 from urllib.parse import urlencode, urlsplit
@@ -8,6 +9,7 @@ from fastapi.templating import Jinja2Templates
 from itsdangerous import BadData
 from jinja2 import pass_context
 from markupsafe import Markup
+from starlette.datastructures import FormData
 from starlette.routing import Match
 
 from app.dates import format_day, format_when
@@ -1447,6 +1449,87 @@ def _deal_custom_values(deal=None, posted=None):
     }
 
 
+# ---- Saving a deal that someone else may have changed while the form was open ----
+# The deal forms post what they showed at first (`was`, as JSON) next to what
+# they hold now, so a save writes only what the person changed.
+
+_NOT_SAVED = "Nothing was saved. What you typed is still here: save again to replace the newer value."
+_CONFLICT = "This deal was changed after you opened it, in a field you also changed."
+_FIELD_LABELS = {
+    "company_id": "Company", "service_id": "Service", "offer_id": "Offer", "source": "Source",
+    "value_estimate": "Estimated value", "pain_points": "Pain points", "goals": "Goals",
+    "next_action": "Next action", "next_action_date": "Next action date", "owner_key": "Owner",
+    "external_ref": "External ref", "parent_deal_id": "Parent deal", "tags": "Tags",
+}
+
+
+def _shown_values(form, deal):
+    """{input name: value} as a deal form shows them, from its saved values."""
+    shown = {name: str(value) for name, value in form.items()}
+    shown["next_action_date"] = _date_input(form["next_action_date"])
+    for field in deal_fields_service.list_fields():
+        value = deal["custom_fields"].get(field["key"])
+        if field["type"] == "multi_choice":
+            value = value or []
+        elif isinstance(value, bool):
+            value = "yes" if value else "no"
+        else:
+            value = "" if value is None else str(value)
+        shown[f"cf_{field['key']}"] = value
+    return shown
+
+
+def _same_input(a, b):
+    if isinstance(a, list) or isinstance(b, list):
+        a, b = (sorted(str(v) for v in x if v) if isinstance(x, list) else x for x in (a, b))
+        return a == b
+    # A browser posts line breaks as CRLF.
+    return str(a).replace("\r\n", "\n").strip() == str(b).replace("\r\n", "\n").strip()
+
+
+def _merge_changes(posted, now):
+    """(form, conflicts): `posted` with every field the person left alone set to
+    its value `now`, and the names of the fields that both they and someone else
+    changed. A form without `was` is taken as it is."""
+    try:
+        was = json.loads(str(posted.get("was") or "{}"))
+    except ValueError:
+        was = {}
+    if not isinstance(was, dict):
+        was = {}
+    merged, conflicts = [], []
+    for name in posted:
+        typed = posted.getlist(name)
+        if name in was and name in now:
+            value = typed if isinstance(now[name], list) else typed[-1]
+            if _same_input(value, was[name]):
+                # The empty one is the hidden input that lets every box be unticked.
+                typed = ["", *now[name]] if isinstance(now[name], list) else [now[name]]
+            elif not _same_input(now[name], was[name]) and not _same_input(value, now[name]):
+                conflicts.append(name)
+        merged += [(name, value) for value in typed]
+    return FormData(merged), conflicts
+
+
+def _conflict_rows(request, names, now):
+    """(label, current value) for each field in conflict."""
+    lookups = {"company_id": get_partner, "service_id": get_service, "offer_id": offers_service.get_offer}
+    fields = {f"cf_{f['key']}": f["label"] for f in deal_fields_service.list_fields()}
+    rows = []
+    for name in names:
+        value = now[name]
+        if name in lookups and value:
+            value = (lookups[name](int(value)) or {"name": f"#{value}"})["name"]
+        elif name == "parent_deal_id" and value:
+            value = f"Deal #{value}"
+        elif isinstance(value, list):
+            value = ", ".join(value)
+        label = org_words(request)["singular"] if name == "company_id" else (
+            _FIELD_LABELS.get(name) or fields[name])
+        rows.append((label, value or "blank"))
+    return rows
+
+
 def _custom_field_error(error):
     """(message, input id) for a `code:key` error from validate_values."""
     return deal_fields_service.error_message(error), f"cf_{error.partition(':')[2]}"
@@ -1517,8 +1600,16 @@ def _service_form_error(error, service=None, offer_id=None):
     return service_change_message(error, service=service, offer_id=offer_id)
 
 
+def _edit_form_now(deal, service):
+    """What the full form shows for the deal as it is saved now."""
+    form = _deal_form_values(deal)
+    if not form["service_id"] and service:
+        form["service_id"] = service["id"]  # the select has no blank option
+    return _shown_values(form, deal)
+
+
 def _edit_deal_form(request, user, deal, partner, service, posted=None, error=None,
-                    error_fields=(), status_code=200):
+                    error_fields=(), conflicts=(), status_code=200):
     """The edit-deal page. `posted` is a rejected submission to show again."""
     if deal and deal.get("lost_reason_id") and not isinstance(deal.get("lost_reason"), dict):
         deal = dict(deal)
@@ -1548,6 +1639,7 @@ def _edit_deal_form(request, user, deal, partner, service, posted=None, error=No
         "lost_reasons": _lost_reason_choices(deal),
         "campaign_links": _campaign_links(deal, form["tags"]),
         "back": _edit_form_back(request, deal["id"], posted),
+        "was": json.dumps(_edit_form_now(deal, service)), "conflicts": conflicts,
         "deal_field_inputs": _deal_field_inputs(service["id"] if service else None),
         "custom_values": _deal_custom_values(deal, posted),
     }
@@ -1681,8 +1773,15 @@ async def new_deal_submit(
 _DEAL_PAGE_FIELDS = ("company_id", "value_estimate", "next_action", "next_action_date")
 
 
+def _deal_page_values(deal, partner, posted=None):
+    return _form_values(_DEAL_PAGE_FIELDS, {
+        **deal, "company_id": partner["parent_id"] if partner else None,
+        "value_estimate": _amount_input(deal["value_estimate"]),
+    }, posted)
+
+
 def _deal_page(request, user, deal_id, *, posted=None, error=None, error_fields=(),
-               note_form=None, status_code=200):
+               conflicts=(), note_form=None, status_code=200):
     """The page of one deal. `posted` is a rejected edit to show again, and
     `note_form` a rejected activity."""
     from app.services.delegated_tasks import list_tasks
@@ -1697,9 +1796,7 @@ def _deal_page(request, user, deal_id, *, posted=None, error=None, error_fields=
     deal = annotate_deals([deal])[0]
     partner = get_partner(deal["partner_id"])
     company_id = partner["parent_id"] if partner else None
-    form = _form_values(_DEAL_PAGE_FIELDS, {
-        **deal, "company_id": company_id, "value_estimate": _amount_input(deal["value_estimate"]),
-    }, posted)
+    form = _deal_page_values(deal, partner, posted)
     title_field = deal_fields_service.title_field()
     if title_field and not deal_fields_service.applies_to(title_field, deal["service_id"]):
         title_field = None
@@ -1717,6 +1814,7 @@ def _deal_page(request, user, deal_id, *, posted=None, error=None, error_fields=
         "won_stage": next((s["key"] for s in stages if s["is_won"]), None),
         "lost_stage": next((s["key"] for s in stages if s["is_lost"]), None),
         "form": form, "error": error, "error_fields": error_fields, "note_form": note_form,
+        "was": json.dumps(_shown_values(_deal_page_values(deal, partner), deal)), "conflicts": conflicts,
         "title_field": title_field,
         "title_value": _deal_custom_values(deal, posted).get(title_field["key"]) if title_field else None,
         "custom_details": [
@@ -1744,18 +1842,27 @@ async def deal_page(request: Request, deal_id: int, user=Depends(require_login))
 @crm_router.post("/crm/deals/{deal_id:int}")
 async def save_deal_page(
     request: Request, deal_id: int,
-    company_id: str | None = Form(None), value_estimate: str = Form(""),
-    next_action: str = Form(""), next_action_date: str = Form(""),
     csrf_token: str = Form(...), user=Depends(require_login),
 ):
     page = f"/crm/deals/{deal_id}"
     deal = get_deal(_safe_int(deal_id))
     if not deal or deal["type"] == "lead" or not validate_csrf_token(csrf_token, get_session_cookie(request)):
         return RedirectResponse(page, status_code=303)
-    raw_form = await request.form()
+    partner = get_partner(deal["partner_id"])
+    now = _shown_values(_deal_page_values(deal, partner), deal)
+    raw_form, conflicts = _merge_changes(await request.form(), now)
+    if conflicts:
+        return _deal_page(
+            request, user, deal_id, posted=raw_form, error=f"{_CONFLICT} {_NOT_SAVED}",
+            error_fields=conflicts, conflicts=_conflict_rows(request, conflicts, now), status_code=409,
+        )
+    value_estimate, next_action, next_action_date, company_id = (
+        str(raw_form.get(name) or "")
+        for name in ("value_estimate", "next_action", "next_action_date", "company_id")
+    )
 
     def invalid(error, field):
-        return _deal_page(request, user, deal_id, posted=raw_form, error=error,
+        return _deal_page(request, user, deal_id, posted=raw_form, error=f"{error} Nothing was saved.",
                           error_fields=(field,), status_code=400)
 
     custom_values, custom_error = deal_fields_service.validate_values(
@@ -1770,15 +1877,13 @@ async def save_deal_page(
     date_update, date_error = _next_action_date_update(next_action_date, deal["next_action_date"])
     if date_error:
         return invalid(date_error, "next_action_date")
-    partner = get_partner(deal["partner_id"])
-    # The company belongs to the contact. An empty select arrives as None, so
-    # only the raw form tells "no company" from "not on the form".
-    company = _safe_int(company_id) if company_id else None
+    # The company belongs to the contact.
+    company = _safe_int(company_id)
     move_company = (
         "company_id" in raw_form and partner and not partner["is_company"]
         and company != partner["parent_id"]
     )
-    if move_company and (company_id or "").strip() and company not in {c["id"] for c in list_companies()}:
+    if move_company and company_id.strip() and company not in {c["id"] for c in list_companies()}:
         return invalid("Pick a company from the list.", "company_id")
 
     if move_company:
@@ -1832,14 +1937,6 @@ async def edit_deal_page(request: Request, deal_id: int, user=Depends(require_lo
 @crm_router.post("/crm/deals/{deal_id}/edit")
 async def edit_deal_submit(
     request: Request, deal_id: int,
-    source: str = Form(""), value_estimate: str = Form(""),
-    pain_points: str = Form(""), goals: str = Form(""),
-    next_action: str = Form(""), next_action_date: str = Form(""),
-    owner_key: str = Form(""), external_ref: str = Form(""),
-    parent_deal_id: str = Form(""),
-    tags: str = Form(""),
-    service_id: str | None = Form(None),
-    offer_id: str | None = Form(None),
     csrf_token: str = Form(...), user=Depends(require_login),
 ):
     deal = get_deal(deal_id)
@@ -1853,10 +1950,21 @@ async def edit_deal_submit(
         return RedirectResponse("/crm/deals", status_code=303)
     if not validate_csrf_token(csrf_token, get_session_cookie(request)):
         return RedirectResponse(f"/crm/deals/{deal_id}/edit", status_code=303)
-    # Form(None) turns an empty select value into None, so "— none —"
-    # (offer_id=) is indistinguishable from an omitted field. The cached form
-    # still has the empty string when the field was posted.
-    raw_form = await request.form()
+    now = _edit_form_now(deal, service)
+    raw_form, conflicts = _merge_changes(await request.form(), now)
+    if conflicts:
+        return _edit_deal_form(
+            request, user, deal, partner, service, posted=raw_form, error=f"{_CONFLICT} {_NOT_SAVED}",
+            error_fields=conflicts, conflicts=_conflict_rows(request, conflicts, now), status_code=409,
+        )
+    (source, value_estimate, pain_points, goals, next_action, next_action_date,
+     owner_key, external_ref, parent_deal_id, tags) = (
+        str(raw_form.get(name) or "") for name in (
+            "source", "value_estimate", "pain_points", "goals", "next_action", "next_action_date",
+            "owner_key", "external_ref", "parent_deal_id", "tags")
+    )
+    # None when the field is not on the form; "" is the select's "— none —".
+    service_id, offer_id = raw_form.get("service_id"), raw_form.get("offer_id")
 
     def invalid(error, field):
         return _edit_deal_form(
@@ -1889,10 +1997,6 @@ async def edit_deal_submit(
         "external_ref": external_ref,
         "parent_deal_id": cleaned_parent,
     }
-    if "service_id" in raw_form:
-        service_id = str(raw_form.get("service_id") or "")
-    if "offer_id" in raw_form:
-        offer_id = str(raw_form.get("offer_id") or "")
     parsed_service_id = _safe_int(service_id) if service_id is not None else None
     if service_id is not None and (
         not str(service_id).strip() or parsed_service_id is None or parsed_service_id < 1

@@ -32,6 +32,9 @@ as `vX.Y.Z` and `latest`, as documented in the README.
   and the deal's details and timeline. Board cards, list rows, search and the
   other pages open it, with the partner as a second link. An unknown id is a 404
   page. A new or converted deal opens there too (#280).
+- Saving a deal writes only the fields you changed. If one of them was changed
+  by someone else since the page was opened, the save is refused, with the newer
+  value shown and your text kept (#280).
 - The browser asks before leaving a deal or partner page with a half-typed note
   or unsaved deal fields (#280).
 - A search box in the bar on every page, for partners, leads, deals and

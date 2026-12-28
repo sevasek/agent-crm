@@ -26,7 +26,7 @@
 {% endif %}
 {% if tag_error %}<p class="error">{{ tag_error }}</p>{% endif %}
 <table>
-    <tr><th>Partner</th><th>Service</th><th>Type</th><th>Stage</th><th>Tags</th><th class="num">Value</th><th>Next action</th><th></th></tr>
+    <tr><th>Deal</th><th>Service</th><th>Type</th><th>Stage</th><th>Tags</th><th class="num">Value</th><th>Next action</th><th></th></tr>
     {% for d in deals %}
     <tr>
         <td><a href="/crm/deals/{{ d.id }}">{{ d.card_title or d.partner_name or ("Deal #" ~ d.id) }}</a>{% set in_table = true %}<div class="muted">{% include "admin/_deal_partner_link.html" %}</div></td>

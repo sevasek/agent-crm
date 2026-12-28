@@ -1,47 +1,61 @@
 <div id="pipeline-col-{{ col.stage.key }}" class="pipeline-column" data-stage="{{ col.stage.key }}"{% if oob %} hx-swap-oob="outerHTML"{% endif %}>
     <h2>{{ col.stage.label }} <span class="muted">({{ col.deals|length }})</span></h2>
+    <p class="pipeline-total muted">{{ col.total|money }}{% if col.without_value %} · {{ col.without_value }} without a value{% endif %}</p>
+    {% if not col.deals %}<p class="muted pipeline-empty">No deals.</p>{% endif %}
     <div class="pipeline-card-list">
     {% for d in col.deals %}
-    <div class="pipeline-card{% if not d.active %} pipeline-card-lost{% endif %}" data-deal-id="{{ d.id }}" data-record="{{ d.card_title or d.partner_name or d.company_name or d.name or ('deal #' ~ d.id) }}">
-        <a class="pipeline-card-title" href="/crm/deals/{{ d.id }}">{{ d.card_title or d.partner_name or d.company_name or d.name or ("Deal #" ~ d.id) }}</a>
-        {% set record = d %}{% include "admin/_record_badges.html" %}
-        <div class="muted">{% include "admin/_deal_partner_link.html" %}{{ d.service_name }}</div>
-        {% for cf in d.card_fields %}<div class="muted">{{ cf.label }}: {{ cf.value|day if cf.type == 'date' else cf.value }}</div>{% endfor %}
-        {% if d.tags %}
-        <div class="tag-filters">
-            {% for tag in d.tags %}
-            {% set tag_deal_id = d.id %}{% set tag_href = "/crm/deals?tag=" ~ tag %}{% include "admin/_deal_tag.html" %}
-            {% endfor %}
+    {% set name = d.card_title or d.partner_name or d.company_name or d.name or ("Deal #" ~ d.id) %}
+    {% set company = d.partner_company or d.company_name %}
+    <div class="pipeline-card{% if not d.active %} pipeline-card-lost{% endif %}" data-deal-id="{{ d.id }}" data-record="{{ name }}">
+        <div class="pipeline-card-head">
+            <a class="pipeline-card-title" title="{{ name }}" href="/crm/deals/{{ d.id }}">{{ name }}</a>
+            {% if d.active %}
+            <form method="post" action="/crm/deals/{{ d.id }}/stage" class="stage-form">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                <input type="hidden" name="next" value="pipeline">
+                {% for filter, value in filters.items() %}<input type="hidden" name="{{ filter }}" value="{{ value }}">{% endfor %}
+                {# The id lets htmx put the focus back after it redraws the column. #}
+                <select name="stage" id="stage-{{ d.id }}" class="stage-menu"
+                        aria-label="Stage for deal #{{ d.id }}" title="Move to another stage"
+                        hx-post="/crm/deals/{{ d.id }}/stage"
+                        hx-include="closest form"
+                        hx-swap="none"
+                        hx-trigger="change"
+                        data-autosubmit>
+                    {% for s in stages %}
+                    <option value="{{ s.key }}" {% if d.stage == s.key %}selected{% endif %}>{{ s.label }}</option>
+                    {% endfor %}
+                </select>
+                <noscript><button type="submit">Move</button></noscript>
+            </form>
+            {% else %}
+            {% set record = {"outcome": d.outcome, "active": d.active} %}{% include "admin/_record_badges.html" %}
+            {% endif %}
+        </div>
+        {% set in_table = true %}
+        <div class="pipeline-card-line muted">
+            {%- if company and company not in (name, d.partner_name) %}<span title="{{ company }}">{{ company }}</span> · {% endif %}{% include "admin/_deal_partner_link.html" -%}
+        </div>
+        <div class="pipeline-card-line muted">
+            {%- if d.value_estimate is not none %}<strong>{{ d.value_estimate|money }}</strong>{% if d.service_name %} · {% endif %}{% endif %}<span title="{{ d.service_name or '' }}">{{ d.service_name or "" }}</span>
+        </div>
+        {% if d.next_action or d.next_action_date %}
+        <div class="pipeline-card-line">
+            {% if d.due_status == "overdue" %}<b class="pill pill-overdue">overdue{% if d.days_overdue %} {{ d.days_overdue }}d{% endif %}</b>
+            {% elif d.due_status == "due" %}<b class="pill pill-due">due today</b>{% endif %}
+            <span title="{{ d.next_action or '' }}">{{ d.next_action or "Next action" }}</span>
+            {% if d.next_action_date %}<span class="muted pipeline-card-date">{{ d.next_action_date|day }}</span>{% endif %}
         </div>
         {% endif %}
-        {% if d.parent_deal_id or d.child_count %}
-        <div class="muted">{% if d.parent_deal_id %}follow-on of #{{ d.parent_deal_id }}{% endif %}{% if d.parent_deal_id and d.child_count %} · {% endif %}{% if d.child_count %}{{ d.child_count }} child{% if d.child_count != 1 %}ren{% endif %}{% endif %}</div>
-        {% endif %}
-        {% if d.value_estimate %}<div class="muted">{{ d.value_estimate|money }}</div>{% endif %}
-        {% if d.due_status == "overdue" %}<span class="pill pill-overdue">overdue{% if d.days_overdue %} {{ d.days_overdue }}d{% endif %}</span>
-        {% elif d.due_status == "due" %}<span class="pill pill-due">due today</span>{% endif %}
-        {% if d.active %}
-        <form method="post" action="/crm/deals/{{ d.id }}/stage" class="stage-form">
-            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-            <input type="hidden" name="next" value="pipeline">
-            {% if current_tag %}<input type="hidden" name="tag" value="{{ current_tag }}">{% endif %}
-            {% if current_lost %}<input type="hidden" name="lost" value="1">{% endif %}
-            <select name="stage"
-                    aria-label="Stage for deal #{{ d.id }}"
-                    hx-post="/crm/deals/{{ d.id }}/stage"
-                    hx-include="closest form"
-                    hx-swap="none"
-                    hx-trigger="change"
-                    data-autosubmit>
-                {% for s in stages %}
-                <option value="{{ s.key }}" {% if d.stage == s.key %}selected{% endif %}>{{ s.label }}</option>
-                {% endfor %}
-            </select>
-            <noscript><button type="submit">Move</button></noscript>
-        </form>
+        {% if d.card_fields or d.tags or d.parent_deal_id or d.child_count %}
+        <div class="pipeline-card-extra muted">
+            {% for cf in d.card_fields %}<span>{{ cf.label }}: {{ cf.value|day if cf.type == 'date' else cf.value }}</span>{% endfor %}
+            {% if d.parent_deal_id %}<span>follow-on of #{{ d.parent_deal_id }}</span>{% endif %}
+            {% if d.child_count %}<span>{{ d.child_count }} child{% if d.child_count != 1 %}ren{% endif %}</span>{% endif %}
+            {% for tag in d.tags %}{% set tag_href = "/crm/deals?tag=" ~ tag %}{% set tag_fixed = true %}{% include "admin/_deal_tag.html" %}{% endfor %}
+        </div>
         {% endif %}
     </div>
     {% endfor %}
     </div>
-    {% if not col.deals %}<p class="muted pipeline-empty">No deals.</p>{% endif %}
 </div>

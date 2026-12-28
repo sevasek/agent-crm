@@ -128,7 +128,7 @@ opportunity needs both.
 | `lost_reason_id` | INTEGER | FK to `lost_reasons(id)`. Required when `active = 0`. |
 | `lost_note` | TEXT | Free text for the loss. |
 | `merged_into_id` | INTEGER | FK to `deals(id)`. Set by `merge_leads` on the source. |
-| `board_position` | INTEGER NOT NULL DEFAULT 0 | 0-based order within `stage` on the pipeline board. Drag-and-drop and `set_deal_stage(..., position=)` rewrite the column; a stage change without a position appends. The deals list still sorts by `updated_at`. |
+| `board_position` | INTEGER NOT NULL DEFAULT 0 | 0-based order within `stage` on the pipeline board. Drag-and-drop and `set_deal_stage(..., position=)` rewrite the column; a stage change without a position appends. A card dropped on a filtered board goes beside the card it was dropped by. The deals list still sorts by `updated_at`. |
 | `custom_fields` | TEXT | Migration 19. JSON object of custom field values keyed by `deal_fields.key`. NULL when there are none. Read code adds `custom_fields` (a dict) and `card_title` (the title field's value) to every deal; `title` stays the lead contact column. |
 
 `list_deals()` defaults to `type = 'opportunity'` and `include_lost = false`.

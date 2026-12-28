@@ -143,6 +143,13 @@ as `vX.Y.Z` and `latest`, as documented in the README.
 
 ### Changed
 
+- Pipeline cards are shorter, so at least five per column show at 1440x900, and
+  show the company, the value and the next action with its date. The stage
+  dropdown is now a small menu, and tags on a card have no × (use the deal page
+  or the Deals list). Columns scroll inside themselves, so their headers stay
+  visible, and show the total value and how many deals have none. The board can
+  be searched, and filtered by service, owner and due as well as by tag and
+  lost (#285).
 - Saving the full deal form returns to the page it was opened from, not always
   the partner (#280).
 - The Partners and Leads searches, and `q` / `query` in
@@ -196,6 +203,12 @@ as `vX.Y.Z` and `latest`, as documented in the README.
 
 ### Fixed
 
+- A card dropped on a filtered board lands beside the card it was dropped by,
+  not at that number among all the cards (#285).
+- After a move by keyboard, the focus stays on the card. An arrow key on a
+  closed stage menu opens it instead of moving the deal (#285).
+- Two cards dragged out of a column go back in their old order when both moves
+  fail or are cancelled (#316).
 - Saving a deal without touching its value keeps the cents, and the deal and
   lead convert forms accept them. A value that is not a number is refused with
   a message; the edit form used to ignore it and the new deal form failed (#304).

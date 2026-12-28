@@ -463,13 +463,16 @@ def list_deals(stage: str = None, partner_id: int = None, owner_key: str = None,
     record_type = type if type in ("opportunity", "lead", "all") else "opportunity"
     # LEFT JOIN so a lead with a null partner/service is not dropped (§5.8).
     query = """
-        SELECT deals.*, partners.name AS partner_name, services.name AS service_name,
+        SELECT deals.*, partners.name AS partner_name, partners.email AS partner_email,
+               partners.phone AS partner_phone, company.name AS partner_company,
+               services.name AS service_name,
                services.slug AS service_slug,
                lost_reasons.name AS lost_reason_name,
                lost_reasons.is_disqualification AS is_disqualification,
                offers.name AS offer_name
         FROM deals
         LEFT JOIN partners ON partners.id = deals.partner_id
+        LEFT JOIN partners company ON company.id = partners.parent_id
         LEFT JOIN services ON services.id = deals.service_id
         LEFT JOIN lost_reasons ON lost_reasons.id = deals.lost_reason_id
         LEFT JOIN offers ON offers.id = deals.offer_id

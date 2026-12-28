@@ -71,16 +71,17 @@ def test_pills_render_remove_button_and_definition_colour(logged_in_client, db):
     yellow = TAG_PILL_COLORS["yellow"]
     for url in ("/crm/pipeline", "/crm/deals"):
         html = logged_in_client.get(url).text
-        assert 'aria-label="Remove tag missing:bond"' in html, url
-        assert 'aria-label="Remove tag priority:p1"' in html, url
-        assert f'hx-post="/crm/deals/{deal_id}/tags/remove"' in html, url
+        # A board card shows its tags, without a button on each.
+        on_list = url == "/crm/deals"
+        for control in ('aria-label="Remove tag missing:bond"', 'aria-label="Remove tag priority:p1"',
+                        f'hx-post="/crm/deals/{deal_id}/tags/remove"', '<button type="submit" class="tag-remove"'):
+            assert (control in html) == on_list, (url, control)
         pill = re.search(r'<span class="pill pill-tag deal-tag pill-tag-color"([^>]*)>\s*<a href="/crm/deals\?tag=missing:bond', html)
         assert pill, url
         assert f"--tag-bg-light: {yellow['bg_light']};" in pill.group(1), url
         assert 'title="Bond not paid yet"' in pill.group(1), url
         # priority:p1 has no colour or description: the neutral pill.
         assert re.search(r'<span class="pill pill-tag deal-tag">\s*<a href="/crm/deals\?tag=priority:p1', html), url
-        assert '<button type="submit" class="tag-remove"' in html, url
 
 
 def test_every_palette_slot_meets_aa_in_every_theme():

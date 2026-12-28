@@ -391,7 +391,7 @@ document.addEventListener("keydown", function (event) {
         if (!form || !select) return;
         var stage = destStage(evt.to);
         if (!stage) return;
-        if (!card.cameFrom) card.cameFrom = { stage: destStage(evt.from), index: evt.oldIndex };
+        if (!card.cameFrom) card.cameFrom = { stage: destStage(evt.from), order: evt.from.savedOrder };
         var pos = form.querySelector("input[name=position]");
         if (!pos) {
             pos = document.createElement("input");
@@ -421,7 +421,14 @@ document.addEventListener("keydown", function (event) {
         if (!list) return;
         card.remove();
         if (document.querySelector('.pipeline-card[data-deal-id="' + card.getAttribute("data-deal-id") + '"]')) return;
-        list.insertBefore(card, list.children[from.index] || null);
+        // Below the nearest card that was above it and has not been moved itself.
+        // Its old index would be wrong if a card above it was moved first.
+        var above = null;
+        from.order.slice(0, from.order.indexOf(card.getAttribute("data-deal-id"))).forEach(function (id) {
+            var other = list.querySelector('.pipeline-card[data-deal-id="' + id + '"]');
+            if (other && !other.cameFrom) above = other;
+        });
+        list.insertBefore(card, above ? above.nextElementSibling : list.firstElementChild);
         window.htmx.process(card);  // htmx lets go of a card that was redrawn away
     });
 
@@ -429,6 +436,10 @@ document.addEventListener("keydown", function (event) {
         if (typeof Sortable === "undefined") return;
         document.querySelectorAll(".pipeline-card-list").forEach(function (list) {
             if (Sortable.get(list)) return;
+            // The order the server sent: a moved column comes back as a new list.
+            list.savedOrder = Array.prototype.map.call(list.children, function (card) {
+                return card.getAttribute("data-deal-id");
+            });
             Sortable.create(list, {
                 group: "pipeline",
                 animation: 150,
@@ -456,6 +467,38 @@ document.addEventListener("keydown", function (event) {
         bindLists();
     }
     document.body.addEventListener("htmx:afterSwap", bindLists);
+
+    // A redrawn column keeps its scroll position, and a card moved by keyboard
+    // stays in view with the focus on it.
+    var scrolled = {};
+    document.addEventListener("htmx:oobBeforeSwap", function (event) {
+        var list = event.detail.target.querySelector(".pipeline-card-list");
+        if (list) scrolled[event.detail.target.id] = list.scrollTop;
+    });
+    document.addEventListener("htmx:afterSettle", function () {
+        Object.keys(scrolled).forEach(function (id) {
+            var list = document.querySelector("#" + CSS.escape(id) + " .pipeline-card-list");
+            if (list) list.scrollTop = scrolled[id];
+        });
+        scrolled = {};
+        // After the message is in (see announce): it takes some of the board's height.
+        window.setTimeout(function () {
+            var menu = document.activeElement;
+            if (!menu.matches(".stage-menu:focus-visible")) return;
+            menu.closest(".pipeline-card").scrollIntoView({ block: "nearest", inline: "nearest" });
+        }, 60);
+    });
+
+    // Keys that would pick another stage while the menu is closed, and so move
+    // the deal at once, open the menu instead.
+    document.addEventListener("keydown", function (event) {
+        var menu = event.target;
+        if (!menu.matches || !menu.matches(".stage-menu") || !menu.showPicker) return;
+        if (event.ctrlKey || event.metaKey || event.altKey || event.key === " ") return;
+        if (event.key.length > 1 && !/^(Arrow|Home$|End$|Page)/.test(event.key)) return;
+        event.preventDefault();
+        menu.showPicker();
+    });
 })();
 
 // The search box in the bar (_search_box.html): htmx puts the results page's

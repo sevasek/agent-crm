@@ -637,8 +637,10 @@ async def follow_up_submit(
         flash(request, f"{name} no longer exists. Nothing was saved.", "error")
         return back
     if error == "closed":
-        target, step = None, now
-        while step and step["merged_into_id"]:  # a merged record's target may be merged too
+        target, step, seen = None, now, {now["id"]}
+        # A merged record's target may be merged too, and two may point at each other.
+        while step and step["merged_into_id"] and step["merged_into_id"] not in seen:
+            seen.add(step["merged_into_id"])
             target = step = get_deal(step["merged_into_id"])
         return refuse(
             f"{name} was {'merged' if target else 'closed'} after you opened this page. Nothing was saved.",

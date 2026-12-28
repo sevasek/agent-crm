@@ -292,6 +292,14 @@ def test_after_two_merges_the_link_goes_to_the_record_still_open(logged_in_clien
     assert f'<a href="/crm/deals/{third}">Open Third Co</a>' in resp.text
 
 
+def test_leads_merged_into_each_other_are_refused_and_do_not_hang(logged_in_client):
+    first, second = _lead("First Co", next_action="Email", next_action_date=_day(-1)), _lead("Second Co")
+    with get_db() as db:
+        for lead, target in ((first, second), (second, first)):
+            db.execute("UPDATE deals SET active = 0, merged_into_id = ? WHERE id = ?", (target, lead))
+    assert _post(logged_in_client, first, "done", was=["Email", _day(-1)]).status_code == 409
+
+
 def test_done_on_a_lead_converted_meanwhile_is_for_the_deal_it_became(logged_in_client, service):
     lead = _lead("Lead Co", next_action="Email", next_action_date=_day(-1))
     result, error = convert_lead(lead, service_slug="consulting")

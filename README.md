@@ -321,10 +321,11 @@ scripts/ci.sh           # before merging: everything, on a clean tree
 The full run adds the docs build, a secrets scan of the history, `pip-audit`,
 and an image build with its hygiene and restart checks. It checks a fresh clone
 of `HEAD`, so an uncommitted or ignored file can't make it pass. It needs Docker, Node,
-Chromium for the browser tests (a system `chromium`, or
-`.ci/venv/bin/python -m playwright install chromium`; `--quick` skips them without it),
 network access, and [`uv`](https://docs.astral.sh/uv/) or `python3.12`. Its own
-Python 3.12 venv, downloads and logs go in `.ci/` (gitignored). It prints a
+Python 3.12 venv, downloads and logs go in `.ci/` (gitignored). It also installs the
+Chromium that the pinned Playwright expects, in Playwright's cache, so the browser tests
+run in the same browser as on GitHub. `--quick` uses that one or a system `chromium`, and
+skips those tests without either. It prints a
 pass/fail line per check and the commit it ran on, and exits non-zero on a failure.
 Keep `TMPDIR` to 42 characters or fewer: a system `chromium` can't start in a longer
 path, so the run stops with a message that says so.

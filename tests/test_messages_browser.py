@@ -195,7 +195,11 @@ class Gate:
             self.page.wait_for_timeout(30)
         assert len(self.routes) > index, f"request {index + 1} was never sent"
         route = self.routes[index]
-        route.fulfill(**fulfill) if fulfill else route.continue_()
+        if fulfill:
+            route.fulfill(**fulfill)
+        else:
+            route.continue_()
+            route.request.response()  # the app has answered, so it has saved
         self.page.wait_for_timeout(200)
 
 
@@ -510,10 +514,12 @@ def test_a_move_that_the_browser_aborts_is_reported(page, deal, other):
 
 
 def test_moves_not_sent_before_leaving_are_reported_after_back(base_url, page, deal, other):
-    """With the browser's back/forward cache, Back shows this same page again."""
+    """With the browser's back/forward cache, Back shows this same page again.
+
+    Playwright's default, the headless shell, has no such cache, so name the full Chromium."""
     chromium = page.context.browser.browser_type
     browser = chromium.launch(
-        executable_path=None if Path(chromium.executable_path).exists() else shutil.which("chromium"),
+        executable_path=chromium.executable_path if Path(chromium.executable_path).exists() else shutil.which("chromium"),
         ignore_default_args=["--disable-back-forward-cache"])
     context = browser.new_context(base_url=base_url, storage_state=page.context.storage_state())
     page = context.new_page()

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Every pre-merge check in one command.
-#   scripts/ci.sh           full run; needs a clean tree, Docker, Node, Chromium and network
+#   scripts/ci.sh           full run; needs a clean tree, Docker, Node and network
 #   scripts/ci.sh --quick   lint, config checks and tests only; dirty tree allowed.
 #                           For use while coding, never as the pre-merge run.
 # The full run checks a fresh clone of HEAD, so a file that is ignored or was
@@ -109,6 +109,11 @@ install_deps() {
     return 1
   fi
   "$venv/bin/python" -c 'import sys; assert sys.version_info[:2] == (3, 12), sys.version' || return 1
+  # The browser version pinned Playwright expects, as on GitHub: a system Chromium behaves
+  # differently. It is kept in Playwright's own cache; other projects' browsers there stay.
+  if [[ $quick -eq 0 ]] && grep -q '^playwright' "$src/requirements-dev.txt"; then
+    PLAYWRIGHT_SKIP_BROWSER_GC=1 "$venv/bin/python" -m playwright install chromium || return 1
+  fi
 }
 
 lint() {

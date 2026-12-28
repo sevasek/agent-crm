@@ -325,12 +325,18 @@ tests. It checks a fresh clone
 of `HEAD`, so an uncommitted or ignored file can't make it pass. It needs Docker, Node,
 network access, and [`uv`](https://docs.astral.sh/uv/) or `python3.12`. Its own
 Python 3.12 venv, downloads and logs go in `.ci/` (gitignored). It also installs the
-Chromium that the pinned Playwright expects, in `~/.cache/agent-crm/`, so the browser tests
-run in the same browser as on GitHub. `--quick` uses that one or a system `chromium`, and
+Chromium that the pinned Playwright expects, in `~/.cache/agent-crm/`, so the pre-merge browser
+tests always run in the same browser. `--quick` uses that one or a system `chromium`, and
 skips those tests without either. It prints a
 pass/fail line per check and the commit it ran on, and exits non-zero on a failure.
 Keep `TMPDIR` to 42 characters or fewer: a system `chromium` can't start in a longer
 path, so the run stops with a message that says so.
+
+`ci.sh` runs the tests in a network namespace with only loopback (`unshare` and `ip`),
+because Chromium drops requests in flight when the machine's network changes, as when
+Docker starts a container. Where that isn't allowed, it prints a `NOTE` and runs them on
+the machine's network. A `pytest` you start yourself is not isolated, so a browser test
+can fail that way while containers are starting.
 
 ## Support and security
 

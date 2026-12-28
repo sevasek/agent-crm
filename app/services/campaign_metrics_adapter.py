@@ -124,7 +124,8 @@ def metric_title(node) -> str:
     note = node.get("note")
     if note:
         parts.append(str(note))
-    return " — ".join(parts)
+    # Formulas name their inputs as the code does; hover text is for people.
+    return " — ".join(parts).replace(").days", ") in days").replace("_", " ")
 
 
 def _pace_title(primary, pacing_status) -> str:

@@ -17,7 +17,7 @@ from app.routers import (
     admin, auth, api, api_activities, api_campaigns, api_config, api_deals, api_leads, api_metrics, api_schema,
     api_partners, api_tasks,
 )
-from app.routers.auth import get_current_user, session_cookie_name
+from app.routers.auth import DEFAULT_LANDING, get_current_user, session_cookie_name
 from app.services.auth import generate_csrf_token, maybe_bootstrap_admin, should_use_secure_cookies
 from app.services.client_ip import warn_if_non_ip_trusted_proxies
 from app.services.security_headers import CONTENT_SECURITY_POLICY
@@ -282,6 +282,11 @@ def create_app() -> FastAPI:
             return JSONResponse({"status": "low_disk_space"}, status_code=503)
         _health_disk_warned = False
         return {"status": "ok"}
+
+    @application.get("/apps", include_in_schema=False)
+    async def apps_redirect():
+        """The Apps page was replaced by the navigation bar."""
+        return RedirectResponse(DEFAULT_LANDING, status_code=307)
 
     # Compat redirects: every page used to live under /admin/*. Old bookmarks
     # and links in docs (e.g. CRM_ADMIN_URL) should keep working after the

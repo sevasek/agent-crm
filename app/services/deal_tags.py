@@ -250,7 +250,7 @@ def list_tags() -> list:
 
 def tag_colors() -> dict:
     """Palette slot name -> the slot (light/dark hex). Lazy import: the
-    palette lives with the apps launcher in the admin router."""
+    palette lives with the tag pill colours in the admin router."""
     from app.routers.admin import _PALETTE_SLOTS
     return {slot["name"]: slot for slot in _PALETTE_SLOTS}
 

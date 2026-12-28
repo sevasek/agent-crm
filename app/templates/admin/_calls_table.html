@@ -42,7 +42,7 @@
         </td>
     </tr>
     {% else %}
-    <tr><td colspan="9" class="muted">{% if campaign_slug %}No callable opportunities in this campaign. A lead you can't call doesn't belong on this list.{% else %}No {{ pool_labels|join(" or ") }} deals with a phone number. A lead you can't call doesn't belong on this list.{% endif %}</td></tr>
+    <tr><td colspan="9" class="muted">{% if campaign_slug %}No deals to call in this campaign. A lead you can't call doesn't belong on this list.{% else %}No {{ pool_labels|join(" or ") }} deals with a phone number. A lead you can't call doesn't belong on this list.{% endif %}</td></tr>
     {% endfor %}
 </table>
 </div>

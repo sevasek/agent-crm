@@ -40,6 +40,9 @@ docker compose exec app python scripts/seed_services.py   # optional example ser
 
 Open http://localhost:8000 and log in.
 
+The web app needs Chrome or Edge 123, Safari 17.5, Firefox 120, or later. Older
+browsers get the light colours only.
+
 ## Connect an agent
 
 Agents use the REST API (`/api/v1`; its schema is `GET /api/v1/openapi.json` with any key, since `/docs` is hidden in production) or the `crm` CLI,

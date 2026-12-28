@@ -129,7 +129,7 @@
 <h2>Recent activity with these people</h2>
 {% for a in people_activities %}
 <div class="activity">
-    <span class="pill">{{ a.type }}</span>
+    <span class="pill">{{ a.type | words }}</span>
     <a href="/contacts/partners/{{ a.partner_id }}">{{ a.partner_name }}</a>: {{ a|activity_text }}
     <div class="meta">{{ a.occurred_at|when }}</div>
 </div>
@@ -223,7 +223,7 @@
 </form>
 {% for a in activities %}
 <div class="activity">
-    <span class="pill">{{ a.type }}</span> {{ a|activity_text }}
+    <span class="pill">{{ a.type | words }}</span> {{ a|activity_text }}
     <div class="meta">{{ a.occurred_at|when }}</div>
 </div>
 {% else %}

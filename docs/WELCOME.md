@@ -5,7 +5,7 @@ plain language — no technical background assumed. Each page in the app
 links to the section about the thing it shows you.
 
 <!-- GENERATED:HELP-INDEX:START -->
-- [Apps](#apps)
+- [Getting around](#getting-around)
 - [Partners](#partners)
 - [Leads](#leads)
 - [Deals](#deals)
@@ -24,11 +24,13 @@ links to the section about the thing it shows you.
 - [Want more detail?](#want-more-detail)
 <!-- GENERATED:HELP-INDEX:END -->
 
-## Apps
+## Getting around
 
-An app is one of this CRM's work areas — Contacts, CRM, Actions,
-Definitions, Settings, or this Help page — grouped by the kind of work it's
-for. The apps page is just a launcher; nothing is stored here.
+The same bar is at the top of every page: Calls, Leads, Pipeline, Contacts,
+Campaigns and Settings. Pipeline shows your deals as a board; the Board and
+List buttons there switch between that and the deals list. What you set up
+once, such as services, stages and tags, is in the second menu under
+Settings.
 
 ## Partners
 

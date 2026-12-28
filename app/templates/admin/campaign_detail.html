@@ -244,7 +244,7 @@
 {% set undated = periods.undated if periods.undated is mapping else {} %}
 {% if undated.values()|sum %}
 <p class="muted">Undated, not inside a period:
-    {% for key, count in undated.items() if count %}{{ key|replace("_", " ") }} {{ count|money if key == "won_value" else count }}{% if not loop.last %}, {% endif %}{% endfor %}.
+    {% for key, count in undated.items() if count %}{{ target_labels | selectattr(0, "equalto", key) | map(attribute=1) | first | default(key | words) }} {{ count|money if key == "won_value" else count }}{% if not loop.last %}, {% endif %}{% endfor %}.
     Overall actual is the last cumulative actual plus these.
 </p>
 {% endif %}

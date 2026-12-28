@@ -47,9 +47,9 @@ def enroll_partner_in_nurture(partner: dict, service: dict, deal_id: int = None,
     email = (partner or {}).get("email")
 
     if not list_slug:
-        return FAILED, f"service '{(service or {}).get('name', '?')}' has no nurture_list_slug configured"
+        return FAILED, f"service '{(service or {}).get('name', '?')}' has no nurture list set"
     if not is_valid_slug(list_slug):
-        return FAILED, f"service '{(service or {}).get('name', '?')}' has an invalid nurture_list_slug"
+        return FAILED, f"service '{(service or {}).get('name', '?')}' has an invalid nurture list"
     if not email:
         return FAILED, f"partner '{(partner or {}).get('name', '?')}' has no email on file"
     if not url:

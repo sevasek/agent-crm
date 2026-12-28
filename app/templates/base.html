@@ -8,38 +8,37 @@
     <link rel="stylesheet" href="/static/vendor/tom-select.min.css">
     <link rel="stylesheet" href="/static/style.css">
 </head>
-<body{% if request.url.path.startswith("/crm") %} class="crm-theme"{% elif request.url.path.startswith("/actions") %} class="actions-theme"{% elif request.url.path.startswith("/definitions") %} class="definitions-theme"{% endif %}>
+<body>
     <a class="skip-link" href="#main">Skip to main content</a>
     {% set path = request.url.path %}
+    {# aria-current is "page" on the page itself, "true" on pages under it. #}
+    {% macro nav_link(href, label, under=(), class="") %}
+        <a{% if class %} class="{{ class }}"{% endif %} href="{{ href }}"{% if path == href %} aria-current="page"{% elif path.startswith((href ~ "/",) + under) %} aria-current="true"{% endif %}>{{ label }}</a>
+    {%- endmacro %}
     {% if user %}
-    <nav class="topnav">
-        <a class="brand" href="/apps">Apps</a>
-        {% if path.startswith("/contacts") %}
-        <a class="nav-app-contacts" href="/contacts/partners">Contacts</a>
-        <a href="/contacts/partners"{% if path == "/contacts/partners" or path.startswith("/contacts/partners/") %} aria-current="page"{% endif %}>Partners</a>
-        {% elif path.startswith("/actions") %}
-        <a class="nav-app-actions" href="/actions/calls">Actions</a>
-        <a href="/actions/calls"{% if path == "/actions/calls" or path.startswith("/actions/calls/") or (path.startswith("/actions/deals/") and path.endswith("/call")) %} aria-current="page"{% endif %}>Calls</a>
-        {% elif path.startswith("/definitions") %}
-        <a class="nav-app-definitions" href="/definitions/services">Definitions</a>
-        <a href="/definitions/services"{% if path == "/definitions/services" or path.startswith("/definitions/services/") %} aria-current="page"{% endif %}>Services</a>
-        <a href="/definitions/stages"{% if path == "/definitions/stages" or path.startswith("/definitions/stages/") %} aria-current="page"{% endif %}>Stages</a>
-        <a href="/definitions/deal-fields"{% if path == "/definitions/deal-fields" or path.startswith("/definitions/deal-fields/") %} aria-current="page"{% endif %}>Deal fields</a>
-        <a href="/definitions/automations"{% if path == "/definitions/automations" or path.startswith("/definitions/automations/") %} aria-current="page"{% endif %}>Automations</a>
-        <a href="/definitions/tags"{% if path == "/definitions/tags" or path.startswith("/definitions/tags/") %} aria-current="page"{% endif %}>Tags</a>
-        <a href="/definitions/lost-reasons"{% if path == "/definitions/lost-reasons" or path.startswith("/definitions/lost-reasons/") %} aria-current="page"{% endif %}>Lost reasons</a>
-        <a href="/definitions/offers"{% if path == "/definitions/offers" or path.startswith("/definitions/offers/") %} aria-current="page"{% endif %}>Offers</a>
-        <a href="/definitions/icp"{% if path == "/definitions/icp" or path.startswith("/definitions/icp/") %} aria-current="page"{% endif %}>ICP</a>
-        {% elif path.startswith("/crm") %}
-        <a class="nav-app-crm" href="/crm/pipeline">CRM</a>
-        <a href="/crm/campaigns"{% if path == "/crm/campaigns" or path.startswith("/crm/campaigns/") %} aria-current="page"{% endif %}>Campaigns</a>
-        <a href="/crm/leads"{% if path == "/crm/leads" or path.startswith("/crm/leads/") %} aria-current="page"{% endif %}>Leads</a>
-        <a href="/crm/pipeline"{% if path == "/crm/pipeline" or path.startswith("/crm/pipeline/") %} aria-current="page"{% endif %}>Pipeline</a>
-        <a href="/crm/deals"{% if path == "/crm/deals" or (path.startswith("/crm/deals/") and not path.endswith("/call")) %} aria-current="page"{% endif %}>Deals</a>
-        {% endif %}
-        <a class="right" href="/settings"{% if path == "/settings" or path.startswith("/settings/") %} aria-current="page"{% endif %}>Settings</a>
+    <nav class="topnav app-nav" aria-label="Main">
+        {{- nav_link("/actions/calls", "Calls", ("/actions/",)) }}
+        {{- nav_link("/crm/leads", "Leads") }}
+        {{- nav_link("/crm/pipeline", "Pipeline", ("/crm/deals",)) }}
+        {{- nav_link("/contacts/partners", "Contacts") }}
+        {{- nav_link("/crm/campaigns", "Campaigns") }}
+        {{- nav_link("/settings", "Settings", ("/definitions/",), "right") }}
         <form class="topnav-logout" method="post" action="/auth/logout"><input type="hidden" name="csrf_token" value="{{ csrf_token | default(request.state.csrf_token) }}"><button type="submit">Logout</button></form>
     </nav>
+    {% if path.startswith(("/settings", "/definitions/")) %}
+    <nav class="subnav" aria-label="Settings">
+        {{- nav_link("/settings", "Account") }}
+        {{- nav_link("/definitions/services", "Services") }}
+        {{- nav_link("/definitions/stages", "Stages") }}
+        {{- nav_link("/definitions/deal-fields", "Deal fields") }}
+        {{- nav_link("/definitions/automations", "Automations") }}
+        {{- nav_link("/definitions/tags", "Tags") }}
+        {{- nav_link("/definitions/lost-reasons", "Lost reasons") }}
+        {{- nav_link("/definitions/offers", "Offers") }}
+        {{- nav_link("/definitions/icp", "ICP") }}
+        <a target="_blank" rel="noopener" href="{{ help_url() }}">Help ↗</a>
+    </nav>
+    {% endif %}
     {% endif %}
     <main id="main" class="{% block main_class %}container{% endblock %}">
         {% if user and (request.state.secret_key_is_default or request.state.cookies_insecure) %}

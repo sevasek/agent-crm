@@ -338,7 +338,7 @@ def test_call_view_offer_select_has_submit_button_for_no_js(logged_in_client, db
     offers.create_offer("Starter")
     pid, _, deal_id = _qualified_deal(db)
     resp = logged_in_client.get(f"/actions/deals/{deal_id}/call")
-    assert "<select name=\"offer_id\"" in resp.text
+    assert "<select id=\"offer_id\" name=\"offer_id\"" in resp.text
     assert "<button type=\"submit\">Save</button>" in resp.text
 
 

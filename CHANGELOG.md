@@ -121,6 +121,21 @@ as `vX.Y.Z` and `latest`, as documented in the README.
 
 ### Changed
 
+- One navigation bar on every page (Calls, Leads, Pipeline, Contacts,
+  Campaigns, Settings) replaces the Apps page; `/apps` redirects to the
+  landing page. The Definitions pages keep their addresses and sit in a second
+  menu under Settings. Board and List buttons switch between Pipeline and
+  Deals (#289).
+- One accent colour instead of one per section. The colours are three
+  analogous hues calculated in OKLCH from the original blue, listed at the top
+  of `style.css`. Text and button labels reach 4.5:1, control borders and
+  focus rings 3:1, in light and dark; `tests/test_palette.py` checks the
+  ratios (#279, #289). Browsers older than Chrome 123, Safari 17.5 or
+  Firefox 120 get the light colours only.
+- The screens say "deal" everywhere instead of "opportunity", and show words
+  instead of internal codes. API names and database values are unchanged (#289).
+- The offer picker, call note and New offer fields on the call page have
+  labels (#279).
 - Times in the web UI read "2 hours ago" for the last day, then "27 Dec" (with
   the year when it isn't this year). Hovering shows the full time in the
   install's timezone (`TZ`) instead of raw UTC. Date-only values such as a

@@ -1,5 +1,7 @@
 """Hermetic backup / restore tests — no Docker, no cloud credentials."""
+import errno
 import os
+import shutil
 import sqlite3
 import stat
 import subprocess
@@ -158,6 +160,157 @@ def test_restore_sh_no_docker(tmp_path):
     assert proc.returncode == 0, proc.stderr
     assert _count(dest) == 4
     assert not (tmp_path / "restored.db-wal").exists()
+
+
+def _kill_with_a_row_in_the_wal(path: Path) -> None:
+    """Commit a row and die without the checkpoint a clean close does."""
+    subprocess.run([sys.executable, "-c", """
+import os, sqlite3, sys
+db = sqlite3.connect(sys.argv[1])
+db.execute("PRAGMA journal_mode=WAL")
+db.execute("INSERT INTO partners (name) VALUES ('recent')")
+db.commit()
+os._exit(0)
+""", str(path)], check=True)
+    assert Path(f"{path}-wal").stat().st_size
+
+
+@pytest.mark.parametrize("how", ["function", "restore.sh", "restore.sh without python"])
+def test_safety_copy_has_what_was_still_in_the_wal(tmp_path, how):
+    live, snap = tmp_path / "live.db", tmp_path / "snap.db"
+    _make_db(live, rows=2)
+    online_backup(str(live), str(snap))
+    _kill_with_a_row_in_the_wal(live)
+    if how == "function":
+        restore_snapshot(str(snap), str(live))
+    else:
+        env = dict(os.environ)
+        if how.endswith("without python"):
+            fake = tmp_path / "bin"
+            fake.mkdir()
+            (fake / "python3").write_text("#!/bin/sh\nexit 1\n")
+            (fake / "python3").chmod(0o755)
+            env["PATH"] = f"{fake}:{env['PATH']}"
+        subprocess.run(["bash", str(REPO_ROOT / "scripts/restore.sh"), "--yes", "--no-start",
+                        str(snap), str(live)], check=True, env=env)
+    names = sorted(p.name for p in tmp_path.glob("live.db*")) + list(tmp_path.glob(".*"))
+    if how.endswith("without python"):
+        assert names.pop().endswith(".db-wal")  # no SQLite here to make it one file
+    assert len(names) == 2, names
+    assert _count(live) == 2
+    [aside] = tmp_path.glob("live.db.pre-restore-*.db")
+    assert aside.stat().st_mode & 0o777 == 0o600
+    assert _count(aside) == 3
+
+
+def test_restore_stops_when_the_safety_copy_fails(tmp_path, monkeypatch):
+    live, snap = tmp_path / "live.db", tmp_path / "snap.db"
+    _make_db(live, rows=2)
+    online_backup(str(live), str(snap))
+    _kill_with_a_row_in_the_wal(live)
+
+    def disk_full(*args, **kwargs):
+        raise OSError(errno.ENOSPC, "No space left on device")
+    copy2 = shutil.copy2
+    monkeypatch.setattr("app.backup.shutil.copy2", disk_full)
+    with pytest.raises(BackupError, match="No space left"):
+        restore_snapshot(str(snap), str(live))
+    # The same when only the snapshot does not fit.
+    monkeypatch.setattr("app.backup.shutil.copy2",
+                        lambda src, dst: disk_full() if dst.endswith(".restore-tmp") else copy2(src, dst))
+    with pytest.raises(BackupError, match="No space left"):
+        restore_snapshot(str(snap), str(live))
+    assert _count(live) == 3
+
+
+def test_restore_without_python_never_overwrites_a_safety_copy(tmp_path):
+    live, snap = tmp_path / "live.db", tmp_path / "snap.db"
+    _make_db(live, rows=2)
+    _make_db(snap, rows=1)
+    (tmp_path / "bin").mkdir()
+    for name, body in {"python3": "exit 1", "date": "echo same-second"}.items():
+        (tmp_path / "bin" / name).write_text(f"#!/bin/sh\n{body}\n")
+        (tmp_path / "bin" / name).chmod(0o755)
+    run = ["bash", str(REPO_ROOT / "scripts/restore.sh"), "--yes", "--no-start", str(snap), str(live)]
+    env = {**os.environ, "PATH": f"{tmp_path / 'bin'}:{os.environ['PATH']}"}
+    assert [subprocess.run(run, env=env).returncode for _ in range(2)] == [0, 1]
+    assert _count(tmp_path / "live.db.pre-restore-same-second.db") == 2
+
+
+@pytest.mark.parametrize("live_exists", [True, False])
+@pytest.mark.parametrize("python", [True, False])
+def test_restore_as_root_leaves_the_database_to_its_owner(tmp_path, python, live_exists):
+    """In a user namespace, where this test can be root and own files as someone else."""
+    userns = ["unshare", "--map-auto", "--map-root-user"]
+    if not shutil.which("unshare") or subprocess.run([*userns, "true"], capture_output=True).returncode:
+        pytest.skip("no user namespaces with subordinate ids")
+    data, snap = tmp_path / "data", tmp_path / "snap.db"
+    data.mkdir()
+    _make_db(snap, rows=2)
+    if live_exists:
+        _make_db(data / "live.db", rows=1)
+    (tmp_path / "bin").mkdir()
+    if not python:
+        (tmp_path / "bin/python3").write_text("#!/bin/sh\nexit 1\n")
+        (tmp_path / "bin/python3").chmod(0o755)
+    script = """
+trap 'chown -R 0:0 "$1"' EXIT  # or pytest could not delete it
+chown -R 1000:1000 "$1"
+bash "$2" --yes --no-start "$3" "$1/live.db" >&2 && stat -c %u:%g:%a "$1/live.db"
+"""
+    done = subprocess.run(
+        [*userns, "bash", "-c", script, "-", str(data), str(REPO_ROOT / "scripts/restore.sh"), str(snap)],
+        env={**os.environ, "PATH": f"{tmp_path / 'bin'}:{os.environ['PATH']}"},
+        capture_output=True, text=True)
+    assert done.stdout.strip() == "1000:1000:600", done.stderr
+    assert _count(data / "live.db") == 2
+
+
+def test_restore_without_python_refuses_a_file_that_is_no_database(tmp_path):
+    live, junk = tmp_path / "live.db", tmp_path / "junk.db"
+    _make_db(live, rows=2)
+    junk.write_text("not a database")
+    (tmp_path / "bin").mkdir()
+    (tmp_path / "bin/python3").write_text("#!/bin/sh\nexit 1\n")
+    (tmp_path / "bin/python3").chmod(0o755)
+    done = subprocess.run(
+        ["bash", str(REPO_ROOT / "scripts/restore.sh"), "--yes", "--no-start", str(junk), str(live)],
+        env={**os.environ, "PATH": f"{tmp_path / 'bin'}:{os.environ['PATH']}"})
+    assert done.returncode == 1
+    assert _count(live) == 2
+
+
+@pytest.mark.parametrize("offset, junk", [
+    (4096, b"\xff" * 4096),          # a page: "malformed"
+    (44, b"\x00\x00\x00\x09"),      # the header: "unsupported file format"
+])
+def test_restore_replaces_a_corrupt_database_and_keeps_its_files(tmp_path, offset, junk):
+    live, snap = tmp_path / "live.db", tmp_path / "snap.db"
+    _make_db(live, rows=500)
+    online_backup(str(live), str(snap))
+    _kill_with_a_row_in_the_wal(live)
+    wal = Path(f"{live}-wal").read_bytes()
+    damaged = bytearray(live.read_bytes())
+    damaged[offset:offset + len(junk)] = junk
+    live.write_bytes(damaged)
+    restore_snapshot(str(snap), str(live))
+    assert _count(live) == 500
+    aside, aside_wal = sorted(tmp_path.glob("live.db.pre-restore-*"))
+    assert aside.read_bytes() == damaged and aside_wal.read_bytes() == wal
+
+
+@pytest.mark.parametrize("main_file", ["empty", "missing"])
+def test_restore_keeps_a_wal_whose_database_is_gone(tmp_path, main_file):
+    live, snap = tmp_path / "live.db", tmp_path / "snap.db"
+    _make_db(live, rows=2)
+    online_backup(str(live), str(snap))
+    _kill_with_a_row_in_the_wal(live)
+    wal = Path(f"{live}-wal").read_bytes()
+    live.write_bytes(b"") if main_file == "empty" else live.unlink()
+    restore_snapshot(str(snap), str(live))
+    assert _count(live) == 2
+    [aside] = tmp_path.glob("live.db.pre-restore-*-wal")
+    assert aside.read_bytes() == wal
 
 
 def test_restore_refuses_non_sqlite(tmp_path):

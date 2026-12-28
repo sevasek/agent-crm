@@ -272,6 +272,17 @@ as `vX.Y.Z` and `latest`, as documented in the README.
 
 ### Fixed
 
+- A stage or a list filter chosen while the page is still loading is now applied.
+  It used to look chosen, but nothing was saved (#347).
+- Converting a lead straight to another stage counts as a move to it: Won sets the
+  close date, and webhooks and automations run. The web form asks before Won.
+  Through the API, converting to a lost stage marks the deal lost (#308).
+- The copy that a restore makes of the current database includes changes still in
+  the WAL, and the restore stops if that copy fails. A damaged database can still
+  be replaced: its files are copied as they are (#300). Run with `sudo`, a restore
+  no longer leaves the database to root, where the app could not open it.
+- Merging two leads into each other at the same moment closed both. One merge is
+  now refused, and a merge that breaks off changes nothing (#335).
 - Notes typed on Today's calls stay when another row's outcome redraws the list,
   and so does the focus. If the deal has left the list, a message shows the note
   (#317).

@@ -3387,7 +3387,7 @@ async def convert_lead_submit(
     service_slug: str = Form(""), stage: str = Form(""),
     partner_action: str = Form("auto"), partner_id: str = Form(""),
     value_estimate: str = Form(""), next_action: str = Form(""),
-    next_action_date: str = Form(""), note: str = Form(""),
+    next_action_date: str = Form(""), note: str = Form(""), confirm: str = Form(""),
     csrf_token: str = Form(...), user=Depends(require_login),
 ):
     if not validate_csrf_token(csrf_token, get_session_cookie(request)):
@@ -3400,6 +3400,15 @@ async def convert_lead_submit(
             request, user, lead=lead, status_code=400,
             error="A lead can't be converted to lost. Use Mark lost, which asks for the reason.",
             error_fields=("convert_stage",), convert_form=await request.form(),
+        )
+    if (pipeline_stages.get_stage(stage) or {}).get("is_won") and not _answered("won", "", confirm):
+        return _ask_first(
+            request, user, lead, "won", back=f"/crm/leads/{lead_id}", note=note,
+            fields={
+                "service_slug": service_slug, "stage": stage, "partner_action": partner_action,
+                "partner_id": partner_id, "value_estimate": value_estimate,
+                "next_action": next_action, "next_action_date": next_action_date,
+            },
         )
     value = None
     if (value_estimate or "").strip():

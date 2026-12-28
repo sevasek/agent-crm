@@ -11,8 +11,10 @@ from __future__ import annotations
 
 import argparse
 import os
+import shutil
 import sqlite3
 import sys
+import tempfile
 import time
 from pathlib import Path
 
@@ -104,13 +106,12 @@ def online_backup(source_path: str, dest_path: str, *, timeout: float = 30.0) ->
     check = sqlite3.connect(f"file:{dest_path}?mode=ro", uri=True)
     try:
         result = check.execute("PRAGMA integrity_check").fetchone()[0]
+    except sqlite3.Error as exc:
+        result = exc
     finally:
         check.close()
     if result != "ok":
-        try:
-            os.remove(dest_path)
-        except OSError:
-            pass
+        _remove(dest_path, dest_path + "-wal", dest_path + "-shm")
         raise BackupError(f"integrity_check failed: {result}")
     return dest_path
 
@@ -173,6 +174,50 @@ def assert_sqlite_snapshot(path: str) -> None:
         raise BackupError(f"snapshot integrity_check failed: {result}")
 
 
+def _copy_aside(db_path: str) -> str:
+    """Safety copy of the database a restore is about to replace.
+
+    The files are copied as they are, and SQLite never opens that copy or the
+    original: opening can change or drop a WAL. If the copy fails, this raises.
+    Then a scratch copy is made into one file, WAL included, which replaces the
+    copied files. A damaged database can't be, so there the copied files stay.
+    """
+    stamp = time.strftime("%Y-%m-%dT%H%M%SZ", time.gmtime())
+    aside = f"{db_path}.pre-restore-{stamp}.db"
+    if os.path.exists(aside) or os.path.exists(aside + "-wal"):
+        raise BackupError(f"destination already exists: {aside}")
+    try:
+        for suffix in ("", "-wal"):
+            if os.path.exists(db_path + suffix):
+                shutil.copy2(db_path + suffix, aside + suffix)
+                os.chmod(aside + suffix, 0o600)
+    except OSError as exc:
+        _remove(aside, aside + "-wal")
+        raise BackupError(f"could not copy the current database aside: {exc}") from exc
+    if not os.path.exists(aside) or not os.path.getsize(aside):
+        return aside
+    try:
+        with tempfile.TemporaryDirectory(prefix=".restore-", dir=os.path.dirname(aside)) as scratch:
+            copy = os.path.join(scratch, "copy.db")
+            for suffix in ("", "-wal"):
+                if os.path.exists(aside + suffix):
+                    shutil.copy2(aside + suffix, copy + suffix)
+            os.replace(online_backup(copy, os.path.join(scratch, "whole.db")), aside)
+        _remove(aside + "-wal")
+    except (BackupError, sqlite3.Error, OSError) as exc:
+        print(f"the current database could not be read ({exc}); its files are kept as they are: {aside}*",
+              file=sys.stderr)
+    return aside
+
+
+def _remove(*paths: str) -> None:
+    for path in paths:
+        try:
+            os.remove(path)
+        except OSError:
+            pass
+
+
 def restore_snapshot(snapshot_path: str, dest_path: str) -> str:
     """Replace dest_path with snapshot_path and drop WAL/SHM sidecars.
 
@@ -181,35 +226,35 @@ def restore_snapshot(snapshot_path: str, dest_path: str) -> str:
 
     The snapshot is checked (sqlite header + PRAGMA integrity_check) before
     dest is touched. If dest already exists it is copied aside as
-    dest.pre-restore-<stamp>.db so a bad restore is not the only copy.
+    dest.pre-restore-<stamp>.db, with what is still in its WAL, so a bad
+    restore is not the only copy. If that copy fails, nothing is restored.
     """
-    import shutil
-
     snapshot_path = os.path.abspath(snapshot_path)
     dest_path = os.path.abspath(dest_path)
     assert_sqlite_snapshot(snapshot_path)
 
     dest_dir = os.path.dirname(dest_path) or "."
     os.makedirs(dest_dir, exist_ok=True)
-    if os.path.isfile(dest_path):
-        stamp = time.strftime("%Y-%m-%dT%H%M%SZ", time.gmtime())
-        aside = f"{dest_path}.pre-restore-{stamp}.db"
-        shutil.copy2(dest_path, aside)
-        try:
-            os.chmod(aside, 0o600)
-        except OSError:
-            pass
-    for suffix in ("-wal", "-shm"):
-        sidecar = dest_path + suffix
-        if os.path.exists(sidecar):
-            os.remove(sidecar)
+    if os.path.exists(dest_path) or os.path.exists(dest_path + "-wal"):
+        _copy_aside(dest_path)
 
     tmp = dest_path + ".restore-tmp"
     try:
         shutil.copy2(snapshot_path, tmp)
         os.chmod(tmp, 0o600)
+        # Run with sudo, the new file would be root's, and the app could not open it.
+        owner = os.stat(dest_path if os.path.exists(dest_path) else dest_dir)
+        try:
+            os.chown(tmp, owner.st_uid, owner.st_gid)
+        except PermissionError:
+            pass  # not root
+        for suffix in ("-wal", "-shm"):
+            if os.path.exists(dest_path + suffix):
+                os.remove(dest_path + suffix)
         os.replace(tmp, dest_path)
         os.chmod(dest_path, 0o600)
+    except OSError as exc:
+        raise BackupError(f"could not put the snapshot in place: {exc}") from exc
     finally:
         if os.path.exists(tmp):
             try:

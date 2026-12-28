@@ -9,6 +9,7 @@ from app.services.activities import list_activities_for_deal
 from app.services.catalog import create_service
 from app.services.deal_tags import apply_deal_tags, tags_for_deal
 from app.services.deals import create_deal, get_deal, list_deals, mark_lost
+from app.services.offers import create_offer
 from app.services.partners import create_partner
 from app.services.pipeline_stages import create_stage, list_stages
 from tests.test_button_layout_browser import base_url, page, playwright_sync  # noqa: F401  (fixtures)
@@ -616,3 +617,73 @@ def test_a_failed_stage_drag_goes_back_and_says_so(page, deal, failure):
         alert.get_by_label("Dismiss message").click()
         page.wait_for_timeout(200)
     assert [s["key"] for s in list_stages() if s["key"] != "demo"] == before
+
+
+# ---- Used before the scripts have run
+
+def _open_without_scripts(page, url, script):
+    """Open `url` with `script` held back. Returns a function that lets it through."""
+    held = []
+    page.route(re.compile(re.escape(script)), held.append)
+    page.goto(url, wait_until="commit")
+    page.locator("main").wait_for()
+
+    def release():
+        while not held:
+            page.wait_for_timeout(20)
+        held.pop().continue_()
+        page.wait_for_load_state("load")
+    return release
+
+
+@pytest.mark.parametrize("script", ["app.js", "htmx.min.js"])
+@pytest.mark.parametrize("where", ["board", "partner", "deal"])
+def test_a_stage_chosen_while_the_page_loads_is_saved(page, deal, where, script):
+    url = {"board": "/crm/pipeline", "deal": f"/crm/deals/{deal}",
+           "partner": f"/contacts/partners/{get_deal(deal)['partner_id']}"}[where]
+    release = _open_without_scripts(page, url, script)
+    menu = page.locator("#deal-stage") if where == "deal" else _select(page, deal)
+    menu.select_option("proposal")
+    release()
+    expect(page.get_by_role("status").locator(".message")).to_contain_text("Moved Jane Doe")
+    assert get_deal(deal)["stage"] == "proposal"
+    moves = [a for a in list_activities_for_deal(deal) if a["body"].startswith("Stage changed")]
+    assert len(moves) == 1
+
+
+def test_won_chosen_while_the_page_loads_still_asks(page, deal):
+    release = _open_without_scripts(page, "/crm/pipeline", "app.js")
+    _select(page, deal).select_option("won")
+    release()
+    expect(page.get_by_role("dialog", name="Mark Jane Doe (Consulting) as won?")).to_be_visible()
+    assert get_deal(deal)["stage"] == "qualified"
+
+
+def test_a_filter_chosen_while_the_page_loads_is_applied(page, deal):
+    release = _open_without_scripts(page, "/crm/deals", "app.js")
+    page.locator(".list-filters select[name=stage]").select_option("proposal")
+    release()
+    expect(page.locator("#results")).to_contain_text("No deals match these filters")
+    expect(page).to_have_url(re.compile("stage=proposal"))
+
+
+@pytest.mark.parametrize("where", ["board", "partner", "deal", "call"])
+def test_back_does_not_send_a_choice_that_the_browser_restored(page, deal, where):
+    create_offer("Audit")
+    url = {"board": "/crm/pipeline", "deal": f"/crm/deals/{deal}", "call": f"/actions/deals/{deal}/call",
+           "partner": f"/contacts/partners/{get_deal(deal)['partner_id']}"}[where]
+    scripts = re.compile(r"/(app|htmx\.min)\.js")
+    page.route(scripts, lambda route: route.abort())
+    page.goto(url)
+    menu = page.locator("select[data-autosubmit]").first
+    saved = menu.input_value()
+    menu.select_option(index=1 if menu.evaluate("e => e.selectedIndex") != 1 else 2)
+    page.goto("/today")
+    page.unroute(scripts)
+    sent = []
+    page.on("request", lambda request: sent.append(request.url) if request.method == "POST" else None)
+    page.go_back()
+    page.wait_for_function("window.htmx")
+    page.wait_for_timeout(300)
+    assert sent == []
+    expect(menu).to_have_value(saved)

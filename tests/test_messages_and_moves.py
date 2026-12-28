@@ -11,10 +11,11 @@ from app.routers.auth import cookie_signer
 from app.routers.messages import message_signer
 from app.services import pipeline_stages
 from app.services.activities import list_activities_for_deal
-from app.services.auth import generate_csrf_token
+from app.services.api_keys import create_api_key
+from app.services.auth import create_user, generate_csrf_token
 from app.services.catalog import create_service
 from app.services.deals import create_deal, get_deal, list_deals, mark_lost, update_deal_fields
-from app.services.lead_records import create_lead, get_lead
+from app.services.lead_records import convert_lead, create_lead, get_lead
 from app.services.lost_reasons import create_lost_reason, get_lost_reason, update_lost_reason
 from app.services.partners import create_partner
 from app.services.stage_automations import create_automation
@@ -274,6 +275,47 @@ def test_a_lead_is_not_converted_straight_to_lost(logged_in_client, db):
     resp = _post(logged_in_client, f"/crm/leads/{lead['id']}/convert", stage="lost")
     assert resp.status_code == 400
     assert get_lead(lead["id"])["type"] == "lead"
+
+
+@pytest.mark.parametrize("via", ["web", "api"])
+def test_a_lead_converted_straight_to_won_closes_like_any_won_deal(logged_in_client, db, webhook, via):
+    create_service("Consulting", "consulting")
+    _, error = create_automation("Onboard", "won", actions=[
+        {"type": "delegated_task", "title": "Welcome", "owner": "agent"}])
+    assert error is None
+    lead, _ = create_lead(company_name="Lead Cafe", email="lead@example.com", service_slug="consulting")
+    if via == "web":
+        url = f"/crm/leads/{lead['id']}/convert"
+        asked = _post(logged_in_client, url, stage="won", value_estimate="1200.50", note="Paid upfront")
+        assert asked.status_code == 409 and "Mark Lead Cafe as won?" in asked.text
+        assert get_lead(lead["id"])["type"] == "lead" and webhook == []
+        # What the question's own form sends.
+        form = dict(re.findall(r'<input type="hidden" name="(\w+)" value="([^"]*)">',
+                               asked.text.split('id="confirm-move-title"')[1].split("</form>")[0]))
+        assert form.pop("csrf_token") and form["confirm"] == "won"
+        assert _post(logged_in_client, url, **form).status_code == 303
+    else:
+        key = create_api_key(create_user("bot@example.com", "Bot", "password123"), "bot", "write")[1]
+        resp = logged_in_client.post(
+            f"/api/v1/leads/{lead['id']}/convert", headers={"X-API-Key": key},
+            json={"stage": "won", "value_estimate": 1200.5, "note": "Paid upfront"})
+        assert resp.status_code == 200 and resp.json()["opportunity"]["stage"] == "won"
+    deal = get_deal(lead["id"])
+    assert (deal["type"], deal["stage"], deal["value_estimate"]) == ("opportunity", "won", 1200.5)
+    assert deal["closed_at"]
+    assert len(webhook) == 1
+    with get_db() as conn:
+        assert conn.execute("SELECT title FROM delegated_tasks").fetchone()["title"] == "Welcome"
+    log = [a["body"] for a in list_activities_for_deal(lead["id"])]
+    assert any("Paid upfront" in body for body in log)
+
+
+def test_converting_a_lead_to_lost_by_api_marks_it_lost(db):
+    create_service("Consulting", "consulting")
+    lead, _ = create_lead(company_name="Lead Cafe", email="lead@example.com", service_slug="consulting")
+    assert convert_lead(lead["id"], stage="lost")[1] is None
+    deal = get_deal(lead["id"])
+    assert deal["active"] == 0 and deal["lost_reason_id"] and deal["closed_at"]
 
 
 # ---- Undo

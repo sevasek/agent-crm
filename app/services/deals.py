@@ -724,24 +724,37 @@ def mark_lost(deal_id: int, *, lost_reason_id=None, lost_reason=None, note=""):
         return _change_lost_reason(deal, reason, note)
     if not reason:
         return None, "invalid_lost_reason"
+    with get_db() as db:
+        write_lost(db, deal, reason, note)
+        db.commit()
+    nurture_result = nurture_lost(deal, reason)
+    updated = get_deal(deal_id)
+    if nurture_result:
+        updated["nurture"] = nurture_result
+    return updated, None
+
+
+def write_lost(db, deal, reason, note=""):
+    """Archive an open deal and log it. The caller commits, then calls `nurture_lost`."""
     now = datetime.now(timezone.utc).replace(tzinfo=None).isoformat()
     note_text = sanitize_text(note or "", max_len=2000, allow_newlines=True) or None
-    with get_db() as db:
-        db.execute(
-            """UPDATE deals
-               SET active = 0, lost_reason_id = ?, lost_note = ?,
-                   closed_at = ?, updated_at = ?
-               WHERE id = ?""",
-            (reason["id"], note_text, now, now, deal_id),
-        )
-        db.commit()
-    verb = "disqualified" if reason.get("is_disqualification") else "lost"
-    log_activity(
-        deal.get("partner_id"),
-        "system",
-        f"Marked {verb}: {reason['name']}" + (f" — {note_text}" if note_text else ""),
-        deal_id=deal_id,
+    db.execute(
+        """UPDATE deals
+           SET active = 0, lost_reason_id = ?, lost_note = ?,
+               closed_at = ?, updated_at = ?
+           WHERE id = ?""",
+        (reason["id"], note_text, now, now, deal["id"]),
     )
+    verb = "disqualified" if reason.get("is_disqualification") else "lost"
+    insert_activity(
+        db, deal.get("partner_id"), deal["id"], "system",
+        f"Marked {verb}: {reason['name']}" + (f" — {note_text}" if note_text else ""),
+    )
+
+
+def nurture_lost(deal, reason):
+    """Start nurture for a deal just archived, if its reason does that. Returns the result or None."""
+    deal_id = deal["id"]
     nurture_result = None
     if reason.get("triggers_nurture"):
         from app.services.catalog import get_service
@@ -765,10 +778,7 @@ def mark_lost(deal_id: int, *, lost_reason_id=None, lost_reason=None, note=""):
                     deal_id=deal_id,
                 )
             nurture_result = {"status": status, "message": message}
-    updated = get_deal(deal_id)
-    if nurture_result:
-        updated["nurture"] = nurture_result
-    return updated, None
+    return nurture_result
 
 
 def _change_lost_reason(deal, reason, note):

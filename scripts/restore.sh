@@ -2,8 +2,8 @@
 # Stop-safe restore of a sqlite snapshot produced by scripts/backup.sh.
 # Usage: scripts/restore.sh [--yes] [--no-start] SNAPSHOT [DEST]
 #
-# Matches the documented restore: compose down, drop WAL/SHM, copy the
-# snapshot over the live DB, start. Writers must be stopped; a leftover
+# Matches the documented restore: compose down, copy the current DB aside, drop
+# WAL/SHM, copy the snapshot over the live DB, start. Writers must be stopped; a leftover
 # WAL would replay against the restored file and corrupt it.
 set -euo pipefail
 umask 077
@@ -98,18 +98,33 @@ if command -v docker >/dev/null 2>&1 && compose_cmd ps --status running --servic
   fi
 fi
 
+if [[ "$WAS_RUNNING" -eq 1 ]]; then
+  trap 'rc=$?; [[ $rc -eq 0 ]] || echo "Restore failed. The stack is still stopped; start it when ready." >&2' EXIT
+fi
+
 mkdir -p "$(dirname "$DEST")"
-rm -f "${DEST}-wal" "${DEST}-shm"
+# The WAL can hold changes that are in no other file, so it goes only after the copy aside.
 if command -v python3 >/dev/null 2>&1 && \
    PYTHONPATH="$REPO_ROOT" python3 -c "from app.backup import restore_snapshot" >/dev/null 2>&1; then
   PYTHONPATH="$REPO_ROOT" python3 -m app.backup --restore "$SNAPSHOT" --restore-dest "$DEST"
 else
-  cp "$SNAPSHOT" "$DEST"
-  chmod 600 "$DEST"
+  [[ "$(head -c 15 "$SNAPSHOT")" == "SQLite format 3" ]] || { echo "Not a sqlite database: $SNAPSHOT" >&2; exit 1; }
+  aside="${DEST}.pre-restore-$(date -u +%Y-%m-%dT%H%M%SZ).db"
+  [[ ! -e "$aside" && ! -e "$aside-wal" ]] || { echo "Already exists: $aside" >&2; exit 1; }
+  for suffix in "" -wal; do
+    [[ ! -f "$DEST$suffix" ]] || cp "$DEST$suffix" "$aside$suffix" || { rm -f "$aside" "$aside-wal"; exit 1; }
+  done
+  cp "$SNAPSHOT" "$DEST.restore-tmp" || { rm -f "$DEST.restore-tmp"; exit 1; }
+  # Run with sudo, the new file would be root's, and the app could not open it.
+  owner=$DEST
+  [[ -f "$owner" ]] || owner=$(dirname "$DEST")
+  chown --reference="$owner" "$DEST.restore-tmp" 2>/dev/null || true
   rm -f "${DEST}-wal" "${DEST}-shm"
+  mv -f "$DEST.restore-tmp" "$DEST"
 fi
 chmod 600 "$DEST" || true
 echo "Restored $SNAPSHOT -> $DEST"
+trap - EXIT
 
 if [[ "$WAS_RUNNING" -eq 1 && "$NO_START" -ne 1 ]]; then
   echo "Starting compose project…"

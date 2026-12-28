@@ -200,11 +200,16 @@ schedule from the examples (not just this README):
 - `scripts/backup.cron.example` — crontab / `/etc/cron.d`
 - `scripts/crm-backup.service.example` + `scripts/crm-backup.timer.example` — systemd, 03:00
 
-Restore (stops the stack, drops WAL/SHM, copies the snapshot, starts):
+Restore (stops the stack, copies the current database aside as
+`crm.db.pre-restore-<stamp>.db`, drops WAL/SHM, copies the snapshot, starts).
+It stops if that copy fails:
 
 ```bash
 ./scripts/restore.sh backups/crm-YYYY-MM-DDTHHMMSSZ.db
 ```
+
+From a damaged database, or on a host without Python, the copy can be two files,
+`.db` and `.db-wal`. Keep them together.
 
 The entrypoint repairs ownership of `./data` on first boot when it can
 traverse the volume; later restarts skip that step so `cap_drop: ALL`

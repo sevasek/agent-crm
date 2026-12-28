@@ -1,4 +1,9 @@
 """Lead service layer: duplicates, convert, merge, lost and restore."""
+import threading
+from concurrent.futures import ThreadPoolExecutor
+
+import pytest
+
 from app.database import get_db
 from app.services.activities import log_activity
 from app.services.catalog import create_service
@@ -503,3 +508,33 @@ def test_activities_research_and_null_partner(db):
     assert rows[0]["type"] == "research"
     assert rows[0]["partner_id"] is None
     assert rows[0]["source_url"] == "https://riverstonedental.example/news"
+
+
+def test_opposite_merges_at_the_same_moment_leave_one_lead_open(db):
+    for n in range(10):
+        a, b = (create_lead(company_name=f"{side} {n}", email=f"{side}{n}@example.com")[0]["id"] for side in "ab")
+        start = threading.Barrier(2)
+
+        def merge(target, source):
+            start.wait()
+            return merge_leads(target, [source])[1]
+        with ThreadPoolExecutor(2) as pool:
+            errors = [f.result() for f in [pool.submit(merge, a, b), pool.submit(merge, b, a)]]
+        assert sorted(errors, key=str) == [None, "invalid_merge"]
+        assert sorted(get_deal(i)["active"] for i in (a, b)) == [0, 1]
+
+
+def test_a_merge_that_breaks_off_changes_nothing(db, monkeypatch):
+    target, _ = create_lead(company_name="Target")
+    source, _ = create_lead(company_name="Source", email="source@example.com")
+    log_activity(None, "note", "Keep me", deal_id=source["id"])
+
+    def fail(*args):
+        raise RuntimeError("broken off")
+    monkeypatch.setattr("app.services.lead_records.write_lost", fail)
+    with pytest.raises(RuntimeError):
+        merge_leads(target["id"], [source["id"]])
+    assert get_deal(target["id"])["email"] == target["email"]
+    assert get_deal(source["id"])["active"] == 1
+    from app.services.activities import list_activities_for_deal
+    assert "Keep me" in [a["body"] for a in list_activities_for_deal(source["id"])]

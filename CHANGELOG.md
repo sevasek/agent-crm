@@ -152,6 +152,13 @@ as `vX.Y.Z` and `latest`, as documented in the README.
 
 ### Changed
 
+- Pipeline cards are shorter, so at least five per column show at 1440x900, and
+  show the company, the value and the next action with its date. The stage
+  dropdown is now a small menu, and tags on a card have no × (use the deal page
+  or the Deals list). Columns scroll inside themselves, so their headers stay
+  visible, and show the total value and how many deals have none. The board can
+  be searched, and filtered by service, owner and due as well as by tag and
+  lost (#285).
 - The Definitions pages list plain rows, with full offer names and pitches, and
   an Edit link to a form for that one record, as Services did. Editing one can
   no longer lose edits to another. Delete, archive, rename and merge are on the
@@ -218,6 +225,12 @@ as `vX.Y.Z` and `latest`, as documented in the README.
 
 ### Fixed
 
+- A card dropped on a filtered board lands beside the card it was dropped by,
+  not at that number among all the cards (#285).
+- After a move by keyboard, the focus stays on the card. An arrow key on a
+  closed stage menu opens it instead of moving the deal (#285).
+- Two cards dragged out of a column go back in their old order when both moves
+  fail or are cancelled (#316).
 - The Definitions forms, Mark lost, Change lost reason and the workspace label
   keep what was typed when they are refused, and mark the field. A new offer,
   tag or service whose name or slug is taken is refused instead of dropping

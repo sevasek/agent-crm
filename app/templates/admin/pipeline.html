@@ -2,27 +2,34 @@
 {% block title %}Pipeline — crm{% endblock %}
 {% block main_class %}container container-wide{% endblock %}
 {% block content %}
-<h1>Pipeline</h1>
-{% set view = "board" %}{% include "admin/_deal_views.html" %}
-<p class="muted">The pipeline is the board view of your open deals, grouped into columns by stage. <a href="{{ help_url('pipeline') }}" target="_blank" rel="noopener">Learn more ↗</a></p>
-<p class="muted">
-    Columns follow the stage order set on the <a href="/definitions/stages">Stages</a> page.
-    Drag a card to move a deal, or pick a new stage on the card.
-    The dropdown still works without JavaScript. Leads never appear here.
-    Lost records appear only when the lost filter is on.
-</p>
-<p>
-    <a href="/crm/pipeline{% if current_tag %}?tag={{ current_tag }}{% endif %}" class="{{ 'btn' if not current_lost else 'btn-secondary' }}">Open</a>
-    <a href="/crm/pipeline?lost=1{% if current_tag %}&tag={{ current_tag }}{% endif %}" class="{{ 'btn' if current_lost else 'btn-secondary' }}">Lost</a>
-</p>
-{% if tags_in_use or current_tag %}
-<div class="tag-filters">
-    {% if current_tag %}<a class="pill pill-tag" href="/crm/pipeline">All tags</a>{% endif %}
-    {% for t in tags_in_use %}
-    <a href="/crm/pipeline?tag={{ t.tag }}" class="pill pill-tag{% if current_tag == t.tag %} pill-tag-on{% endif %}">{{ t.tag }} ({{ t.count }})</a>
-    {% endfor %}
+<div class="board-head">
+    <h1>Pipeline</h1>
+    {% set view = "board" %}{% include "admin/_deal_views.html" %}
+    <p class="muted">Drag a card to move a deal, or use the arrow on the card. <a href="{{ help_url('pipeline') }}" target="_blank" rel="noopener">Learn more ↗</a></p>
 </div>
-{% endif %}
+{# A choice that is in the address but not in the list (an old link) is added, so the form shows what is filtered. #}
+{% macro choice(name, label, all, options) %}
+<select name="{{ name }}" aria-label="{{ label }}">
+    <option value="">{{ all }}</option>
+    {% set current = filters.get(name, "") %}
+    {% if current and current not in options | map(attribute=0) %}<option value="{{ current }}" selected>{{ current }}</option>{% endif %}
+    {% for value, text in options %}<option value="{{ value }}"{% if value == current %} selected{% endif %}>{{ text }}</option>{% endfor %}
+</select>
+{% endmacro %}
+<form method="get" action="/crm/pipeline" class="board-filters" aria-label="Filter the board">
+    <input type="search" name="q" value="{{ filters.q }}" maxlength="100" aria-label="Search this board" placeholder="Name, company, phone…">
+    {% set options = namespace(tags=[], services=[], owners=[]) %}
+    {% for t in tags_in_use %}{% set options.tags = options.tags + [(t.tag, t.tag ~ " (" ~ t.count ~ ")")] %}{% endfor %}
+    {% for name, slug in choices.services %}{% set options.services = options.services + [(slug, name)] %}{% endfor %}
+    {% for owner in choices.owners %}{% set options.owners = options.owners + [(owner, owner)] %}{% endfor %}
+    {% if options.tags or filters.tag %}{{ choice("tag", "Tag", "All tags", options.tags) }}{% endif %}
+    {% if options.services or filters.service %}{{ choice("service", "Service", "All services", options.services) }}{% endif %}
+    {% if options.owners or filters.owner %}{{ choice("owner", "Owner", "All owners", options.owners) }}{% endif %}
+    {{ choice("lost", "Open or lost", "Open deals", [("1", "Lost deals")]) }}
+    {% if not filters.lost %}<label><input type="checkbox" name="due" value="1"{% if filters.due %} checked{% endif %}> Due or overdue</label>{% endif %}
+    <button type="submit" class="btn-secondary">Filter</button>
+    {% if filters %}<a href="/crm/pipeline">Clear</a>{% endif %}
+</form>
 {% if tag_error %}<p class="error">{{ tag_error }}</p>{% endif %}
 <div class="pipeline-board">
     {% for col in columns %}

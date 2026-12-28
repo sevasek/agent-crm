@@ -89,7 +89,7 @@ def test_expired_token_is_an_error_on_the_board(page, deal):
 
 def test_failed_tag_removal_and_call_outcome_say_so(page, deal):
     page.route(re.compile(r"/(remove|call-outcome)$"), FAILURES["500"])
-    page.goto("/crm/pipeline")
+    page.goto("/crm/deals")
     page.get_by_label("Remove tag vip").click()
     expect(page.get_by_role("alert").locator(".message")).to_be_visible()
     expect(page.get_by_label("Remove tag vip")).to_be_visible()
@@ -303,9 +303,9 @@ def test_second_question_waits_and_cancelling_puts_each_card_back(page, deal, ot
 
 def test_tag_removal_after_a_redraw_takes_the_right_pill(page, deal):
     apply_deal_tags(deal, add=["red", "blue"])
-    page.goto("/crm/pipeline")
+    page.goto(f"/actions/deals/{deal}/call")
     gate = Gate(page)
-    _select(page, deal).select_option("contacted")
+    page.get_by_role("button", name="No answer").click()
     page.get_by_label("Remove tag blue").click()
     gate.answer(0)
     gate.answer(1)

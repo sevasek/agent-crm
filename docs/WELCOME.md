@@ -57,7 +57,8 @@ database this is called an opportunity; on screen it's called a deal.
 ## Pipeline
 
 The pipeline is the board view of your open deals, grouped into columns by
-stage. Drag a deal from one column to another to move it forward. Lost
+stage. Drag a deal from one column to another to move it forward, or pick
+a stage from the arrow on its card. Lost
 deals drop off the board, and leads never appear here.
 
 ## Campaigns

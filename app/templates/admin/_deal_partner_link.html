@@ -1,2 +1,2 @@
 {# The second link of a deal `d` on the board and the Deals list: its partner, named unless the deal's own link already says that name. #}
-{%- if d.partner_id %}<a href="/contacts/partners/{{ d.partner_id }}"{% if not d.card_title %} aria-label="View partner {{ d.partner_name }}"{% endif %}>{{ d.partner_name if d.card_title else "View partner" }}</a>{% if d.service_name and not in_table %} · {% endif %}{% endif -%}
+{%- if d.partner_id %}<a href="/contacts/partners/{{ d.partner_id }}"{% if d.card_title %} title="{{ d.partner_name }}"{% else %} aria-label="View partner {{ d.partner_name }}"{% endif %}>{{ d.partner_name if d.card_title else "View partner" }}</a>{% if d.service_name and not in_table %} · {% endif %}{% endif -%}

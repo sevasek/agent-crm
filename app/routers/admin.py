@@ -19,7 +19,7 @@ from app.routers.auth import (
 from app.routers.listing import ListPage
 from app.routers.messages import EXPIRED, EXPIRED_IN_PAGE, flash
 from app.services.auth import (
-    bump_session_version, change_password, generate_csrf_token, is_valid_slug,
+    bump_session_version, change_password, clean_owner_key, generate_csrf_token, is_valid_slug,
     set_user_currency, validate_csrf_token,
 )
 from app.services.partners import (
@@ -36,6 +36,7 @@ from app.services.partner_metrics import (
     recent_snapshots,
     record_snapshot,
 )
+from app.services.board import board_columns, full_position
 from app.services.catalog import create_service, get_service, get_service_by_slug, update_service, list_services
 from app.services import deal_fields as deal_fields_service
 from app.services.workspace import ORG_LABEL_PRESETS, org_label, set_org_label
@@ -124,6 +125,9 @@ async def expired_form_page(request: Request, exc: ExpiredForm):
     """The refused form again, with a new token. Nothing happens until the
     person sends it. check_expired_form decides which forms may come here."""
     fields = [(name, str(value)) for name, value in exc.form.multi_items() if name != "csrf_token"]
+    ours = {"was", "back", "next"}
+    if exc.form.get("next") == "pipeline":  # a card carries the board's filters
+        ours |= {"q", "tag", "service", "owner", "due", "lost"}
     return templates.TemplateResponse(request, "admin/expired_form.html", {
         "request": request, "user": exc.user, "fields": fields,
         # What the person would recognise: not our own fields or ids, but every custom field.
@@ -131,7 +135,7 @@ async def expired_form_page(request: Request, exc: ExpiredForm):
             (_words(name.removeprefix("cf_")), value)
             for name, value in fields
             if value.strip() and (name.startswith("cf_") or not (
-                name in ("was", "back", "next") or name.endswith(("_id", "_ids"))))
+                name in ours or name.endswith(("_id", "_ids"))))
         ],
         "back": _back(request, "/"),
         "csrf_token": generate_csrf_token(get_session_cookie(request)),
@@ -1704,60 +1708,35 @@ def _edit_deal_form(request, user, deal, partner, service, posted=None, error=No
     return templates.TemplateResponse(request, "admin/deal_form.html", ctx, status_code=status_code)
 
 
-def _annotate_child_counts(columns):
-    """Count every child, not only deals still visible after a tag filter."""
-    visible = [d for col in columns for d in col["deals"]]
-    counts = {}
-    for d in list_deals():
-        parent = d.get("parent_deal_id")
-        if parent:
-            counts[parent] = counts.get(parent, 0) + 1
-    for d in visible:
-        d["child_count"] = counts.get(d["id"], 0)
-    return columns
+def _board_filters(*, q="", tag="", owner="", service="", due="", lost=""):
+    """({filter: value}, tag error) from the board's address or a card's form,
+    with only the filters that are set. An invalid tag stays, and matches nothing."""
+    slug, tag_error = _tag_query(tag)
+    is_lost = _truthy_query(lost, "lost")
+    filters = {
+        "lost": "1" if is_lost else "",
+        "tag": slug or tag.strip(),
+        "q": " ".join(q.split())[:MAX_QUERY],
+        "service": service.strip().lower(),
+        "owner": clean_owner_key(owner) or "",
+        # A lost deal is never due.
+        "due": "1" if _truthy_query(due, "due") and not is_lost else "",
+    }
+    return {name: value for name, value in filters.items() if value}, tag_error
 
 
-def _pipeline_board_data(current_tag="", tag_error="", include_lost=False):
-    stages = pipeline_stages.list_stages()
-    tag_filter = [current_tag] if current_tag else None
-    columns = [
-        {
-            "stage": s,
-            "deals": [] if tag_error else annotate_deals(list_deals(
-                stage=s["key"], tags=tag_filter, include_lost=include_lost,
-                order="board",
-            )),
-        }
-        for s in stages
-    ]
-    if include_lost:
-        for col in columns:
-            col["deals"] = [d for d in col["deals"] if not d.get("active", 1)]
-    _annotate_child_counts(columns)
-    return stages, columns
-
-
-def _pipeline_columns_fragment(request, user, keys, current_tag="", tag_error="",
-                               include_lost=False):
-    stages, columns = _pipeline_board_data(current_tag, tag_error, include_lost=include_lost)
-    by_key = {c["stage"]["key"]: c for c in columns}
+def _pipeline_columns_fragment(request, user, keys, filters):
+    columns, _choices = board_columns(filters)
+    stages = [col["stage"] for col in columns]
     csrf_token = generate_csrf_token(get_session_cookie(request))
-    parts = []
-    seen = set()
-    for key in keys:
-        if not key or key in seen:
-            continue
-        seen.add(key)
-        col = by_key.get(key)
-        if not col:
-            continue
-        parts.append(_render_partial(
+    return "".join(
+        _render_partial(
             "admin/_pipeline_column.html",
             request=request, user=user, col=col, stages=stages,
-            csrf_token=csrf_token, current_tag=current_tag,
-            current_lost=include_lost, oob=True,
-        ))
-    return "".join(parts)
+            csrf_token=csrf_token, filters=filters, oob=True,
+        )
+        for col in columns if col["stage"]["key"] in keys
+    )
 
 
 @crm_router.get("/crm/deals/new", response_class=HTMLResponse)
@@ -2200,20 +2179,19 @@ async def save_deal_next_action(
 async def change_deal_stage(
     request: Request, deal_id: int,
     stage: str = Form(...), next: str = Form("partner"),
-    tag: str = Form(""),
-    lost: str = Form(""),
+    q: str = Form(""), tag: str = Form(""), owner: str = Form(""),
+    service: str = Form(""), due: str = Form(""), lost: str = Form(""),
     position: str = Form(""),
     lost_reason: str = Form(""), note: str = Form(""), confirm: str = Form(""),
     back: str = Form(""),
     csrf_token: str = Form(...), user=Depends(require_login),
 ):
     deal = get_deal(deal_id)
-    include_lost = _truthy_query(lost, "lost")
+    filters, _tag_error = _board_filters(q=q, tag=tag, owner=owner, service=service, due=due, lost=lost)
     if next == "deal":
         page = f"/crm/deals/{deal_id}"
     elif next == "pipeline":
-        params = ([("lost", "1")] if include_lost else []) + ([("tag", tag.strip())] if tag.strip() else [])
-        page = "/crm/pipeline" + (f"?{urlencode(params, safe=':')}" if params else "")
+        page = "/crm/pipeline" + (f"?{urlencode(filters, safe=':')}" if filters else "")
     else:
         page = safe_return_to(back) or _back(
             request, f"/contacts/partners/{deal['partner_id']}" if deal else "/crm/deals",
@@ -2233,9 +2211,10 @@ async def change_deal_stage(
     if question and not _answered(question, lost_reason, confirm):
         return _ask_first(
             request, user, deal, question, back=page, lost_reason=lost_reason, note=note,
-            fields={"stage": stage, "next": next, "tag": tag, "lost": lost,
-                    "position": position, "back": page},
+            fields={"stage": stage, "next": next, **filters, "position": position, "back": page},
         )
+    if next == "pipeline":
+        parsed_position = full_position(deal_id, stage, parsed_position, filters)
     undo, error = move_deal(
         deal_id, stage, position=parsed_position, lost_reason=lost_reason, note=note,
     )
@@ -2248,12 +2227,7 @@ async def change_deal_stage(
         reason = f" Lost: {_short(lost_reason)}." if question == "lost" else ""
         flash(request, f"Moved {_deal_name(deal)} to {_stage_name(stage)}.{reason}", undo=_undo_token(undo))
     if _is_htmx(request) and next == "pipeline":
-        current_tag, tag_error = _tag_query(tag)
-        html = _pipeline_columns_fragment(
-            request, user, [deal["stage"], stage], current_tag, tag_error,
-            include_lost=include_lost,
-        )
-        return HTMLResponse(html)
+        return HTMLResponse(_pipeline_columns_fragment(request, user, {deal["stage"], stage}, filters))
     if _is_htmx(request) and next == "deal":
         # The page picks its header and history out of this, so what is typed
         # in its forms stays.
@@ -2290,19 +2264,18 @@ async def remove_deal_tag(
 # ==================== Pipeline (Kanban board) ====================
 @crm_router.get("/crm/pipeline", response_class=HTMLResponse)
 async def pipeline_board(
-    request: Request, tag: str = "", lost: str = "", user=Depends(require_login),
+    request: Request, q: str = "", tag: str = "", owner: str = "", service: str = "",
+    due: str = "", lost: str = "", user=Depends(require_login),
 ):
-    current_tag, tag_error = _tag_query(tag)
-    include_lost = _truthy_query(lost, "lost")
-    stages, columns = _pipeline_board_data(
-        current_tag, tag_error, include_lost=include_lost,
-    )
+    filters, tag_error = _board_filters(q=q, tag=tag, owner=owner, service=service, due=due, lost=lost)
+    columns, choices = board_columns(filters)
     return templates.TemplateResponse(request, "admin/pipeline.html", {
         "request": request, "user": user,
-        "columns": columns, "stages": stages,
+        "columns": columns, "stages": [col["stage"] for col in columns],
+        "filters": filters, "choices": choices,
         "csrf_token": generate_csrf_token(get_session_cookie(request)),
-        "current_tag": current_tag, "tag_error": tag_error,
-        "current_lost": include_lost,
+        "current_tag": filters.get("tag"), "current_lost": filters.get("lost"),
+        "current_due": filters.get("due"), "tag_error": tag_error,
         "tags_in_use": list_tags(),
     })
 

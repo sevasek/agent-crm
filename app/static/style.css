@@ -423,12 +423,26 @@ a.pill-tag:hover, .pill-tag-on { background: var(--structure-strong); color: var
 }
 .score { font-variant-numeric: tabular-nums; font-weight: 600; }
 
+/* The board fills the window and each column scrolls inside itself, so the
+   headers stay visible. In a low window the page scrolls too. */
+body:has(.pipeline-board) { display: flex; flex-direction: column; min-height: 100dvh; }
+.container-wide:has(> .pipeline-board) {
+    flex: 1; width: 100%; min-width: 0; padding: 1rem 1.5rem 0.75rem;
+    display: flex; flex-direction: column;
+}
+.board-head { display: flex; flex-wrap: wrap; align-items: center; gap: 0.25rem 1.25rem; margin-bottom: 0.75rem; }
+.board-head > * { margin: 0; }
+.board-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; margin-bottom: 0.75rem; }
+.board-filters.board-filters > :nth-child(n) { width: auto; margin: 0; }
+.board-filters > :is(select, button, input[type=search]) { height: 2.25rem; padding-block: 0; border-radius: 4px; }
+.board-filters select { flex: 0 1 auto; min-width: 0; max-width: 14rem; }
+.board-filters input[type=search] { flex: 1 1 12rem; max-width: 22rem; }
 .pipeline-board {
     display: flex;
-    gap: 1rem;
+    gap: 0.75rem;
     overflow-x: auto;
-    align-items: stretch;
-    min-height: calc(100vh - 12rem);
+    /* From 0, not from the cards: long columns must not make the page longer. */
+    flex: 1 0 0; height: 0; min-height: min(34rem, 80dvh);
     padding-bottom: 0.5rem;
 }
 .pipeline-column {
@@ -438,17 +452,44 @@ a.pill-tag:hover, .pill-tag-on { background: var(--structure-strong); color: var
     min-width: 17.5rem; /* 10rem +75% */
     background: var(--structure);
     border-radius: 6px;
-    padding: 0.75rem;
+    padding: 0.6rem 0.25rem 0.25rem 0.6rem;
 }
-.pipeline-column h2 { margin-top: 0; font-size: 0.95rem; }
-.pipeline-card-list { min-height: 4.5rem; flex: 1 1 auto; }
+.pipeline-column h2 { margin: 0; font-size: 0.95rem; }
+.pipeline-total { margin: 0 0 0.4rem; font-size: 0.85rem; font-variant-numeric: tabular-nums; }
+.pipeline-card-list { min-height: 4.5rem; flex: 1 1 0; overflow-y: auto; padding-right: 0.35rem; scrollbar-width: thin; }
+.pipeline-empty { margin: 0; }
 .pipeline-column:has(.pipeline-card) .pipeline-empty { display: none; }
-.pipeline-card { background: var(--surface); border: 1px solid var(--border); border-radius: 6px; padding: 0.6rem; margin-bottom: 0.6rem; cursor: grab; }
+.pipeline-card { background: var(--surface); border: 1px solid var(--border); border-radius: 6px; padding: 0.45rem 0.6rem; margin-bottom: 0.45rem; cursor: grab; font-size: 0.85rem; line-height: 1.4; }
 .pipeline-card.sortable-ghost { opacity: 0.4; }
 .pipeline-card.sortable-chosen,
 .pipeline-card.sortable-drag { cursor: grabbing; }
-.pipeline-card select { margin-top: 0.4rem; cursor: pointer; }
-.pipeline-card-title { font-weight: 600; }
+.pipeline-card-head, .pipeline-card-line { display: flex; align-items: center; gap: 0.35rem; min-width: 0; }
+.pipeline-card-head { justify-content: space-between; flex-wrap: wrap; }
+/* One line each: what does not fit is cut, and shows in full on hover and on the deal page. */
+.pipeline-card-title, .pipeline-card-line > :is(a, span) {
+    min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+/* The company gives way first. The link can be a person's name, so it has a limit. */
+.pipeline-card-line > a { flex: none; max-width: 60%; }
+.pipeline-card-title { font-weight: 600; font-size: 0.95rem; }
+.pipeline-card-line strong { color: var(--fg); }
+.pipeline-card-line .pill { flex: none; padding: 0 0.5rem; font-weight: inherit; }
+.pipeline-card-line > .pipeline-card-date { margin-left: auto; flex: 0 0 auto; max-width: 50%; }
+.pipeline-card-extra { display: flex; flex-wrap: wrap; gap: 0.1rem 0.6rem; overflow-wrap: anywhere; }
+.pipeline-card-extra .pill { margin: 0.1rem 0 0; padding: 0 0.5rem; }
+.pipeline-card :is(select, button) { margin: 0; cursor: pointer; }
+.stage-form:has(.stage-menu) { display: flex; gap: 0.35rem; flex: none; }
+.stage-menu { width: auto; }
+/* Only the arrow: the column already says which stage it is. The choice is sent
+   at once. Without JavaScript the select shows what was picked, beside Move. */
+@media (scripting: enabled) {
+    .pipeline-card-head { flex-wrap: nowrap; }
+    .pipeline-card select.stage-menu {
+        width: 1.75rem; height: 1.75rem; padding: 0 0 0 1.75rem;
+        background-position: center; background-size: 1rem auto;
+    }
+}
+
 .stage-move-form { display: inline; }
 /* Narrower than a normal .btn-secondary (single-glyph arrows), but the
    vertical padding is left alone so the height still matches. */

@@ -164,7 +164,7 @@ def list_leads_endpoint(
     limit: LimitQ = DEFAULT_LIMIT,
     offset: OffsetQ = 0,
 ):
-    """Leads with fit score and conversion readiness. Hides lost leads unless `include_lost`."""
+    """Leads with fit score and conversion readiness. Hides lost leads unless `include_lost`. Only the first 100 characters of `query` count."""
     tags = None
     if tag:
         tags, error = _tags(tag)

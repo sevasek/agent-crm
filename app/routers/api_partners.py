@@ -130,7 +130,7 @@ def search_partners(
     limit: LimitQ = DEFAULT_LIMIT,
     offset: OffsetQ = 0,
 ):
-    """Search by name, email, phone or website. Repeat `tag` to require every tag."""
+    """Search by name, email, phone, website or company name; only the first 100 characters of `q` count. Repeat `tag` to require every tag."""
     tags = None
     if tag:
         tags, error = parse_tag_list(tag)

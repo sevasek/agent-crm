@@ -1,0 +1,50 @@
+{% extends "base.html" %}
+{% block title %}{% if search.query %}{{ search.query }} — {% endif %}Search — crm{% endblock %}
+{% block content %}
+<h1>Search{% if search.query %} for “{{ search.query }}”{% endif %}</h1>
+{# One place for each kind's address. #}
+{% set address = {
+    "partners": "/contacts/partners/%d", "leads": "/crm/leads/%d",
+    "deals": "/crm/deals/%d/edit", "campaigns": "/crm/campaigns/%d",
+} %}
+<div class="search-results">
+{% if not search.query %}
+<p class="muted">Type a name, company, email or phone number in the search box.</p>
+{% else %}
+<p class="muted search-count">{% if search.total %}{{ search.total }} result{{ "" if search.total == 1 else "s" }}{% else %}No results for “{{ search.query }}”{% endif %}</p>
+{% endif %}
+{% for group in search.groups %}
+<h2>{{ group.kind|capitalize }} <span class="muted">({{ group.total }})</span></h2>
+<ul>
+    {% for r in group.rows %}
+    {% if group.kind == "partners" %}
+    {% set name = r.name %}
+    {% set details = [r.company_name, r.email, r.phone] %}
+    {% elif group.kind == "campaigns" %}
+    {% set name = r.name %}
+    {% set details = [r.slug] %}
+    {% else %}
+    {% set company = r.company_name or r.partner_company %}
+    {% set person = r.partner_name or r.contact_name or r.name %}
+    {% set name = r.card_title or (company or person if group.kind == "leads" else person or company) or r.email or r.partner_email or "#%d"|format(r.id) %}
+    {% set details = [person, company, r.service_name, r.email or r.partner_email, r.phone or r.partner_phone] %}
+    {% endif %}
+    <li><a href="{{ address[group.kind]|format(r.id) }}">
+        <strong>{{ name }}</strong>
+        {% if group.kind == "partners" %}<span class="pill">{{ org_words(request).singular if r.is_company else "Person" }}</span>
+        {% elif group.kind == "campaigns" %}<span class="pill">{{ r.status }}</span>
+        {% elif r.merged_into_id %}<span class="pill pill-lost">merged into #{{ r.merged_into_id }}</span>
+        {% elif r.outcome in ("lost", "disqualified") %}<span class="pill pill-{{ r.outcome }}">{{ r.outcome }}</span>
+        {% elif group.kind == "deals" %}<span class="pill pill-stage">{{ r.stage|stage_label }}</span>{% endif %}
+        <span class="muted">{{ details|select|reject("equalto", name)|unique|join(" · ") }}</span>
+    </a></li>
+    {% endfor %}
+</ul>
+{% if group.total > group.rows|length %}
+<p>{% if search.kind %}Showing the first {{ group.rows|length }}. Type more to narrow the search.
+{% else %}<a href="/search?{{ {'q': search.query, 'kind': group.kind}|urlencode }}">See all {{ group.total }} {{ group.kind }}</a>{% endif %}</p>
+{% endif %}
+{% endfor %}
+{% if search.kind %}<p><a href="/search?{{ {'q': search.query}|urlencode }}">Search everything</a></p>{% endif %}
+</div>
+{% endblock %}

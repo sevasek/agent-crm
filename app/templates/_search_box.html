@@ -1,0 +1,10 @@
+{# The bar's search. A plain form for /search; app.js opens the panel under it. #}
+<form class="site-search" id="site-search" method="get" action="/search" role="search">
+    <input type="search" name="q" value="{{ search.query if search is defined else '' }}" maxlength="{{ search_max }}"
+           placeholder="Search" title="Press / to search" autocomplete="off"
+           aria-label="Search partners, leads, deals and campaigns" aria-keyshortcuts="/ Control+K Meta+K"
+           hx-get="/search" hx-trigger="input delay:250ms" hx-sync="this:replace"
+           hx-target="next .search-panel" hx-select=".search-results">
+    <div class="search-panel" hidden></div>
+    <span class="sr-only" role="status"></span>
+</form>

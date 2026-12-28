@@ -39,6 +39,7 @@ One process, one sqlite database. No queue, no second service.
 | `scripts/ci.sh`, `.github/scripts/` | Pre-merge checks. `ci.sh` runs them all at once locally; `ci.yml` runs the same scripts on GitHub |
 | `scripts/cd.sh` | Deploying, status and rollback of the live instance over SSH (`docs/DEPLOY.md`). Server address in `~/.secrets/`, rollback target in the server checkout's git config |
 | `app/services/*` | All business rules: partners, deals, leads, stages, campaigns, scoring |
+| `app/services/search.py`, `matching.py` | The bar's search (`/search`), and the one matching rule it shares with the partner and lead lists |
 | `app/database.py` | Schema and numbered migrations (`PRAGMA user_version`) |
 
 ## 3. What may depend on what

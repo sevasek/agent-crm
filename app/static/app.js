@@ -436,3 +436,89 @@ document.addEventListener("keydown", function (event) {
     }
     document.body.addEventListener("htmx:afterSwap", bindLists);
 })();
+
+// The search box in the bar (_search_box.html): htmx puts the results page's
+// list in the panel; this opens and closes it and handles the keys.
+(function () {
+    var form = document.getElementById("site-search");
+    if (!form) return;
+    var input = form.elements.q;
+    var panel = form.querySelector(".search-panel");
+    var status = form.querySelector("[role=status]");
+    var closed = true;       // by Escape or by leaving, until the next edit
+    var wasInside = false;   // focus was on a result that is being replaced
+
+    function inside() { return panel.contains(document.activeElement); }
+
+    function show(open) {
+        closed = !open;
+        panel.hidden = closed || !input.value.trim() || !panel.children.length;
+        if (panel.hidden) status.textContent = "";
+    }
+    function say(text) {
+        if (!closed && input.value.trim()) status.textContent = text;
+    }
+    function fail(event) {
+        event.stopPropagation();  // or the page says something was not saved
+        var refocus = wasInside || inside();
+        wasInside = false;
+        panel.innerHTML = '<p class="search-count">Search did not answer. Press Enter to open the results page.</p>';
+        show(!closed);
+        if (refocus) input.focus();
+        say(panel.textContent);
+    }
+
+    input.addEventListener("input", function () { show(true); });
+    form.addEventListener("htmx:beforeSwap", function () { wasInside = inside(); });
+    form.addEventListener("htmx:afterSwap", function (event) {
+        var count = panel.querySelector(".search-count");
+        // No list: the session has ended, and this was the login page.
+        if (!panel.querySelector(".search-results")) return fail(event);
+        show(!closed);
+        if (wasInside) (panel.querySelector("a") || input).focus();
+        wasInside = false;
+        if (count) say(count.textContent);
+    });
+    ["htmx:responseError", "htmx:sendError", "htmx:timeout"].forEach(function (name) {
+        form.addEventListener(name, fail);
+    });
+    // A newer search replaced this one.
+    form.addEventListener("htmx:sendAbort", function (event) { event.stopPropagation(); });
+    ["focusin", "pointerdown"].forEach(function (name) {
+        document.addEventListener(name, function (event) {
+            if (!form.contains(event.target)) show(false);
+        });
+    });
+
+    form.addEventListener("keydown", function (event) {
+        if (event.isComposing || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+        if (event.key === "Escape" && !panel.hidden) {
+            event.preventDefault();  // or the browser also empties the box
+            show(false);
+            input.focus();
+        } else if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+            if (event.key === "ArrowDown" && panel.hidden) show(true);
+            if (panel.hidden) return;
+            var stops = [input].concat(Array.prototype.slice.call(panel.querySelectorAll("a")));
+            var next = stops[stops.indexOf(document.activeElement) + (event.key === "ArrowDown" ? 1 : -1)];
+            event.preventDefault();
+            if (next) next.focus();
+        }
+    });
+
+    // Ctrl+K anywhere (Cmd+K on a Mac, where Ctrl+K edits text), and / except
+    // in a field.
+    var mac = /Mac|iP/.test(navigator.platform);
+    document.addEventListener("keydown", function (event) {
+        if (event.defaultPrevented || event.isComposing || event.altKey) return;
+        var plain = !event.ctrlKey && !event.metaKey;
+        var command = mac ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey;
+        var slash = event.key === "/" && plain
+            && !event.target.closest("input, select, textarea, [contenteditable], [role=combobox]");
+        var ctrlK = (event.key === "k" || event.key === "K") && command && !event.shiftKey;
+        if (!(slash || ctrlK) || document.querySelector("dialog[open]")) return;
+        event.preventDefault();
+        input.focus();
+        input.select();
+    });
+})();

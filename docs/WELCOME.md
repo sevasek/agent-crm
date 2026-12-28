@@ -33,6 +33,9 @@ List buttons there switch between that and the deals list. What you set up
 once, such as services, stages and tags, is in the second menu under
 Settings.
 
+The search box in the bar finds people, companies, leads, deals and campaigns
+by name, email or phone number. Press `/` to go to it.
+
 ## Partners
 
 A partner is a person or a company you've confirmed is real — the record

@@ -15,6 +15,7 @@ from app.services.deals import (
 )
 from app.services.icp import MATCHABLE_FIELDS, build_matchable_row, criterion_display, score_fit
 from app.services.lost_reasons import get_lost_reason, resolve_lost_reason
+from app.services.matching import matcher
 from app.services.offers import get_offer
 from app.services.partners import (
     create_partner,
@@ -513,20 +514,17 @@ def list_leads(*, query="", owner="", service_slug="", tags=None, source_prefix=
         params.append(source_prefix)
     with get_db() as db:
         deals = [dict(r) for r in db.execute(sql, params).fetchall()]
-    q = (query or "").strip().lower()
+    matches = matcher(query)
     today = operator_today()
     for deal in deals:
         if wanted:
             deal_tags = set(tags_for_deal(deal["id"]))
             if not set(wanted) <= deal_tags:
                 continue
-        if q:
-            hay = " ".join(
-                str(deal.get(k) or "")
-                for k in ("name", "company_name", "contact_name", "email", "phone", "website")
-            ).lower()
-            if q not in hay:
-                continue
+        if not matches((deal.get("phone"),), [
+            deal.get(k) for k in ("name", "company_name", "contact_name", "email", "website")
+        ]):
+            continue
         if due_only:
             action = parse_action_date(deal.get("next_action_date"))
             if action is None or action > today:

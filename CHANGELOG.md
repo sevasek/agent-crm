@@ -27,6 +27,10 @@ as `vX.Y.Z` and `latest`, as documented in the README.
 
 ### Added
 
+- A search box in the bar on every page, for partners, leads, deals and
+  campaigns: name, company, email, phone, deal card title. `/` or Ctrl+K
+  (Cmd+K on a Mac) goes to it, results show while typing, and without
+  JavaScript it opens a results page, `/search` (#281).
 - Every activity records who made it: the signed-in user, the API key (by its
   label, kept after the key is deleted) or the system, with who set it off
   (migration 20). Timelines show it, and Settings → Activity lists recent
@@ -132,6 +136,11 @@ as `vX.Y.Z` and `latest`, as documented in the README.
 
 ### Changed
 
+- The Partners and Leads searches, and `q` / `query` in
+  `GET /api/v1/partners` and `/leads`, use the same rule as the new search:
+  every word must match, in any field, whatever its case or accents,
+  phone numbers match however they are written, and `%` and `_` are plain
+  characters. Partners are also found by their company's name (#281).
 - Lost asks for one of the configured lost reasons on every screen, and Won
   asks for confirmation before any webhook or automation runs. The server
   refuses both without an answer. `/api/v1` is unchanged (#275).

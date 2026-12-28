@@ -10,8 +10,8 @@ from app.main import create_app
 
 WELCOME = Path(__file__).resolve().parent.parent / "docs" / "WELCOME.md"
 
-# entity slug -> why it has no definition. Empty today; add a reason per entry.
-EXEMPT = {}
+# entity slug -> why it has no definition.
+EXEMPT = {"search": "finds the other entities; explained under Getting around"}
 
 
 def _slug(heading):

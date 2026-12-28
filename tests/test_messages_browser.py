@@ -171,7 +171,7 @@ def test_everything_works_without_javascript(page, base_url, deal):  # noqa: F81
     expect(plain.get_by_role("heading", level=1)).to_have_text("Mark Jane Doe (Consulting) as lost?")
     plain.get_by_label("Lost reason").select_option("Not a fit")
     plain.get_by_role("button", name="Mark lost").click()
-    expect(plain.get_by_role("status")).to_contain_text("Lost: Not a fit.")
+    expect(plain.locator("#messages").get_by_role("status")).to_contain_text("Lost: Not a fit.")
     assert plain.url.endswith("/crm/pipeline")
     plain.get_by_role("button", name="Undo").click()
     assert get_deal(deal)["stage"] == "qualified"

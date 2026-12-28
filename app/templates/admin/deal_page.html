@@ -46,8 +46,9 @@
     </div>
 </div>
 
-{% if error %}<p class="error" id="form-error" role="alert">{{ error }} Nothing was saved.</p>{% endif %}
-<form class="deal-fields" method="post" action="/crm/deals/{{ deal.id }}" data-warn-unsaved>
+{% include "admin/_deal_form_error.html" %}
+<form class="deal-fields" method="post" action="/crm/deals/{{ deal.id }}" data-warn-unsaved{% if error %}="rejected"{% endif %}>
+    <input type="hidden" name="was" value="{{ was }}">
     <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
     {% if title_field %}
     {% set title_id = "cf_" ~ title_field.key %}
@@ -74,7 +75,7 @@
     </div>
     <div class="form-row">
         <label for="next_action">Next action</label>
-        <input type="text" id="next_action" name="next_action" value="{{ form.next_action }}">
+        <input type="text" id="next_action" name="next_action"{{ invalid_attrs("next_action") }} value="{{ form.next_action }}">
     </div>
     <div class="form-row">
         <label for="next_action_date">Next action date</label>

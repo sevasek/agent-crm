@@ -1,0 +1,8 @@
+{# Why a deal form was not saved. `conflicts` lists the fields someone else changed meanwhile, with their value now. #}
+{% if error %}
+<div class="error" id="form-error" role="alert">{{ error }}
+    {% if conflicts %}
+    <ul>{% for label, value in conflicts %}<li class="as-typed">{{ label }} is now “{{ value }}”</li>{% endfor %}</ul>
+    {% endif %}
+</div>
+{% endif %}

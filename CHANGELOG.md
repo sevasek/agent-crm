@@ -42,7 +42,7 @@ as `vX.Y.Z` and `latest`, as documented in the README.
   by someone else since the page was opened, the save is refused, with the newer
   value shown and your text kept (#280).
 - The browser asks before leaving a deal or partner page with a half-typed note
-  or unsaved deal fields (#280).
+  or other unsaved text (#280, #287).
 - A search box in the bar on every page, for partners, leads, deals and
   campaigns: name, company, email, phone, deal card title. `/` or Ctrl+K
   (Cmd+K on a Mac) goes to it, results show while typing, and without

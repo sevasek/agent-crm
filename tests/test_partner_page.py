@@ -7,7 +7,7 @@ from app.services.activities import log_activity
 from app.services.auth import generate_csrf_token
 from app.services.catalog import create_service
 from app.services.deal_fields import define_field, save_values
-from app.services.deals import create_deal, mark_lost, move_deal
+from app.services.deals import create_deal, get_deal, mark_lost, move_deal
 from app.services.partner_metrics import record_snapshot
 from app.services.partners import create_partner
 from tests.test_button_layout_browser import base_url, page, playwright_sync  # noqa: F401  (fixtures)
@@ -192,3 +192,37 @@ def test_a_browser_reload_never_brings_back_an_old_stage_or_next_action(logged_i
     html = _html(logged_in_client, company)
     for name in ("stage-form", "next-action-form"):
         assert 'autocomplete="off"' in re.search(rf'<form class="{name}"[^>]*>', html)[0]
+
+
+@pytest.mark.parametrize("field", ["Next action", "Metric key"])
+def test_moving_a_deal_keeps_text_typed_in_another_form(page, person, field):  # noqa: F811
+    deal, = _deals(person, 1)
+    page.goto(f"/contacts/partners/{person}")
+    page.get_by_text("Record a reading by hand").click()
+    box, stage = page.get_by_label(field, exact=True), page.get_by_label(f"Stage for deal #{deal}")
+
+    def move(to):
+        stage.select_option(to)
+        expect(page.get_by_text("Your other changes were saved.")).to_be_visible()
+
+    box.fill("half typed")
+    move("contacted")
+    expect(box).to_have_value("half typed")
+    # Text that came back with an error is not saved either.
+    if field == "Next action":
+        page.locator(".next-action-form [type=date]").evaluate("input => { input.type = 'text'; input.value = 'soon'; }")
+        page.locator(".next-action-form button").click()
+        expect(page.get_by_text("The next action was not saved.")).to_be_visible()
+    else:
+        page.get_by_role("button", name="Record snapshot").click()
+        expect(page.locator("#form-error")).to_be_visible()
+    move("qualified")
+    expect(box).to_have_value("half typed")
+    assert get_deal(deal)["stage"] == "qualified"
+
+    asked = []
+    page.on("dialog", lambda d: (asked.append(d.type), d.dismiss()))
+    page.get_by_role("link", name="Edit deal").click()
+    page.wait_for_timeout(300)
+    assert asked == ["beforeunload"]
+    expect(box).to_have_value("half typed")

@@ -1,11 +1,11 @@
 {% extends "base.html" %}
-{% block title %}{{ "Lead" if lead else "New lead" }} — crm{% endblock %}
+{% set name = (lead.company_name or lead.contact_name or lead.name or ("Lead #" ~ lead.id)) if lead else "New lead" %}
+{% block title %}{{ name }}{% endblock %}
 {% block content %}
 {% import "admin/_next_action_date.html" as next_action_date %}
 <h1>
-    {% if lead %}{{ lead.company_name or lead.contact_name or lead.name or ("Lead #" ~ lead.id) }}
-    {% set record = lead %}{% include "admin/_record_badges.html" %}
-    {% else %}New lead{% endif %}
+    {{ name }}
+    {% if lead %}{% set record = lead %}{% include "admin/_record_badges.html" %}{% endif %}
 </h1>
 {% if error %}<p class="error" id="form-error" role="alert">{{ error }}</p>{% endif %}
 {% if lead and lead.partner %}

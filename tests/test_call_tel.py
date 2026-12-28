@@ -174,12 +174,6 @@ def test_call_view_requires_login(client, db):
     assert resp.headers["location"] == "/auth/login?next=%2Factions%2Fdeals%2F1%2Fcall"
 
 
-def test_call_view_missing_deal_redirects(logged_in_client, db):
-    resp = logged_in_client.get("/actions/deals/999/call", follow_redirects=False)
-    assert resp.status_code == 303
-    assert resp.headers["location"] == "/actions/calls"
-
-
 def test_call_outcome_from_call_view_redirects_back_to_call_view(logged_in_client, db):
     pid, _, deal_id = _qualified_deal(db)
     resp = logged_in_client.post(

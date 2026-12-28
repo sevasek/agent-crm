@@ -70,6 +70,13 @@ Existing exceptions are tracked in #223: `services/deal_tags.py` imports from
   (`check_expired_form`). That page carries a new token, so it is shown only when
   Origin or Referer names this host and no field is a secret (password, API key,
   webhook address). Any other form gets a message, and its route refuses it.
+- **Errors in a browser:** `main.py` answers an unknown address with
+  `not_found.html` and a crash with `server_error.html`, for requests that accept
+  HTML and are not htmx or `/api`. A route whose record is missing returns
+  `not_found_page()` (`admin.py`). The server-error page must not read the
+  database, so neither may `base.html`.
+- **Page titles:** a page's `title` block holds only its own part, naming the
+  record if it shows one. `base.html` adds the product name.
 - **Definitions pages:** a list of plain rows, and one form page per record that
   extends `admin/_definition_form.html` (`_definition_form()` in `admin.py`).
 - **Saving a deal in the web UI:** both deal forms post what they first showed

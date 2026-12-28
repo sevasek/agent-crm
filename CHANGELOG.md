@@ -33,6 +33,12 @@ as `vX.Y.Z` and `latest`, as documented in the README.
 - Leads and Deals sort by their column headers, as Partners did, and have an
   Updated column (Leads also Added) in place of the Sort list. The headers stay
   in view on long lists (#286).
+- A tab icon, and page titles that name the record: "Jane Doe — agent-crm",
+  "Edit offer: Audit — agent-crm" (#292).
+- Not-found and server-error pages with the menu, instead of raw JSON or plain
+  text. A partner, deal, lead or campaign that doesn't exist says so instead of
+  opening the list. `/api/v1`, htmx and scripts get the same answers as before (#292).
+- The login form starts in the email box and works with password managers (#292).
 - A page for each deal, `/crm/deals/{id}`: stage, card title, company, value and
   next action to change in place, Won and Lost buttons, a box to log activity,
   and the deal's details and timeline. Board cards, list rows, search and the
@@ -233,6 +239,10 @@ as `vX.Y.Z` and `latest`, as documented in the README.
 
 ### Fixed
 
+- The Definitions forms ask before another button or a link throws away typed
+  changes. A changed tick now counts as a change on every form that asks, and an
+  untouched one no longer does (#328).
+- The page for an expired Won question no longer lists "Confirm: won" (#292).
 - A card dropped on a filtered board lands beside the card it was dropped by,
   not at that number among all the cards (#285).
 - After a move by keyboard, the focus stays on the card. An arrow key on a

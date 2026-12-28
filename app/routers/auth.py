@@ -111,7 +111,9 @@ def get_current_user(request: Request):
                 # "log out everywhere" revoke it immediately instead.
                 if row and data.get("sv") == row["session_version"]:
                     identify(USER, row["id"], row["name"] or row["email"])
-                    return dict(row)
+                    # Kept for the server-error page, which must not read the database.
+                    request.state.user = dict(row)
+                    return request.state.user
     except Exception:
         pass
     return None

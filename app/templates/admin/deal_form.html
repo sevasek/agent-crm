@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% block title %}{{ "Edit deal" if deal else "New deal" }} — crm{% endblock %}
+{% block title %}{{ "Edit deal: " ~ (deal.card_title or (partner.name if partner) or "#" ~ deal.id) if deal else "New deal" }}{% endblock %}
 {% block content %}
 {% import "admin/_next_action_date.html" as next_action_date %}
 <h1>{{ "Edit deal" if deal else "New deal" }} {% if deal %}{% set record = deal %}{% include "admin/_record_badges.html" %}{% endif %}</h1>

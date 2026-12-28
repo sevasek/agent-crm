@@ -673,10 +673,11 @@ def _partner_detail_context(request, user, partner, *, metric_error=None, metric
     deals = annotate_deals(list_deals(partner_id=partner_id, include_lost=True))
     open_deals, closed_deals = [], []
     for d in deals:
-        d["campaign_links"] = campaign_links_for_tags(d.get("tags"))
         # A rejected next action is shown again even if its deal has closed since.
         is_open = d["outcome"] == "open" or d["id"] == (next_action_form or {}).get("deal_id")
         (open_deals if is_open else closed_deals).append(d)
+    for d in open_deals:
+        d["campaign_links"] = campaign_links_for_tags(d.get("tags"))
     children = get_children(partner_id) if partner["is_company"] else []
     company = get_partner(partner["parent_id"]) if partner["parent_id"] else None
     latest, _lookup_error = latest_snapshots(partner_id)

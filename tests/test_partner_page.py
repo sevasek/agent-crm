@@ -6,6 +6,7 @@ import pytest
 from app.services.activities import log_activity
 from app.services.auth import generate_csrf_token
 from app.services.catalog import create_service
+from app.services.deal_fields import define_field, save_values
 from app.services.deals import create_deal, mark_lost, move_deal
 from app.services.partner_metrics import record_snapshot
 from app.services.partners import create_partner
@@ -65,6 +66,28 @@ def test_closed_deals_are_folded_away(logged_in_client, person):
     assert ">won</span>" in closed and ">lost</span>" in closed
 
 
+def test_only_open_deals_look_up_their_campaigns(logged_in_client, person, monkeypatch):
+    from app.services import campaigns
+
+    looked_up = []
+    monkeypatch.setattr(campaigns, "campaign_links_for_tags", lambda tags: looked_up.append(tags) or [])
+    for deal in _deals(person, 3)[1:]:
+        mark_lost(deal, lost_reason="Not a fit")
+    _html(logged_in_client, person)
+    assert len(looked_up) == 1
+
+
+def test_ladder_leaves_out_lost_deals_and_keeps_won_ones(logged_in_client, person):
+    parent = _deals(person, 1)[0]
+    children = {name: create_deal(person, create_service(name, name.lower()), parent_deal_id=parent)
+                for name in ("Audit", "Training", "Support")}
+    mark_lost(children["Audit"], lost_reason="Not a fit")
+    _undo, error = move_deal(children["Training"], "won")
+    assert error is None
+    ladder = re.search(r"ladder:(.*?)</span>", _html(logged_in_client, person), re.S).group(1)
+    assert sorted(ladder.replace(",", " ").split()) == ["Support", "Training"]
+
+
 def test_no_open_deals(logged_in_client, person):
     assert "No deals yet." in _html(logged_in_client, person)
     mark_lost(_deals(person, 1)[0], lost_reason="Not a fit")
@@ -104,10 +127,15 @@ def test_deal_and_activity_box_need_no_scrolling(page, company, person, who, dea
 
 @pytest.mark.parametrize("width", [390, 1023, 1024])
 def test_page_does_not_scroll_sideways(page, company, person, width):  # noqa: F811
-    _deals(company, 2)
+    # Names with nowhere to break, open and closed.
+    define_field(label="Ref", type="text", is_title=True)
+    for deal in _deals(company, 2):
+        save_values(deal, {"ref": "x" * 70})
+    mark_lost(deal, lost_reason="Not a fit")
     record_snapshot(company, "google-rating", "google-maps", numeric_value="4.8")
     page.set_viewport_size({"width": width, "height": 844})
     page.goto(f"/contacts/partners/{company}")
+    page.get_by_text("Closed deals (1)").click()
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
 
 
@@ -137,3 +165,22 @@ def test_intel_form_is_closed_and_a_rejected_one_opens_again(page, base_url, per
     expect(tab.get_by_role("cell", name="4.8")).to_be_in_viewport()
     expect(tab.get_by_role("link", name="Intel (1)")).to_have_count(1)
     context.close()
+
+
+@pytest.mark.parametrize("field", ["Next action date", "Activity note"])
+def test_a_rejected_date_or_note_is_brought_into_view(page, person, field):  # noqa: F811
+    deals = _deals(person, 6)
+    page.set_viewport_size({"width": 390, "height": 844})
+    page.goto(f"/contacts/partners/{person}")
+    if field == "Activity note":
+        page.get_by_label(field).fill("   ")
+        page.get_by_role("button", name="Add", exact=True).click()
+        message = "Write a note first."
+    else:
+        form = page.locator(f'form[action="/crm/deals/{deals[0]}/next-action"]')
+        # A date input can't hold a bad date; a browser without one sends text.
+        form.locator("[type=date]").evaluate("input => { input.type = 'text'; input.value = 'soon'; }")
+        form.get_by_role("button", name="Save").click()
+        message = "The next action was not saved."
+    expect(page.locator("main [aria-invalid=true]")).to_be_focused()
+    expect(page.get_by_text(message)).to_be_in_viewport()

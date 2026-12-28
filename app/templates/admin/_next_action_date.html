@@ -1,12 +1,13 @@
 {# The next-action date input. A date input shows nothing for text that is not
    a date, and saving would then clear it, so that text gets a text input. #}
-{% macro field(value, id, label=none, error_id=none) -%}
+{% macro field(value, id, label=none, error_id=none, autofocus=false) -%}
 {% set unreadable = value is unreadable_date -%}
 {% set described = [error_id, (id ~ "-hint") if unreadable] | select | join(" ") -%}
 <input type="{{ 'text' if unreadable else 'date' }}" id="{{ id }}" name="next_action_date" value="{{ value | date_input }}"
        {%- if label %} aria-label="{{ label }}"{% endif %}
        {%- if error_id %} aria-invalid="true"{% endif %}
-       {%- if described %} aria-describedby="{{ described }}"{% endif %}>
+       {%- if described %} aria-describedby="{{ described }}"{% endif %}
+       {%- if autofocus %} autofocus{% endif %}>
 {%- endmacro %}
 {% macro hint(value, id) -%}
 {% if value is unreadable_date %}<p class="muted" id="{{ id }}-hint">This next action date can't be read. Use YYYY-MM-DD, for example 2026-09-01.</p>{% endif %}

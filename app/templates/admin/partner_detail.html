@@ -53,7 +53,7 @@
             · {% if link.campaign %}<a href="/crm/campaigns/{{ link.campaign.id }}">{{ link.campaign.name }}</a>{% else %}<span class="muted">{{ link.tag }}</span>{% endif %}
             {% endfor %}
             {% if d.parent_deal_id %}<span class="muted"> · follow-on of <a href="/crm/deals/{{ d.parent_deal_id }}">deal #{{ d.parent_deal_id }}</a></span>{% endif %}
-            {% set kids = (open_deals + closed_deals) | selectattr("parent_deal_id", "equalto", d.id) | list %}
+            {% set kids = (open_deals + closed_deals) | selectattr("active") | selectattr("parent_deal_id", "equalto", d.id) | list %}
             {% if kids %}
             <span class="muted"> · ladder:
               {% for k in kids %}{{ k.service_name }}{% if not loop.last %}, {% endif %}{% endfor %}
@@ -80,7 +80,7 @@
     <form class="next-action-form" method="post" action="/crm/deals/{{ d.id }}/next-action">
         <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
         <input type="text" name="next_action" value="{{ retry.next_action if retry else (d.next_action or '') }}" placeholder="Next action" aria-label="Next action">
-        {{ next_action_date.field((retry or d).next_action_date, date_id, label="Next action date", error_id="next-action-error" if retry else none) }}
+        {{ next_action_date.field((retry or d).next_action_date, date_id, label="Next action date", error_id="next-action-error" if retry else none, autofocus=retry) }}
         {% if d.due_status == "overdue" %}<span class="pill pill-overdue">overdue{% if d.days_overdue %} {{ d.days_overdue }}d{% endif %}</span>
         {% elif d.due_status == "due" %}<span class="pill pill-due">due today</span>{% endif %}
         <button type="submit">Save</button>

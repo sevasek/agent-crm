@@ -383,7 +383,7 @@ a.pill-tag:hover, .pill-tag-on { background: var(--structure-strong); color: var
 }
 @media (max-width: 40rem) { .partner-page.container.container-wide { padding: 1rem; } }
 .deal-card-top { display: flex; flex-wrap: wrap; gap: 0.5rem 1rem; align-items: start; justify-content: space-between; }
-.deal-card-top > div { flex: 1 1 14rem; }
+.deal-card-top > div { flex: 1 1 14rem; min-width: 0; overflow-wrap: anywhere; }
 .deal-card-top select { width: auto; margin: 0; }
 .deal-card .next-action-form { margin-bottom: 0; }
 .deal-card .next-action-form :is(input, button) { margin: 0; }

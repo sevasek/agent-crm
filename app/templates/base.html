@@ -47,9 +47,13 @@
     <main id="main" class="{% block main_class %}container{% endblock %}">
         {% if user %}
         {# Both live regions are always here, so a screen reader hears what app.js puts in them. #}
-        <div id="messages">
-            <div role="status">{% for m in request.state.messages if m.level != "error" %}{% include "_message.html" %}{% endfor %}</div>
-            <div role="alert">{% for m in request.state.messages if m.level == "error" %}{% include "_message.html" %}{% endfor %}</div>
+        <div class="notices">
+            <div id="messages">
+                <div role="status">{% for m in request.state.messages if m.level != "error" %}{% include "_message.html" %}{% endfor %}</div>
+                <div role="alert">{% for m in request.state.messages if m.level == "error" %}{% include "_message.html" %}{% endfor %}</div>
+            </div>
+            {# What live refresh says about the page itself (app.js). #}
+            <div id="live-notice" role="status"></div>
         </div>
         {% endif %}
         {% if user and (request.state.secret_key_is_default or request.state.cookies_insecure) %}

@@ -20,6 +20,7 @@ pwd_context = CryptContext(schemes=["pbkdf2_sha256"], deprecated="auto")
 
 SECRET_KEY = os.getenv("SECRET_KEY", "dev-secret-change-in-prod")
 csrf_serializer = URLSafeTimedSerializer(SECRET_KEY, salt="csrf")
+CSRF_MAX_AGE = 3600 * 8  # app.js renews the tokens on pages with live refresh
 
 
 def hash_password(password: str) -> str:
@@ -308,7 +309,7 @@ def generate_csrf_token(session_token: str | None = None) -> str:
 
 def validate_csrf_token(token: str, session_token: str | None = None) -> bool:
     try:
-        data = csrf_serializer.loads(token, max_age=3600 * 8)
+        data = csrf_serializer.loads(token, max_age=CSRF_MAX_AGE)
     except Exception:
         return False
     if not isinstance(data, dict):

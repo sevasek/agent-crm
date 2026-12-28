@@ -274,6 +274,7 @@ def test_call_outcome_and_its_note_survive_a_redrawn_list(page, deal, other):
     expect(dialog.get_by_role("heading")).to_contain_text("Bo Li")
     page.keyboard.press("Escape")
     expect(row.get_by_label("Call note")).to_have_value("Signed today")
+    page.wait_for_timeout(700)  # a click straight after a redraw is ignored
     row.get_by_role("button", name="Won").click()
     gate.answer(2)
     dialog.get_by_role("button", name="Mark won").click()

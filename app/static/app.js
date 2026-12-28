@@ -157,6 +157,33 @@ document.addEventListener("keydown", function (event) {
     event.preventDefault();
 });
 
+// A second click on a call outcome, landing just after the first one redrew the
+// list, would log another call, often for another deal: the rows have moved.
+(function () {
+    var redrawn = -Infinity;
+    var told;  // the redraw that a message was shown for
+    function note() { redrawn = performance.now(); }
+    document.addEventListener("crm:redrawn", note);
+    document.addEventListener("htmx:afterSwap", function (event) {
+        if (event.target.querySelector(".call-outcome-form")) note();
+    });
+    document.addEventListener("click", function (event) {
+        if (!event.target.closest(".call-outcome-form button")) return;
+        if (performance.now() - redrawn > 700) return;
+        event.preventDefault();
+        if (event.detail > 1) return;  // a plain double-click
+        if (told === redrawn) return;
+        told = redrawn;
+        document.dispatchEvent(new CustomEvent("crm:message", { detail: {
+            text: "The list had just changed, so that click was ignored. Click again if you meant it.", level: "error"
+        } }));
+    });
+    // Holding Enter down on an outcome.
+    document.addEventListener("keydown", function (event) {
+        if (event.repeat && event.key === "Enter" && event.target.closest(".call-outcome-form")) event.preventDefault();
+    });
+})();
+
 // Messages, failed requests, and the question before Won and Lost. None of
 // this depends on a page's markup: it works for any htmx request, and any
 // request that sets a stage.
@@ -201,6 +228,8 @@ document.addEventListener("keydown", function (event) {
     // Show what is really saved: the select's old value, and a dragged card
     // back in its column (the drag code listens for crm:put-back).
     function putBack(elt) {
+        var note = elt.elements && elt.elements.note;
+        if (note) note.defaultValue = "";  // not sent after all: unsaved text again
         if (elt.tagName === "SELECT") {
             Array.prototype.forEach.call(elt.options, function (option) {
                 option.selected = option.defaultSelected;
@@ -232,6 +261,9 @@ document.addEventListener("keydown", function (event) {
         };
         if (repeats(job)) return;
         jobs.push(job);
+        // On its way, so no longer unsaved text that a redraw must keep.
+        var note = job.elt.elements && job.elt.elements.note;
+        if (note) note.defaultValue = note.value;
         tellSaving(true);
         next();
     });
@@ -267,7 +299,7 @@ document.addEventListener("keydown", function (event) {
         });
         if (!found) return null;
         var note = found.elements && found.elements.note;
-        if (note && !note.value) note.value = job.values.note || "";
+        if (note && !note.value) note.defaultValue = note.value = job.values.note || "";
         return found;
     }
 
@@ -454,6 +486,7 @@ document.addEventListener("keydown", function (event) {
         window.htmx.process(card);  // htmx lets go of a card that was redrawn away
     });
 
+    var bound = [];
     function bindLists() {
         if (typeof Sortable === "undefined") return;
         document.querySelectorAll(".pipeline-card-list").forEach(function (list) {
@@ -462,7 +495,7 @@ document.addEventListener("keydown", function (event) {
             list.savedOrder = Array.prototype.map.call(list.children, function (card) {
                 return card.getAttribute("data-deal-id");
             });
-            Sortable.create(list, {
+            bound.push(Sortable.create(list, {
                 group: "pipeline",
                 animation: 150,
                 draggable: ".pipeline-card:not(.pipeline-card-lost)",
@@ -479,7 +512,7 @@ document.addEventListener("keydown", function (event) {
                 chosenClass: "sortable-chosen",
                 dragClass: "sortable-drag",
                 onEnd: postDrop
-            });
+            }));
         });
     }
 
@@ -489,6 +522,12 @@ document.addEventListener("keydown", function (event) {
         bindLists();
     }
     document.body.addEventListener("htmx:afterSwap", bindLists);
+    document.addEventListener("crm:redrawn", function () {
+        // SortableJS holds on to every list, so let go of the ones redrawn away.
+        // Only here: a live refresh never comes during a drag, and this would end one.
+        bound = bound.filter(function (sortable) { return sortable.el.isConnected || sortable.destroy(); });
+        bindLists();
+    });
 
     // A redrawn column keeps its scroll position, and a card moved by keyboard
     // stays in view with the focus on it.
@@ -521,6 +560,275 @@ document.addEventListener("keydown", function (event) {
         event.preventDefault();
         menu.showPicker();
     });
+})();
+
+// The part of a page marked data-live="<version>" (the board, the call list)
+// is redrawn without losing typed text, the focus or a column's scroll
+// position. That happens when an action's answer replaces it, and every 20
+// seconds if the database has changed: the server answers 204 when it has not
+// (live_version in app/routers/admin.py). Records in it carry data-deal-id.
+//
+// Checks go on while the person is busy, and only the redraw waits. So the form
+// tokens stay valid, and the notice line can say that the page is waiting. Only
+// a save stops the checks, and with it an open Won or Lost question.
+(function () {
+    function live() { return document.querySelector("[data-live]"); }
+    if (!live() || !window.htmx) return;
+
+    // A control is found again by its record and its place in it.
+    function controls(record) {
+        return Array.prototype.slice.call(record.querySelectorAll(
+            "a, button:not(noscript *), select, input:not([type=hidden]), textarea"));
+    }
+    function find(place, root) {
+        var record = root.querySelector('[data-deal-id="' + place.id + '"]');
+        return record && controls(record)[place.index];
+    }
+    function remember() {
+        var root = live();
+        var kept = { root: root, typed: [], scrolled: {}, focus: null };
+        var active = document.activeElement;
+        if (root.contains(active)) {
+            kept.focus = { elt: active };
+            if (active.matches("input, textarea")) kept.focus.caret = [active.selectionStart, active.selectionEnd];
+        }
+        root.querySelectorAll("[data-deal-id]").forEach(function (record) {
+            controls(record).forEach(function (elt, index) {
+                var place = { id: record.getAttribute("data-deal-id"), index: index };
+                if (elt === active) Object.assign(kept.focus, place);
+                if (elt.matches("input, textarea") && elt.value !== elt.defaultValue) {
+                    kept.typed.push(Object.assign(place, { value: elt.value, name: record.getAttribute("data-record") }));
+                }
+            });
+        });
+        root.querySelectorAll(".pipeline-card-list").forEach(function (list) {
+            kept.scrolled[list.parentElement.id] = list.scrollTop;
+        });
+        return kept;
+    }
+    // Returns the typed texts that have no place any more.
+    function restore(kept) {
+        var root = live();
+        var focus = kept.focus;
+        Object.keys(kept.scrolled).forEach(function (id) {
+            var list = root.querySelector("#" + CSS.escape(id) + " .pipeline-card-list");
+            if (list) list.scrollTop = kept.scrolled[id];
+        });
+        var homeless = kept.typed.filter(function (place) {
+            var elt = find(place, root);
+            if (elt && elt.value !== place.value) elt.value = place.value;
+            return !elt;
+        });
+        if (focus && !focus.elt.isConnected) {
+            root.tabIndex = -1;  // where Tab goes on from if the record has gone
+            var elt = focus.id && find(focus, root) || root;
+            elt.focus({ preventScroll: true });
+            if (focus.caret && elt !== root) elt.setSelectionRange(focus.caret[0], focus.caret[1]);
+        }
+        return homeless;
+    }
+
+    // Each column or table as the server last sent it, so that one that has not
+    // changed is left alone. The form token is different every time.
+    function asSent(parts, token) {
+        return parts.map(function (part) {
+            return token ? part.outerHTML.split(token.value).join("") : part.outerHTML;
+        });
+    }
+    function children(root) { return Array.prototype.slice.call(root.children); }
+    function parse(html) { return new DOMParser().parseFromString(html, "text/html"); }
+    var shown = asSent(children(live()), live().querySelector("[name=csrf_token]"));
+
+    // An action's answer replaces the whole part, or some columns of it.
+    var replacing = null;
+    document.addEventListener("htmx:beforeSwap", function (event) {
+        if (!event.detail.shouldSwap) return;
+        var answer = parse(event.detail.serverResponse);
+        var fresh = answer.querySelector("[data-live]");
+        var token = answer.querySelector("[name=csrf_token]");
+        if (fresh) shown = asSent(children(fresh), token);
+        answer.querySelectorAll("[hx-swap-oob]").forEach(function (part) {
+            part.removeAttribute("hx-swap-oob");
+            var index = children(live()).findIndex(function (old) { return old.id === part.id; });
+            if (index >= 0) shown[index] = asSent([part], token)[0];
+        });
+        if (event.detail.target === live()) replacing = remember();
+    });
+    document.addEventListener("htmx:afterSwap", function () {
+        if (!replacing) return;
+        var homeless = restore(replacing);
+        replacing = null;
+        homeless.forEach(function (place) {
+            document.dispatchEvent(new CustomEvent("crm:message", { detail: {
+                text: place.name + " is no longer on this list. Your note was not logged: " + place.value, level: "error"
+            } }));
+        });
+    });
+
+    var request = null;   // the one on its way
+    var failures = 0;     // in a row
+    var held = 0;         // checks in a row that found a change and could not show it
+    var saving = false;
+    var pressed = false;  // main mouse button or finger down: a click, a drag or a scroll
+    var recheck = false;  // look again after the next action: the page may be out of date
+
+    var status = document.getElementById("live-notice");
+    function say(text) {
+        if (status.textContent !== text) status.textContent = text;
+    }
+
+    // Text selected in the live part. A selection that only touches its edge, as
+    // after a triple-click on the line above, has none.
+    function selects() {
+        var selection = window.getSelection();
+        if (selection.isCollapsed) return false;
+        var part = selection.getRangeAt(0).cloneRange();
+        var all = document.createRange();
+        all.selectNodeContents(live());
+        if (part.compareBoundaryPoints(Range.START_TO_START, all) < 0) part.setStart(all.startContainer, all.startOffset);
+        if (part.compareBoundaryPoints(Range.END_TO_END, all) > 0) part.setEnd(all.endContainer, all.endOffset);
+        return part.toString().trim() !== "";
+    }
+
+    // Redrawing now would get in the way. (Not asked during a save or its
+    // question: that drops the check.) A menu that was used keeps the focus
+    // after it closes; without :open there is no telling, so it counts as open.
+    var tellsOpen = CSS.supports("selector(:open)");
+    function busy() {
+        var active = document.activeElement;
+        return pressed || selects() || document.querySelector(".sortable-chosen")
+            || live().contains(active) && active.matches(
+                "input, textarea, " + (tellsOpen ? "select:open" : "select"));
+    }
+
+    function stop() {
+        if (request) request.abort();
+        request = null;
+    }
+    function failed() {
+        failures += 1;  // a restart of the server is over before the third
+        if (failures >= 3) say("The server does not answer, so this page may be out of date. It is trying again.");
+    }
+
+    // The cards or rows in a part. A drag that failed may have left one out of place.
+    function order(part) {
+        return Array.prototype.map.call(part.querySelectorAll("[data-deal-id]"), function (record) {
+            return record.getAttribute("data-deal-id");
+        }).join();
+    }
+
+    // Every form on the page gets the answer's token, also where nothing is redrawn.
+    function renewTokens(token) {
+        [document, document.getElementById("message-template").content].forEach(function (place) {
+            place.querySelectorAll("[name=csrf_token]").forEach(function (input) { input.value = token; });
+            place.querySelectorAll("[data-csrf]").forEach(function (link) { link.setAttribute("data-csrf", token); });
+        });
+    }
+
+    // Returns what the notice line should say.
+    function redraw(html) {
+        var answer = parse(html);
+        var fresh = answer.querySelector("[data-live]");
+        if (!fresh) throw new Error("not this page");
+        var token = answer.querySelector("[name=csrf_token]");
+        renewTokens(token.value);
+        var root = live();
+        var parts = children(fresh);
+        var sent = asSent(parts, token);
+        var changed = parts.map(function (part, index) {
+            var old = root.children[index];
+            return !old || sent[index] !== shown[index] || order(old) !== order(part);
+        });
+        if (changed.indexOf(true) >= 0 || root.children.length > parts.length) {
+            var kept = remember();
+            var homeless = kept.typed.find(function (place) { return !find(place, fresh); });
+            recheck = !!homeless || !!busy();
+            if (homeless) return homeless.name + " is no longer on this list. Log or clear the note to update it.";
+            if (recheck) {
+                held += 1;
+                return held < 3 ? "" : "This page has changed, but waits for you to finish: leave the note, "
+                    + "the menu or the card you are on, or click elsewhere to clear selected text.";
+            }
+            parts.forEach(function (part, index) {
+                if (!changed[index]) return;
+                var old = root.children[index];
+                if (old) old.replaceWith(part); else root.append(part);
+                window.htmx.process(part);
+            });
+            while (root.children.length > parts.length) root.lastElementChild.remove();
+            shown = sent;
+            restore(kept);
+            document.dispatchEvent(new CustomEvent("crm:redrawn"));
+        }
+        held = 0;
+        root.setAttribute("data-live", fresh.getAttribute("data-live"));
+        return "";
+    }
+
+    function check() {
+        if (request || saving || document.hidden) return;
+        var mine = request = new AbortController();
+        // Not through htmx: this is no action of the person's, so it must not
+        // wait in the queue or show the messages of a failed save.
+        fetch(window.location.href, {
+            headers: { "HX-Request": "true", "X-Live-Version": live().getAttribute("data-live") },
+            redirect: "manual", cache: "no-store", signal: mine.signal
+        }).then(function (response) {
+            if (response.type === "opaqueredirect") return null;  // to the login page
+            if (!response.ok) throw new Error(response.status);
+            return response.text();
+        }).then(function (html) {
+            if (request !== mine) return;
+            request = null;
+            if (html === null) {
+                failures = 0;
+                say("You are signed out, so this page is no longer updated. Reload the page to sign in.");
+                return;
+            }
+            var notice = html && redraw(html);  // empty: nothing has changed
+            if (!html) held = 0;
+            failures = 0;
+            say(notice);
+        }).catch(function () {
+            if (mine.signal.aborted) return;
+            request = null;
+            failed();
+        });
+    }
+
+    window.setInterval(function () {
+        if (request) {  // no answer since the last time
+            stop();
+            failed();
+        }
+        check();
+    }, 20000);
+    document.addEventListener("visibilitychange", check);
+    document.addEventListener("crm:put-back", function () { recheck = true; });
+    document.addEventListener("crm:saving", function (event) {
+        saving = event.detail;
+        stop();  // its answer may be older than the change
+        if (saving || !recheck) return;
+        recheck = false;
+        check();
+    });
+    // Touch has its own events: a scroll by finger ends its pointer events early.
+    // A context menu takes the release, so the page may never hear of that.
+    ["pointerdown", "pointermove", "pointerup", "pointercancel", "contextmenu"].forEach(function (name) {
+        document.addEventListener(name, function (event) {
+            if (event.pointerType === "touch") return;
+            if (name === "pointermove") pressed = pressed && event.buttons > 0;
+            else pressed = name === "pointerdown" && event.button === 0;
+        }, true);
+    });
+    // The end of a touch goes to the element it began on, even if that has been
+    // redrawn away, so listen there.
+    function touch(event) { pressed = event.touches.length > 0; }
+    document.addEventListener("touchstart", function (event) {
+        touch(event);
+        event.target.addEventListener("touchend", touch);
+        event.target.addEventListener("touchcancel", touch);
+    }, { capture: true, passive: true });
 })();
 
 // Definitions > Stages: drag a row by its handle to reorder. The hidden

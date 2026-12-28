@@ -111,7 +111,10 @@ def test_one_lost_filter_shows_every_lost_deal(logged_in_client):
     sid = create_service("Consulting", "consulting")
     for name, stage in (("Lost Early", "new"), ("Lost Late", "qualified")):
         mark_lost(create_deal(create_partner(name), sid, stage=stage), lost_reason="Not a fit")
-    create_deal(create_partner("Made Lost"), sid, stage="lost")  # as POST /api/v1/deals allows
+    old = create_deal(create_partner("Made Lost"), sid, stage="lost")
+    with get_db() as conn:  # older versions left such a deal open
+        conn.execute("UPDATE deals SET active = 1, lost_reason_id = NULL, closed_at = NULL WHERE id = ?", (old,))
+        conn.commit()
     create_deal(create_partner("Still Open"), sid)
     for url in ("/crm/deals?lost=1", "/crm/deals?stage=lost"):  # the second is an old link
         html = logged_in_client.get(url).text

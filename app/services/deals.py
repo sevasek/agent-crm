@@ -20,6 +20,9 @@ from app.services.offers import default_offer_id, get_offer
 
 logger = logging.getLogger(__name__)
 
+# The reason given to a deal that is lost because of the stage it is in.
+LOST_STAGE_REASON = "Lost stage (migrated)"
+
 # Pipeline stages themselves (new -> contacted -> qualified -> ... -> won/lost)
 # are configurable, not hardcoded — see app.services.pipeline_stages. What
 # used to switch on stage *names* here now switches on stage *roles*
@@ -329,9 +332,18 @@ def create_deal(partner_id: int, service_id: int, source: str = "", value_estima
                  owner_key: str = "", external_ref: str = "", parent_deal_id=None,
                  attach_default_offer: bool = True, tags=None,
                  probability=None, priority=None, expected_close="", custom_fields=None):
-    """custom_fields must already be checked with deal_fields.validate_values."""
+    """custom_fields must already be checked with deal_fields.validate_values.
+
+    A deal created in a won or lost stage is closed: it gets `closed_at`, and a
+    lost one is marked lost as a move there would mark it. No won webhook or
+    stage automations run, because the deal never moved.
+    """
     if not stage or not pipeline_stages.get_stage(stage):
         stage = pipeline_stages.default_stage_key()
+    stage_meta = pipeline_stages.get_stage(stage) or {}
+    closed_at = None
+    if stage_meta.get("is_won"):
+        closed_at = datetime.now(timezone.utc).replace(tzinfo=None).isoformat()
     if offer_id and get_offer(offer_id):
         pass
     elif attach_default_offer:
@@ -362,9 +374,9 @@ def create_deal(partner_id: int, service_id: int, source: str = "", value_estima
                 partner_id, service_id, stage, source, value_estimate,
                 pain_points, goals, next_action, next_action_date, offer_id,
                 owner_key, external_ref, parent_deal_id,
-                probability, priority, expected_close, board_position, custom_fields
+                probability, priority, expected_close, board_position, custom_fields, closed_at
             )
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         """, (
             partner_id, service_id, stage,
             sanitize_text(source, max_len=120) or None,
@@ -382,6 +394,7 @@ def create_deal(partner_id: int, service_id: int, source: str = "", value_estima
             sanitize_text(expected_close, max_len=32) or None,
             next_pos,
             deal_fields.dump_values(custom_fields),
+            closed_at,
         ))
         db.commit()
         deal_id = db.execute("SELECT last_insert_rowid()").fetchone()[0]
@@ -389,6 +402,10 @@ def create_deal(partner_id: int, service_id: int, source: str = "", value_estima
     if cleaned_tags:
         apply_deal_tags(deal_id, replace=cleaned_tags)
     log_activity(partner_id, "system", created_note, deal_id=deal_id)
+    if stage_meta.get("is_lost"):
+        _marked, lost_error = mark_lost(deal_id, lost_reason=LOST_STAGE_REASON)
+        if lost_error:
+            logger.warning("could not mark new deal %s lost: %s", deal_id, lost_error)
     return deal_id
 
 
@@ -896,7 +913,7 @@ def set_deal_stage(deal_id: int, new_stage: str, position=None) -> bool:
 
 
 def _change_stage(deal_id: int, new_stage: str, position=None, *,
-                  lost_reason="Lost stage (migrated)", note=""):
+                  lost_reason=LOST_STAGE_REASON, note=""):
     """Move a deal to a new stage. Fires nurture enrollment when the target
     stage has `triggers_nurture` set (not on every save), fires the deal-won
     webhook when entering `is_won` from a non-won stage, sets `closed_at`

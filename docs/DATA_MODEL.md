@@ -319,7 +319,7 @@ The pipeline itself, in board-column order. `deals.stage` stores the `key`.
 | `is_default` | INTEGER NOT NULL DEFAULT 0 | Where a new deal starts. Setting it clears the flag elsewhere. |
 | `is_qualified_pool` | INTEGER NOT NULL DEFAULT 0 | Deals here are candidates for the call queue. |
 | `triggers_nurture` | INTEGER NOT NULL DEFAULT 0 | Entering this stage fires the nurture webhook. |
-| `is_won`, `is_lost` | INTEGER NOT NULL DEFAULT 0 | `is_won` still closes an opportunity and can fire the deal-won webhook. `is_lost` is deprecated: lost is `active = 0` plus a lost reason. Creating a new lost stage is refused. A move into an existing lost stage also runs `mark_lost`: with the reason the person picked in the web app, or "Lost stage (migrated)" through `/api/v1`. |
+| `is_won`, `is_lost` | INTEGER NOT NULL DEFAULT 0 | `is_won` still closes an opportunity and can fire the deal-won webhook. `is_lost` is deprecated: lost is `active = 0` plus a lost reason. Creating a new lost stage is refused. A move into an existing lost stage also runs `mark_lost`: with the reason the person picked in the web app, or "Lost stage (migrated)" through `/api/v1`. A deal created in a lost stage is marked lost with that reason, and one created in a won stage gets `closed_at`, without the webhook or stage automations. |
 | `created_at`, `updated_at` | TEXT | |
 
 Seeded once on first start, then just data. Edit it in `/admin/stages`, or with

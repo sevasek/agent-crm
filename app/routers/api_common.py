@@ -21,7 +21,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.exception_handlers import request_validation_exception_handler
 from fastapi.responses import JSONResponse, Response
 from fastapi.routing import APIRoute
-from pydantic import AfterValidator, BaseModel, ConfigDict, Field
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, field_validator
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app.serialize import paginate
@@ -64,11 +64,38 @@ def _iso_date(value: str) -> str:
 IsoDate = Annotated[str, AfterValidator(_iso_date)]
 
 
+def is_valid_unicode(value) -> bool:
+    """False if any text in a parsed JSON value holds a lone surrogate, which
+    can be neither stored nor sent back."""
+    # A stack, not recursion: JSON can nest deeper than Python can recurse.
+    pending = [value]
+    while pending:
+        item = pending.pop()
+        if isinstance(item, str):
+            try:
+                item.encode("utf-8")
+            except UnicodeEncodeError:
+                return False
+        elif isinstance(item, dict):
+            pending.extend(item.keys())
+            pending.extend(item.values())
+        elif isinstance(item, list):
+            pending.extend(item)
+    return True
+
+
 class ApiModel(BaseModel):
     """Base for request bodies. Unknown fields are a 422, so a typo is not silently dropped.
     NaN and Infinity are rejected. An explicit `null` clears a nullable field; a field
     declared without `| None` rejects it."""
     model_config = ConfigDict(extra="forbid", allow_inf_nan=False, strict=True)
+
+    @field_validator("*", mode="before")
+    @classmethod
+    def _valid_unicode(cls, value):
+        if not is_valid_unicode(value):
+            raise ValueError("invalid_unicode")
+        return value
 
 
 class ErrorOut(BaseModel):
@@ -295,7 +322,9 @@ async def api_validation_handler(request: Request, exc: RequestValidationError):
     errors = exc.errors()
     if any(e["type"] == "json_invalid" for e in errors):
         return json_error("invalid_json", 422)
-    details = [{"loc": list(e["loc"]), "msg": e["msg"]} for e in errors]
+    # An unknown field's name is the caller's text, so it may not be encodable.
+    details = [{"loc": [p.encode("utf-8", "replace").decode() if isinstance(p, str) else p for p in e["loc"]],
+                "msg": e["msg"]} for e in errors]
     if any(e["type"] == "value_error" and e["msg"].endswith("invalid_date") for e in errors):
         return json_error("invalid_date", 422, details=details)
     return json_error("validation_error", 422, details=details)

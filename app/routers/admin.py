@@ -1525,7 +1525,7 @@ def _deals_for_list(stage: str, due: bool, tag: str, lost_stages: set, *, lost_o
         return list_due_deals(stage=stage or None, tags=tag_filter)
     deals = annotate_deals(list_deals(stage=stage or None, tags=tag_filter, include_lost=lost_only))
     if lost_only:
-        # A deal created in a lost stage was never marked lost, but it is on this list too.
+        # Older versions left a deal created in a lost stage open. It is on this list too.
         deals = [d for d in deals if not d["active"] or d["stage"] in lost_stages]
     return deals
 
@@ -3203,6 +3203,8 @@ def _lead_form_page(request, user, lead=None, form=None, form_tags=None, error=N
                     convert_candidates=None, status_code=200, error_fields=(),
                     convert_form=None, note_form=None, lost_form=None):
     service_slug = _lead_service_slug(lead)
+    # An inactive service stays in the picker, or saving the lead would clear it.
+    current_service = get_service(lead["service_id"]) if lead and lead.get("service_id") else None
     return templates.TemplateResponse(request, "admin/lead_form.html", {
         "request": request, "user": user, "lead": lead,
         "form": _form_values(
@@ -3213,7 +3215,7 @@ def _lead_form_page(request, user, lead=None, form=None, form_tags=None, error=N
         "form_tags": form_tags,
         "error": error, "error_fields": error_fields,
         "convert_candidates": convert_candidates or [],
-        "services": list_services(active_only=True),
+        "services": _edit_service_choices(current_service),
         "stages": pipeline_stages.list_stages(),
         "partners": list_partners(),
         "lost_reasons": _lost_reason_choices(lead), "lost_form": lost_form,

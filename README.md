@@ -147,6 +147,24 @@ Then `docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d`
 
 See [`CHANGELOG.md`](CHANGELOG.md) for what changed between tags.
 
+### Deploying an update
+
+`scripts/cd.sh` updates one running instance over SSH (Traefik setup). Run it
+from the main checkout, not a worktree:
+
+```bash
+scripts/cd.sh                  # dry run: commits, files and schema change to deploy
+scripts/cd.sh --apply <sha>    # deploy that commit; the dry run prints this line
+scripts/cd.sh --status         # what is live
+scripts/cd.sh --rollback       # back to the version before the last deploy
+```
+
+`--apply` takes a database backup first. It refuses if the commit is not the one
+from the dry run or not the head of `main`, if the live version has changed since,
+or if the dry run is over an hour old. The server address comes from a file
+outside the repo; setup and the details are in
+[`docs/DEPLOY.md`](docs/DEPLOY.md#deploying-with-scriptscdsh).
+
 ### Backup and restore
 
 All data is one sqlite file, `./data/crm.db`, in WAL mode. Do not `cp` it while
@@ -289,12 +307,19 @@ npm run docs:test    # build and check the output
 ## Contributing
 
 Open an issue before a pull request that adds a feature. The scope is narrow
-on purpose. Bug fixes can go straight to a pull request. Run the tests first:
+on purpose. Bug fixes can go straight to a pull request. Run the checks first:
 
 ```bash
-pip install -r requirements-dev.txt
-python -m pytest tests/ -q
+scripts/ci.sh --quick   # while coding: lint, config checks and tests
+scripts/ci.sh           # before merging: everything, on a clean tree
 ```
+
+The full run adds the docs build, a secrets scan of the history, `pip-audit`,
+and an image build with its hygiene and restart checks. It checks a fresh clone
+of `HEAD`, so an uncommitted or ignored file can't make it pass. It needs Docker, Node,
+network access, and [`uv`](https://docs.astral.sh/uv/) or `python3.12`. Its own
+Python 3.12 venv, downloads and logs go in `.ci/` (gitignored). It prints a
+pass/fail line per check and the commit it ran on, and exits non-zero on a failure.
 
 ## Support and security
 

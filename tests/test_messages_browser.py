@@ -9,6 +9,7 @@ from app.services.activities import list_activities_for_deal
 from app.services.catalog import create_service
 from app.services.deal_tags import apply_deal_tags, tags_for_deal
 from app.services.deals import create_deal, get_deal, list_deals, mark_lost
+from app.services.offers import create_offer
 from app.services.partners import create_partner
 from app.services.pipeline_stages import create_stage, list_stages
 from tests.test_button_layout_browser import base_url, page, playwright_sync  # noqa: F401  (fixtures)
@@ -666,14 +667,23 @@ def test_a_filter_chosen_while_the_page_loads_is_applied(page, deal):
     expect(page).to_have_url(re.compile("stage=proposal"))
 
 
-def test_an_untouched_or_reloaded_page_sends_nothing(page, deal):
-    page.goto("/crm/pipeline")
+@pytest.mark.parametrize("where", ["board", "partner", "deal", "call"])
+def test_back_does_not_send_a_choice_that_the_browser_restored(page, deal, where):
+    create_offer("Audit")
+    url = {"board": "/crm/pipeline", "deal": f"/crm/deals/{deal}", "call": f"/actions/deals/{deal}/call",
+           "partner": f"/contacts/partners/{get_deal(deal)['partner_id']}"}[where]
+    scripts = re.compile(r"/(app|htmx\.min)\.js")
+    page.route(scripts, lambda route: route.abort())
+    page.goto(url)
+    menu = page.locator("select[data-autosubmit]").first
+    saved = menu.input_value()
+    menu.select_option(index=1 if menu.evaluate("e => e.selectedIndex") != 1 else 2)
+    page.goto("/today")
+    page.unroute(scripts)
     sent = []
     page.on("request", lambda request: sent.append(request.url) if request.method == "POST" else None)
-    # Shown but not saved, so a browser that restores fields would restore this.
-    page.evaluate("document.querySelector('.stage-menu').value = 'proposal'")
-    page.reload()
-    page.goto("/crm/deals")
     page.go_back()
+    page.wait_for_function("window.htmx")
     page.wait_for_timeout(300)
     assert sent == []
+    expect(menu).to_have_value(saved)

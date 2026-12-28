@@ -2,8 +2,8 @@
 # Stop-safe restore of a sqlite snapshot produced by scripts/backup.sh.
 # Usage: scripts/restore.sh [--yes] [--no-start] SNAPSHOT [DEST]
 #
-# Matches the documented restore: compose down, drop WAL/SHM, copy the
-# snapshot over the live DB, start. Writers must be stopped; a leftover
+# Matches the documented restore: compose down, copy the current DB aside, drop
+# WAL/SHM, copy the snapshot over the live DB, start. Writers must be stopped; a leftover
 # WAL would replay against the restored file and corrupt it.
 set -euo pipefail
 umask 077
@@ -96,6 +96,10 @@ if command -v docker >/dev/null 2>&1 && compose_cmd ps --status running --servic
     echo "Stopping compose project…"
     compose_cmd down
   fi
+fi
+
+if [[ "$WAS_RUNNING" -eq 1 ]]; then
+  trap 'rc=$?; [[ $rc -eq 0 ]] || echo "Restore failed. The stack is still stopped; start it when ready." >&2' EXIT
 fi
 
 mkdir -p "$(dirname "$DEST")"

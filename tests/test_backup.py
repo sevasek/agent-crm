@@ -1,4 +1,5 @@
 """Hermetic backup / restore tests — no Docker, no cloud credentials."""
+import errno
 import os
 import sqlite3
 import stat
@@ -204,24 +205,42 @@ def test_restore_stops_when_the_safety_copy_fails(tmp_path, monkeypatch):
     _kill_with_a_row_in_the_wal(live)
 
     def disk_full(*args, **kwargs):
-        raise sqlite3.OperationalError("database or disk is full")
-    monkeypatch.setattr("app.backup.online_backup", disk_full)
-    with pytest.raises(BackupError, match="disk is full"):
+        raise OSError(errno.ENOSPC, "No space left on device")
+    monkeypatch.setattr("app.backup.shutil.copy2", disk_full)
+    with pytest.raises(BackupError, match="No space left"):
         restore_snapshot(str(snap), str(live))
     assert _count(live) == 3
 
 
-def test_restore_replaces_a_corrupt_database_and_keeps_its_files(tmp_path):
+@pytest.mark.parametrize("offset, junk", [
+    (4096, b"\xff" * 4096),          # a page: "malformed"
+    (44, b"\x00\x00\x00\x09"),      # the header: "unsupported file format"
+])
+def test_restore_replaces_a_corrupt_database_and_keeps_its_files(tmp_path, offset, junk):
     live, snap = tmp_path / "live.db", tmp_path / "snap.db"
     _make_db(live, rows=500)
     online_backup(str(live), str(snap))
     damaged = bytearray(live.read_bytes())
-    damaged[4096:8192] = b"\xff" * 4096
+    damaged[offset:offset + len(junk)] = junk
     live.write_bytes(damaged)
     restore_snapshot(str(snap), str(live))
     assert _count(live) == 500
-    [aside] = tmp_path.glob("live.db.pre-restore-*.db")
+    [aside] = tmp_path.glob("live.db.pre-restore-*")
     assert aside.read_bytes() == damaged
+
+
+@pytest.mark.parametrize("main_file", ["empty", "missing"])
+def test_restore_keeps_a_wal_whose_database_is_gone(tmp_path, main_file):
+    live, snap = tmp_path / "live.db", tmp_path / "snap.db"
+    _make_db(live, rows=2)
+    online_backup(str(live), str(snap))
+    _kill_with_a_row_in_the_wal(live)
+    wal = Path(f"{live}-wal").read_bytes()
+    live.write_bytes(b"") if main_file == "empty" else live.unlink()
+    restore_snapshot(str(snap), str(live))
+    assert _count(live) == 2
+    [aside] = tmp_path.glob("live.db.pre-restore-*-wal")
+    assert aside.read_bytes() == wal
 
 
 def test_restore_refuses_non_sqlite(tmp_path):

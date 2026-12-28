@@ -26,10 +26,12 @@ from fastapi.testclient import TestClient
 
 from app import database
 
-# Chromium puts a socket in the temp folder, and Linux caps a socket's path at 107 bytes.
+# A full Chromium, such as the system's, puts a socket in the temp folder, and Linux caps
+# a socket's path at 107 bytes. Playwright's own headless one doesn't, but one rule is simpler.
 MAX_TEMP_PATH = 107 - len("/org.chromium.Chromium.XXXXXX/SingletonSocket")
 
 
+@pytest.hookimpl(trylast=True)  # after -k, -m and --deselect
 def pytest_collection_modifyitems(items):
     """Stop now, not with an error or a silent skip for every browser test."""
     folder = tempfile.gettempdir()
@@ -37,7 +39,7 @@ def pytest_collection_modifyitems(items):
     if length > MAX_TEMP_PATH and any("page" in getattr(item, "fixturenames", ()) for item in items):
         items.clear()  # or ci.sh, which shows the last lines, shows test names and not this
         raise pytest.UsageError(
-            f"TMPDIR is too long for Chromium to start: {length} bytes, at most {MAX_TEMP_PATH} "
+            f"TMPDIR is too long for a system Chromium to start: {length} bytes, at most {MAX_TEMP_PATH} "
             f"(scripts/ci.sh adds 20 to yours). Set a shorter one, such as TMPDIR=/tmp. Now: {folder}")
 
 

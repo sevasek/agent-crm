@@ -474,7 +474,7 @@ def test_editing_only_the_label_keeps_choices_with_commas(logged_in_client, db):
 def test_definitions_page_needs_csrf_and_shows_errors(logged_in_client, db):
     resp = logged_in_client.post("/definitions/deal-fields/new", data={
         "label": "Room", "type": "choice", "csrf_token": "bad"}, follow_redirects=False)
-    assert resp.status_code == 403 and deal_fields.get_field("room") is None
+    assert resp.status_code == 303 and deal_fields.get_field("room") is None
     resp = logged_in_client.post("/definitions/deal-fields/new", data={
         "label": "Room", "type": "choice", "choices": "", "csrf_token": _csrf(logged_in_client)})
     assert resp.status_code == 400 and "at least one choice" in resp.text
@@ -550,4 +550,4 @@ def test_workspace_setting_changes_contact_wording(logged_in_client, db):
     assert "people and families you've confirmed" in logged_in_client.get("/contacts/partners").text
     resp = logged_in_client.post("/settings/workspace", data={
         "org_label_singular": "Clan", "csrf_token": "bad"}, follow_redirects=False)
-    assert resp.status_code == 403 and org_label()["singular"] == "Family"
+    assert resp.status_code == 303 and org_label()["singular"] == "Family"

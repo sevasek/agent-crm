@@ -207,7 +207,7 @@ def test_tag_posts_require_csrf(logged_in_client, db):
     ):
         assert logged_in_client.post(url, data=data).status_code == 422, url
         resp = logged_in_client.post(url, data={**data, "csrf_token": "bad"}, follow_redirects=False)
-        assert resp.status_code == 403, url
+        assert resp.status_code == 303, url
     assert tags_for_deal(deal_id) == ["clinic"]
     assert set(_defs()) == {"clinic"}
 

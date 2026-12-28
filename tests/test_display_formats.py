@@ -172,7 +172,7 @@ def crm(logged_in_client, monkeypatch):
 
 
 PAGES = {
-    "deals": "/crm/deals", "pipeline": "/crm/pipeline", "deal": "/crm/deals/{deal}/edit",
+    "deals": "/crm/deals", "pipeline": "/crm/pipeline", "deal": "/crm/deals/{deal}", "deal form": "/crm/deals/{deal}/edit",
     "child deal": "/crm/deals/{child}/edit", "new deal": "/crm/deals/new?partner_id={person}",
     "person": "/contacts/partners/{person}", "company": "/contacts/partners/{company}",
     "campaign": "/crm/campaigns/{campaign}", "call": "/actions/deals/{deal}/call",
@@ -229,7 +229,7 @@ def test_amounts_use_the_chosen_currency(crm, page):
 
 
 @pytest.mark.parametrize("page", [
-    "/crm/deals/new", "/crm/deals/{deal}/edit", "/crm/leads/{lead}", "/definitions/offers/new",
+    "/crm/deals/new", "/crm/deals/{deal}", "/crm/deals/{deal}/edit", "/crm/leads/{lead}", "/definitions/offers/new",
     "/crm/campaigns/new",
 ])
 def test_forms_name_the_chosen_currency(crm, page):

@@ -74,13 +74,30 @@ class ExpiredForm(Exception):
         self.form, self.user = form, user
 
 
-async def check_expired_form(request: Request, user=Depends(require_login)):
-    """Stop a form whose CSRF token is no longer valid, before its route runs.
+# A field whose name holds one of these is never written into a page. "token"
+# is the signed stamp on an Undo.
+_SECRET_FIELD_WORDS = ("password", "secret", "token", "webhook", "api_key", "apikey")
 
-    Every route still checks the token itself and does nothing without it.
-    What was typed comes back on a page that can send it again, except a
-    password, which is never written into a page. An htmx request gets only
-    the message, because its page still holds what was typed.
+
+def _sent_from_this_site(request: Request) -> bool:
+    """True only when the browser says the form was on a page of this host.
+
+    main.py refuses an Origin or Referer that names another host, but lets a
+    request through that has neither. That is not proof enough here.
+    """
+    source = request.headers.get("origin") or request.headers.get("referer")
+    return bool(source) and urlsplit(source).netloc == request.headers.get("host")
+
+
+async def check_expired_form(request: Request, user=Depends(require_login)):
+    """Answer a form whose CSRF token is no longer valid.
+
+    What was typed comes back on a page that can send it again, but only if
+    the form came from this site and holds no secret: that page carries a new
+    token, so another site must never be able to fill it in. Any other form
+    goes on to its route, which checks the token itself and saves nothing. An
+    htmx request gets only the message, because its page still holds what was
+    typed.
     """
     if request.method != "POST":
         return
@@ -91,23 +108,24 @@ async def check_expired_form(request: Request, user=Depends(require_login)):
     if _is_htmx(request):
         flash(request, EXPIRED_IN_PAGE, "error")
         raise HTTPException(status_code=403, detail=EXPIRED_IN_PAGE)
-    if any("password" in name for name in form):
-        flash(request, EXPIRED, "error")
-        return
-    raise ExpiredForm(form, user)
+    names = {name.lower() for name in form} - {"csrf_token"}
+    has_secret = any(word in name for name in names for word in _SECRET_FIELD_WORDS)
+    if names and not has_secret and _sent_from_this_site(request):
+        raise ExpiredForm(form, user)
+    flash(request, EXPIRED, "error")
 
 
 async def expired_form_page(request: Request, exc: ExpiredForm):
     """The refused form again, with a new token. Nothing happens until the
-    person sends it: main.py has already refused a request from another site."""
+    person sends it. check_expired_form decides which forms may come here."""
     fields = [(name, str(value)) for name, value in exc.form.multi_items() if name != "csrf_token"]
     return templates.TemplateResponse(request, "admin/expired_form.html", {
         "request": request, "user": exc.user, "fields": fields,
-        # What the person would recognise: not ids, nor the stamp on an Undo.
+        # What the person would recognise: not ids.
         "typed": [
             (_words(name.removeprefix("cf_")), "yes" if value == "on" else value)
             for name, value in fields
-            if value.strip() and name != "token" and not name.endswith(("_id", "_ids"))
+            if value.strip() and not name.endswith(("_id", "_ids"))
         ],
         "back": _back(request, "/"),
         "csrf_token": generate_csrf_token(get_session_cookie(request)),
@@ -1109,6 +1127,7 @@ async def undo_move_submit(
     request: Request, token: str = Form(""),
     csrf_token: str = Form(...), user=Depends(require_login),
 ):
+    deal = None
     if validate_csrf_token(csrf_token, get_session_cookie(request)):
         try:
             deal, error = undo_move(undo_signer.loads(token, max_age=UNDO_MAX_AGE))
@@ -1121,7 +1140,9 @@ async def undo_move_submit(
             }.get(error, "That deal has changed since, so the move was not undone."), "error")
         else:
             flash(request, f"Undone. {_deal_name(deal)} is back in {_stage_name(deal['stage'])}.")
-    return RedirectResponse(_back(request, "/crm/pipeline"), status_code=303)
+    return RedirectResponse(_back(
+        request, f"/crm/deals/{deal['id']}" if deal else "/crm/pipeline",
+    ), status_code=303)
 
 
 @actions_router.post("/actions/deals/{deal_id}/call-outcome")
@@ -1466,11 +1487,28 @@ _DEAL_FORM_FIELDS = (
 )
 
 
+def _amount_input(value):
+    """A stored amount for a number input: 1234.5 with its cents, 1234.0 as 1234."""
+    return int(value) if isinstance(value, float) and value.is_integer() else value
+
+
+def _parse_amount(text):
+    """(amount or None, error) for a posted value."""
+    if not text.strip():
+        return None, None
+    try:
+        value = float(text)
+    except ValueError:
+        value = math.nan
+    if not math.isfinite(value):
+        return None, "The value must be a number, for example 1234.50."
+    return value, None
+
+
 def _deal_form_values(deal=None, posted=None):
     saved = dict(deal or {})
     saved["tags"] = ", ".join(saved.get("tags") or [])
-    if saved.get("value_estimate") is not None:
-        saved["value_estimate"] = int(saved["value_estimate"])
+    saved["value_estimate"] = _amount_input(saved.get("value_estimate"))
     return _form_values(_DEAL_FORM_FIELDS, saved, posted)
 
 
@@ -1581,6 +1619,7 @@ def _edit_deal_form(request, user, deal, partner, service, posted=None, error=No
         "form": form, "error": error, "error_fields": error_fields,
         "lost_reasons": _lost_reason_choices(deal), "lost_form": lost_form,
         "campaign_links": _campaign_links(deal, form["tags"]),
+        "back": _edit_form_back(request, deal["id"], posted),
         "deal_field_inputs": _deal_field_inputs(service["id"] if service else None),
         "custom_values": _deal_custom_values(deal, posted),
     }
@@ -1694,9 +1733,12 @@ async def new_deal_submit(
     date_update, date_error = _next_action_date_update(next_action_date)
     if date_error:
         return invalid(date_error, "next_action_date")
+    value, value_error = _parse_amount(value_estimate)
+    if value_error:
+        return invalid(value_error, "value_estimate")
     deal_id = create_deal(
         parsed_partner_id, parsed_service_id, source=source,
-        value_estimate=float(value_estimate) if value_estimate else None,
+        value_estimate=value,
         pain_points=pain_points, goals=goals,
         next_action=next_action, **date_update,
         owner_key=owner_key, external_ref=external_ref,
@@ -1705,7 +1747,144 @@ async def new_deal_submit(
         custom_fields=custom_values,
     )
     flash(request, f"Created a deal for {_deal_name(get_deal(deal_id))}.")
-    return RedirectResponse(f"/contacts/partners/{parsed_partner_id}", status_code=303)
+    return RedirectResponse(f"/crm/deals/{deal_id}", status_code=303)
+
+
+_DEAL_PAGE_FIELDS = ("company_id", "value_estimate", "next_action", "next_action_date")
+
+
+def _deal_page(request, user, deal_id, *, posted=None, error=None, error_fields=(),
+               note_form=None, status_code=200):
+    """The page of one deal. `posted` is a rejected edit to show again, and
+    `note_form` a rejected activity."""
+    from app.services.delegated_tasks import list_tasks
+
+    deal = get_deal(_safe_int(deal_id))
+    if not deal:
+        return templates.TemplateResponse(
+            request, "admin/deal_not_found.html", {"request": request, "user": user}, status_code=404,
+        )
+    if deal["type"] == "lead":
+        return RedirectResponse(f"/crm/leads/{deal_id}", status_code=303)
+    deal = annotate_deals([deal])[0]
+    partner = get_partner(deal["partner_id"])
+    company_id = partner["parent_id"] if partner else None
+    form = _form_values(_DEAL_PAGE_FIELDS, {
+        **deal, "company_id": company_id, "value_estimate": _amount_input(deal["value_estimate"]),
+    }, posted)
+    title_field = deal_fields_service.title_field()
+    if title_field and not deal_fields_service.applies_to(title_field, deal["service_id"]):
+        title_field = None
+    stages = pipeline_stages.list_stages()
+    return templates.TemplateResponse(request, "admin/deal_page.html", {
+        "request": request, "user": user, "deal": deal, "partner": partner,
+        "company": get_partner(company_id) if company_id else None,
+        "companies": _with_posted(list_companies(), form["company_id"], get_partner),
+        "service": get_service(deal["service_id"]),
+        "offer": offers_service.get_offer(deal["offer_id"]),
+        "parent": get_deal(deal["parent_deal_id"]) if deal["parent_deal_id"] else None,
+        "child_deals": list_deals(parent_deal_id=deal["id"]),
+        "lost_reason": get_lost_reason(deal["lost_reason_id"]) if deal["lost_reason_id"] else None,
+        "stages": stages,
+        "won_stage": next((s["key"] for s in stages if s["is_won"]), None),
+        "lost_stage": next((s["key"] for s in stages if s["is_lost"]), None),
+        "form": form, "error": error, "error_fields": error_fields, "note_form": note_form,
+        "title_field": title_field,
+        "title_value": _deal_custom_values(deal, posted).get(title_field["key"]) if title_field else None,
+        "custom_details": [
+            {"label": f["label"], "type": f["type"],
+             "value": deal_fields_service.display_value(f, deal["custom_fields"].get(f["key"]))}
+            for f in deal_fields_service.list_fields()
+            if f["key"] != (title_field or {}).get("key") and (
+                f["key"] in deal["custom_fields"]
+                or deal_fields_service.applies_to(f, deal["service_id"]))
+        ],
+        "campaign_links": _campaign_links(deal, None),
+        "tasks": list_tasks(deal_id=deal["id"]),
+        "activities": list_activities_for_deal(deal["id"]),
+        "csrf_token": generate_csrf_token(get_session_cookie(request)),
+    }, status_code=status_code)
+
+
+# {deal_id:int}, so that POST-only addresses such as /crm/deals/undo are not
+# taken for a page (see _back).
+@crm_router.get("/crm/deals/{deal_id:int}", response_class=HTMLResponse)
+async def deal_page(request: Request, deal_id: int, user=Depends(require_login)):
+    return _deal_page(request, user, deal_id)
+
+
+@crm_router.post("/crm/deals/{deal_id:int}")
+async def save_deal_page(
+    request: Request, deal_id: int,
+    company_id: str | None = Form(None), value_estimate: str = Form(""),
+    next_action: str = Form(""), next_action_date: str = Form(""),
+    csrf_token: str = Form(...), user=Depends(require_login),
+):
+    page = f"/crm/deals/{deal_id}"
+    deal = get_deal(_safe_int(deal_id))
+    if not deal or deal["type"] == "lead" or not validate_csrf_token(csrf_token, get_session_cookie(request)):
+        return RedirectResponse(page, status_code=303)
+    raw_form = await request.form()
+
+    def invalid(error, field):
+        return _deal_page(request, user, deal_id, posted=raw_form, error=error,
+                          error_fields=(field,), status_code=400)
+
+    custom_values, custom_error = deal_fields_service.validate_values(
+        _form_custom_fields(raw_form), deal["service_id"],
+        existing=deal["custom_fields"], check_required=False,
+    )
+    if custom_error:
+        return invalid(*_custom_field_error(custom_error))
+    value, value_error = _parse_amount(value_estimate)
+    if value_error:
+        return invalid(value_error, "value_estimate")
+    date_update, date_error = _next_action_date_update(next_action_date, deal["next_action_date"])
+    if date_error:
+        return invalid(date_error, "next_action_date")
+    partner = get_partner(deal["partner_id"])
+    # The company belongs to the contact. An empty select arrives as None, so
+    # only the raw form tells "no company" from "not on the form".
+    company = _safe_int(company_id) if company_id else None
+    move_company = (
+        "company_id" in raw_form and partner and not partner["is_company"]
+        and company != partner["parent_id"]
+    )
+    if move_company and (company_id or "").strip() and company not in {c["id"] for c in list_companies()}:
+        return invalid("Pick a company from the list.", "company_id")
+
+    if move_company:
+        update_partner(partner["id"], parent_id=company)
+    update_deal_fields(deal_id, value_estimate=value, next_action=next_action, **date_update)
+    if custom_values != deal["custom_fields"]:
+        deal_fields_service.save_values(deal_id, custom_values)
+    flash(request, f"Saved {_deal_name(get_deal(deal_id))}.")
+    return RedirectResponse(page, status_code=303)
+
+
+@crm_router.post("/crm/deals/{deal_id}/activities")
+async def add_deal_activity(
+    request: Request, deal_id: int,
+    type: str = Form("note"), body: str = Form(""),
+    csrf_token: str = Form(...), user=Depends(require_login),
+):
+    deal = get_deal(_safe_int(deal_id))
+    if deal and validate_csrf_token(csrf_token, get_session_cookie(request)):
+        if not body.strip():
+            return _deal_page(request, user, deal_id, note_form=await request.form(), status_code=400)
+        log_activity(deal["partner_id"], type, body, deal_id=deal_id)
+        flash(request, f"Added the {_short(type)} to {_deal_name(deal)}.")
+    return RedirectResponse(f"/crm/deals/{deal_id}", status_code=303)
+
+
+def _edit_form_back(request, deal_id, posted=None):
+    """Where the full edit form returns to: the page it was opened from."""
+    page = f"/crm/deals/{deal_id}"
+    back = _back(request, page) if posted is None else safe_return_to(str(posted.get("back") or ""))
+    # Not the form itself, nor the login page that may have come before it.
+    if not back or urlsplit(back).path.startswith((f"{page}/", "/auth/")):
+        return page
+    return back
 
 
 @crm_router.get("/crm/deals/{deal_id}/edit", response_class=HTMLResponse)
@@ -1768,14 +1947,9 @@ async def edit_deal_submit(
     date_update, date_error = _next_action_date_update(next_action_date, deal.get("next_action_date"))
     if date_error:
         return invalid(date_error, "next_action_date")
-    raw_value = value_estimate.strip()
-    if not raw_value:
-        value = None
-    else:
-        try:
-            value = float(raw_value)
-        except ValueError:
-            value = deal["value_estimate"]
+    value, value_error = _parse_amount(value_estimate)
+    if value_error:
+        return invalid(value_error, "value_estimate")
     field_updates = {
         "source": source,
         "value_estimate": value,
@@ -1843,7 +2017,7 @@ async def edit_deal_submit(
         deal_fields_service.save_values(deal_id, custom_values)
     apply_deal_tags(deal_id, replace=parsed_tags or [])
     flash(request, f"Saved {_deal_name(get_deal(deal_id))}.")
-    return RedirectResponse(f"/contacts/partners/{deal['partner_id']}", status_code=303)
+    return RedirectResponse(_edit_form_back(request, deal_id, raw_form), status_code=303)
 
 
 _LOST_FORM_ERRORS = {
@@ -1876,9 +2050,7 @@ async def mark_deal_lost_submit(
             error_fields=("lost_reason",), lost_form=await request.form(),
         )
     flash(request, f"Marked {_deal_name(deal)} as lost: {_short(lost_reason)}.")
-    if deal.get("type") == "lead":
-        return RedirectResponse(f"/crm/leads/{deal_id}", status_code=303)
-    return RedirectResponse(f"/crm/deals/{deal_id}/edit", status_code=303)
+    return RedirectResponse(f"/crm/deals/{deal_id}", status_code=303)
 
 
 @crm_router.post("/crm/deals/{deal_id}/restore")
@@ -1900,9 +2072,7 @@ async def restore_deal_submit(
             error=_LOST_FORM_ERRORS.get(error, error), status_code=400,
         )
     flash(request, f"Restored {_deal_name(deal)}.")
-    if deal.get("type") == "lead":
-        return RedirectResponse(f"/crm/leads/{deal_id}", status_code=303)
-    return RedirectResponse(f"/crm/deals/{deal_id}/edit", status_code=303)
+    return RedirectResponse(f"/crm/deals/{deal_id}", status_code=303)
 
 
 @crm_router.post("/crm/deals/{deal_id}/next-action")
@@ -1950,7 +2120,9 @@ async def change_deal_stage(
 ):
     deal = get_deal(deal_id)
     include_lost = _truthy_query(lost, "lost")
-    if next == "pipeline":
+    if next == "deal":
+        page = f"/crm/deals/{deal_id}"
+    elif next == "pipeline":
         params = ([("lost", "1")] if include_lost else []) + ([("tag", tag.strip())] if tag.strip() else [])
         page = "/crm/pipeline" + (f"?{urlencode(params, safe=':')}" if params else "")
     else:
@@ -1993,6 +2165,10 @@ async def change_deal_stage(
             include_lost=include_lost,
         )
         return HTMLResponse(html)
+    if _is_htmx(request) and next == "deal":
+        # The page picks its header and history out of this, so what is typed
+        # in its forms stays.
+        return _deal_page(request, user, deal_id)
     return _go(request, page)
 
 
@@ -2904,7 +3080,7 @@ async def lead_detail(request: Request, lead_id: int, user=Depends(require_login
     if not lead:
         record = get_deal(lead_id)
         if record and record.get("type") == "opportunity":
-            return RedirectResponse(f"/crm/deals/{lead_id}/edit", status_code=303)
+            return RedirectResponse(f"/crm/deals/{lead_id}", status_code=303)
         return RedirectResponse("/crm/leads", status_code=303)
     return _lead_form_page(request, user, lead=lead)
 
@@ -3021,7 +3197,7 @@ async def convert_lead_submit(
         )
     opportunity = result["opportunity"]
     flash(request, f"Converted the lead to a deal: {_deal_name(opportunity)}.")
-    return RedirectResponse(f"/crm/deals/{opportunity['id']}/edit", status_code=303)
+    return RedirectResponse(f"/crm/deals/{opportunity['id']}", status_code=303)
 
 
 @crm_router.post("/crm/leads/{lead_id}/lost")

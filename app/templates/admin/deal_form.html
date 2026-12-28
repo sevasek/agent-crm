@@ -7,8 +7,9 @@
 <form method="post" action="{{ '/crm/deals/' ~ deal.id ~ '/edit' if deal else '/crm/deals/new' }}">
     <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
     {% if deal %}
+    <input type="hidden" name="back" value="{{ back }}">
     <p class="muted">{% if deal.card_title %}<strong>{{ deal.card_title }}</strong> · {% endif %}{% if partner %}<a href="/contacts/partners/{{ partner.id }}">{{ partner.name }}</a>{% if company %} at <a href="/contacts/partners/{{ company.id }}">{{ company.name }}</a>{% endif %}{% else %}No partner{% endif %} · <span class="pill pill-stage">{{ deal.stage|stage_label }}</span>
-        — stage changes on the partner page.
+        — change the stage on the <a href="/crm/deals/{{ deal.id }}">deal page</a>.
     </p>
     <div class="form-row">
         <label for="service_id">Service</label>
@@ -56,7 +57,7 @@
     </div>
     <div class="form-row">
         <label for="value_estimate">Estimated value ({{ user.currency }})</label>
-        <input type="number" id="value_estimate" name="value_estimate" step="1"
+        <input type="number" id="value_estimate" name="value_estimate"{{ invalid_attrs("value_estimate") }} step="any"
                value="{{ form.value_estimate }}">
     </div>
     <div class="form-row">
@@ -119,7 +120,7 @@
         <p>Follow-on deals</p>
         <ul>
             {% for c in child_deals %}
-            <li><a href="/crm/deals/{{ c.id }}/edit">#{{ c.id }} — {{ c.service_name }}</a>
+            <li><a href="/crm/deals/{{ c.id }}">#{{ c.id }} — {{ c.service_name }}</a>
                 <span class="pill pill-stage">{{ c.stage|stage_label }}</span></li>
             {% endfor %}
         </ul>
@@ -135,10 +136,8 @@
         <p class="muted">Comma-separated. Lowercase letters, digits, hyphens and colons. Saving replaces the set.</p>
     </div>
     <button type="submit">{{ "Save" if deal else "Create deal" }}</button>
-    {% if deal and deal.partner_id %}
-    <a class="btn btn-secondary" href="/contacts/partners/{{ deal.partner_id }}">Cancel</a>
-    {% elif deal %}
-    <a class="btn btn-secondary" href="/crm/deals">Cancel</a>
+    {% if deal %}
+    <a class="btn btn-secondary" href="{{ back }}">Cancel</a>
     {% endif %}
 </form>
 {% if deal and deal.active %}
@@ -167,7 +166,7 @@
     {% include "admin/_activity_meta.html" %}
 </div>
 {% else %}
-<p class="muted">No activity yet.{% if deal.partner_id %} Log it on the <a href="/contacts/partners/{{ deal.partner_id }}">partner page</a>.{% endif %}</p>
+<p class="muted">No activity yet. Log it on the <a href="/crm/deals/{{ deal.id }}">deal page</a>.</p>
 {% endfor %}
 {% endif %}
 {% endblock %}

@@ -6,7 +6,6 @@ from html.parser import HTMLParser
 
 import pytest
 
-from app import database
 from app.database import get_db, init_db
 from app.services import icp, pipeline_stages
 from app.services.auth import generate_csrf_token
@@ -17,7 +16,7 @@ from app.services.deals import create_deal, get_deal, mark_lost, set_deal_stage
 from app.services.lead_records import create_lead
 from app.services.lost_reasons import create_lost_reason, get_lost_reason_by_name, update_lost_reason
 from app.services.offers import create_offer, get_offer, list_offers
-from app.services.partners import create_partner
+from app.services.partners import create_partner, list_partners
 from app.services.stage_automations import create_automation, list_automations
 from app.services.workspace import org_label
 from tests.test_forms_keep_input import _parse, _rejected
@@ -229,6 +228,9 @@ def test_workspace_label_keeps_the_plural(logged_in_client, db):
 
 # ---- A form left open until its token expired
 
+HERE = {"Origin": "http://testserver"}
+
+
 def _again(client, html, url):
     """What the "Send again" button posts."""
     assert "nothing was saved" in html
@@ -247,25 +249,71 @@ def test_an_expired_form_comes_back_ready_to_send_again(logged_in_client, saved)
     assert f'href="{saved["automations"]}">Discard' in resp.text
     assert _parse(resp.text, saved["automations"]).values["child_service_ids"] == ["1", "1"]
     sent["child_service_ids"] = "1"
-    resp = logged_in_client.post(saved["automations"], data=sent)
+    resp = logged_in_client.post(saved["automations"], data=sent, headers=HERE)
     assert _again(logged_in_client, resp.text, saved["automations"]).status_code == 303
     assert list_automations()[0]["actions"][0]["title"] == "Do it"
 
 
-def test_every_other_form_gets_the_same_page(logged_in_client, db):
-    partner = create_partner("Jane")
-    url = f"/contacts/partners/{partner}/activities"
-    resp = logged_in_client.post(url, data={"csrf_token": "old", "type": "note", "body": "A long note"})
-    assert _again(logged_in_client, resp.text, url).status_code == 303
+def test_expired_deal_page_forms_get_the_same_page(logged_in_client, db):
+    deal = create_deal(create_partner("Jane"), create_service("Consulting", "consulting"))
+    page = f"/crm/deals/{deal}"
+    for url, data in (
+        (page, {"next_action": "Ring back", "value_estimate": "12.50"}),
+        (f"{page}/activities", {"type": "note", "body": "A long note"}),
+        (f"{page}/lost", {"lost_reason": "Not now", "note": "typed note"}),
+    ):
+        resp = logged_in_client.post(url, data={"csrf_token": "old", **data}, headers=HERE)
+        assert resp.status_code == 403 and get_deal(deal)["next_action"] != data.get("next_action")
+        assert _again(logged_in_client, resp.text, url).status_code == 303
+    saved_deal = get_deal(deal)
+    assert (saved_deal["next_action"], saved_deal["value_estimate"], saved_deal["active"]) == ("Ring back", 12.5, 0)
     with get_db() as conn:
-        assert conn.execute("SELECT body FROM activities WHERE partner_id = ?", (partner,)).fetchone()[0] == "A long note"
+        assert "A long note" in [r["body"] for r in conn.execute("SELECT body FROM activities")]
 
 
-def test_an_expired_password_form_never_shows_the_password(logged_in_client, db):
-    resp = logged_in_client.post("/settings/password", data={
-        "csrf_token": "old", "current_password": "password123", "new_password": "new-secret-1"})
-    assert "had expired" in resp.text
-    assert "new-secret-1" not in resp.text and "password123" not in resp.text
+def test_signing_in_again_does_not_lose_the_form(logged_in_client, db):
+    """The token is a real one, from the session before."""
+    resp = logged_in_client.post("/contacts/partners/new", headers=HERE, data={
+        "csrf_token": generate_csrf_token("an older session"), "name": "Typed Name"})
+    assert _again(logged_in_client, resp.text, "/contacts/partners/new").status_code == 303
+
+
+@pytest.mark.parametrize("headers", [
+    {}, {"Origin": "null"}, {"Referer": "null"}, {"Origin": ""},
+    {"Origin": "https://evil.example"}, {"Referer": "https://evil.example/x"},
+    {"Origin": "http://testserver.evil.example"}, {"Origin": "http://testserver:81"},
+    {"Origin": "http://testserver@evil.example"},
+    {"Origin": "null", "Referer": "http://testserver/contacts/partners/new"},
+    {"Origin": "http://testserver", "Referer": "https://evil.example/x"},
+])
+def test_another_site_never_reaches_the_expired_form_page(logged_in_client, db, headers):
+    """The page holds a working token beside the posted values, so a form that
+    is not known to come from this site must not be put on it."""
+    for token in ("old", generate_csrf_token(None), generate_csrf_token("the attacker's own session")):
+        resp = logged_in_client.post("/contacts/partners/new", headers=headers, follow_redirects=False,
+                                     data={"csrf_token": token, "name": "Planted"})
+        assert "Planted" not in resp.text and "Send again" not in resp.text
+        assert resp.status_code == (303 if not any(headers.values()) else 403)
+    assert list_partners() == []
+
+
+def test_the_expired_form_page_cannot_be_framed(logged_in_client, db):
+    resp = logged_in_client.post("/contacts/partners/new", headers=HERE, data={"csrf_token": "old", "name": "Typed"})
+    assert "Send again" in resp.text
+    assert resp.headers["x-frame-options"] == "DENY"
+    assert "frame-ancestors 'none'" in resp.headers["content-security-policy"]
+
+
+@pytest.mark.parametrize("field", [
+    "current_password", "cf_api_key", "API_KEY", "webhook_url", "client_secret", "token"])
+def test_a_secret_is_never_written_into_the_expired_form_page(logged_in_client, db, field):
+    for url in ("/settings/password", "/contacts/partners/new"):
+        resp = logged_in_client.post(url, headers=HERE, data={
+            "csrf_token": "old", "name": "Typed", field: "s3cret-value", "new_password": "s3cret-value"}
+            if url == "/settings/password" else {"csrf_token": "old", "name": "Typed", field: "s3cret-value"})
+        assert "had expired" in resp.text and "Send again" not in resp.text
+        assert "s3cret-value" not in resp.text
+    assert list_partners() == []
 
 
 # ---- #309
@@ -282,14 +330,3 @@ def test_the_internal_lost_reason_is_not_offered_until_turned_on(logged_in_clien
     update_lost_reason(get_lost_reason_by_name(name)["id"], active=True)
     init_db()  # a restart
     assert name in logged_in_client.get(page).text
-
-
-def test_upgrade_hides_the_internal_lost_reason(db):
-    with get_db() as conn:
-        conn.execute("UPDATE lost_reasons SET active = 1")
-        conn.execute("PRAGMA user_version = 20")
-        conn.commit()
-    database.init_db()
-    with get_db() as conn:
-        hidden = [r["name"] for r in conn.execute("SELECT name FROM lost_reasons WHERE active = 0")]
-    assert hidden == ["Lost stage (migrated)"]

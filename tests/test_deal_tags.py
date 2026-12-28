@@ -273,7 +273,7 @@ def test_deals_page_shows_tags_and_filters(logged_in_client, db):
     assert page.status_code == 200
     assert "clinic" in page.text
     assert "referral" in page.text
-    assert page.text.count("Other") == 1
+    assert page.text.count(">Other<") == 1
 
     filtered = logged_in_client.get("/crm/deals?tag=referral")
     assert "Jane Doe" in filtered.text

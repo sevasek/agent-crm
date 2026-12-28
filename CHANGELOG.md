@@ -122,6 +122,11 @@ as `vX.Y.Z` and `latest`, as documented in the README.
 - Long names cut at a length limit no longer keep a trailing space, so a
   repeated long offer name dedups. Offers, lost reasons and stage automations
   already stored with a trailing space still match their name.
+- A new version's CSS and JavaScript show up right after a deploy. `/static/*`
+  is now sent with `Cache-Control: no-cache`, so browsers check for a newer
+  file instead of reusing an old copy (#199).
+- "Log out of all other sessions" in Settings and the delete buttons on
+  Definitions pages have the same space below them as the other buttons (#198).
 
 ## [1.1.0] - 2026-11-23
 

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Every pre-merge check in one command.
-#   scripts/ci.sh           full run; needs a clean tree, Docker, Node and network
+#   scripts/ci.sh           full run; needs a clean tree, Docker, Node, Chromium and network
 #   scripts/ci.sh --quick   lint, config checks and tests only; dirty tree allowed.
 #                           For use while coding, never as the pre-merge run.
 # The full run checks a fresh clone of HEAD, so a file that is ignored or was
@@ -15,6 +15,9 @@ case "${1:-}" in
   --quick) quick=1 ;;
   *) echo "usage: scripts/ci.sh [--quick]" >&2; exit 2 ;;
 esac
+
+# The browser tests skip without Chromium, unless CI is set: then they fail.
+[[ $quick -eq 1 ]] || export CI=1
 
 sha=$(git rev-parse HEAD)
 if [[ $quick -eq 0 && -n "$(git status --porcelain)" ]]; then

@@ -63,6 +63,7 @@ def ci(repo, *args, tmpdir=None):
     env["PATH"] = f"{repo / 'bin'}:{env['PATH']}"
     env["DOCKER_LOG"] = str(repo.parent / "docker.log")
     env["TMPDIR"] = str(tmpdir or repo.parent)
+    env.pop("CI", None)
     return subprocess.run(
         ["scripts/ci.sh", *(args or ["--quick"])], cwd=repo, env=env, capture_output=True, text=True, timeout=120
     )
@@ -136,6 +137,16 @@ def test_full_run_passes_and_tests_can_use_git(repo):
     )
     commit(repo)
     result = full(repo)
+    assert result.returncode == 0, result.stdout + result.stderr
+
+
+def test_only_the_full_run_makes_missing_chromium_a_failure(repo):
+    (repo / "tests/test_a0.py").write_text("import os\n\n\ndef test_a():\n    assert os.getenv('CI')\n")
+    commit(repo)
+
+    assert ci(repo, "--quick").returncode == 1
+    result = ci(repo, "")
+
     assert result.returncode == 0, result.stdout + result.stderr
 
 

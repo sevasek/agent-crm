@@ -234,8 +234,8 @@ def test_webhook_links_open_pages(logged_in_client, db, monkeypatch, kind):
         partner_id = get_deal(record_id)["partner_id"]
     else:
         record_id, partner_id = create_lead(company_name="Lead Cafe")[0]["id"], None
-    for name, url in crm_links(record_id, partner_id).items():
-        if url:
-            response = logged_in_client.get(url)
-            assert response.status_code == 200, f"{name}: {url}"
-            assert name != "call" or kind == "deal"
+    links = crm_links(record_id, partner_id)
+    present = {name for name, url in links.items() if url}
+    assert present == ({"deal", "call", "partner"} if kind == "deal" else {"deal"})
+    for name in present:
+        assert logged_in_client.get(links[name]).status_code == 200, f"{name}: {links[name]}"

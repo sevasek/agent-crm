@@ -258,7 +258,7 @@ def _fill_empty_deal_fields(deal: dict, incoming: dict) -> None:
         update_deal_fields(deal["id"], **updates)
 
 
-def _type_omitted(lead) -> bool:
+def is_type_omitted(lead) -> bool:
     if not isinstance(lead, dict) or "type" not in lead:
         return True
     raw = lead.get("type")
@@ -548,7 +548,7 @@ def ingest_lead(lead: dict) -> dict:
     Never raises on bad input — a malformed item in a batch should not sink
     the batch.
     """
-    type_omitted = _type_omitted(lead)
+    type_omitted = is_type_omitted(lead)
     lead = sanitize_lead_payload(lead)
     email = (lead.get("email") or "").strip()
     record_type = (lead.get("type") or "").strip().lower()

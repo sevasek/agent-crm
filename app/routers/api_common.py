@@ -67,16 +67,20 @@ IsoDate = Annotated[str, AfterValidator(_iso_date)]
 def is_valid_unicode(value) -> bool:
     """False if any text in a parsed JSON value holds a lone surrogate, which
     can be neither stored nor sent back."""
-    if isinstance(value, str):
-        try:
-            value.encode("utf-8")
-        except UnicodeEncodeError:
-            return False
-        return True
-    if isinstance(value, dict):
-        return all(is_valid_unicode(k) and is_valid_unicode(v) for k, v in value.items())
-    if isinstance(value, list):
-        return all(is_valid_unicode(item) for item in value)
+    # A stack, not recursion: JSON can nest deeper than Python can recurse.
+    pending = [value]
+    while pending:
+        item = pending.pop()
+        if isinstance(item, str):
+            try:
+                item.encode("utf-8")
+            except UnicodeEncodeError:
+                return False
+        elif isinstance(item, dict):
+            pending.extend(item.keys())
+            pending.extend(item.values())
+        elif isinstance(item, list):
+            pending.extend(item)
     return True
 
 

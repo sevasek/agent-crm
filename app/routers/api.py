@@ -22,7 +22,9 @@ from app.routers.api_common import (
     scoped_identity,
 )
 from app.services.client_ip import get_client_ip, ip_allowlist_permits
-from app.services.leads import DEPRECATION_TYPE_OMITTED, ingest_lead
+from app.services.leads import (
+    ALLOWED_LEAD_KEYS, DEPRECATION_TYPE_OMITTED, ingest_lead, is_type_omitted,
+)
 from app.services import pipeline_stages
 
 logger = logging.getLogger(__name__)
@@ -172,11 +174,12 @@ async def create_leads(request: Request, x_api_key: str = Header(default="")):
             results.append({"email": "", "status": "invalid", "type_defaulted": True})
             type_omitted = True
             continue
-        if is_valid_unicode(lead):
+        # Unknown keys are dropped, so only the ones that are kept need checking.
+        if is_valid_unicode({k: v for k, v in lead.items() if k in ALLOWED_LEAD_KEYS}):
             result = ingest_lead(lead)
         else:
             result = {"email": "", "status": "invalid"}
-            if not lead.get("type"):
+            if is_type_omitted(lead):
                 result["type_defaulted"] = True
         results.append(result)
         if result.get("type_defaulted"):

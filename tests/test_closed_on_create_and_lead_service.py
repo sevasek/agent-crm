@@ -14,11 +14,14 @@ def test_deal_created_in_a_lost_stage_is_lost(db):
     assert deal["closed_at"] and deal["lost_reason_id"]
 
 
-def test_deal_created_in_a_won_stage_has_a_close_date(db):
+def test_deal_created_in_a_won_stage_has_a_close_date(db, monkeypatch):
+    sent = []
+    monkeypatch.setattr("app.services.deals.notify_deal_won", lambda *a, **k: sent.append(a))
     sid = create_service("Consulting", "consulting")
     won = get_deal(create_deal(create_partner("Acme"), sid, stage="won"))
     assert won["active"] == 1 and won["closed_at"]
     assert get_deal(create_deal(create_partner("Open"), sid))["closed_at"] is None
+    assert not sent
 
 
 def test_saving_a_lead_keeps_its_inactive_service(logged_in_client):
@@ -28,3 +31,11 @@ def test_saving_a_lead_keeps_its_inactive_service(logged_in_client):
     update_service(sid, active=0)
     page = logged_in_client.get(f"/crm/leads/{lead['id']}").text
     assert re.search(r'<option value="retired" selected>', page)
+    fields = {
+        "csrf_token": re.search(r'name="csrf_token" value="([^"]+)"', page).group(1),
+        "company_name": "Lead Cafe", "service_slug": "retired", "source": "walk-in",
+    }
+    response = logged_in_client.post(f"/crm/leads/{lead['id']}", data=fields, follow_redirects=False)
+    assert response.status_code == 303, response.text
+    saved = get_deal(lead["id"])
+    assert (saved["service_id"], saved["source"]) == (sid, "walk-in")

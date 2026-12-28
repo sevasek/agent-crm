@@ -11,6 +11,13 @@ as `vX.Y.Z` and `latest`, as documented in the README.
 
 ## [Unreleased]
 
+### Changed
+
+- Checks and releases run locally; the GitHub Actions workflows and Dependabot
+  updates are gone. `scripts/ci.sh` now includes the Trivy scan and skips checks
+  whose inputs did not change (`--all` runs everything). Publish an image with
+  `scripts/release.sh <tag>`; pushing a tag no longer does it.
+
 ### Removed
 
 - MCP and the OAuth server (part of #220, closes #177): `POST /mcp`, `/oauth/*`,

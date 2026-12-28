@@ -31,7 +31,7 @@ def repo(tmp_path):
     for path, text in {
         "bin/uv": UV_STUB,
         "bin/npm": "#!/bin/sh\n",
-        "bin/docker": '#!/bin/sh\necho "$*" >> "$DOCKER_LOG"\n',
+        "bin/docker": '#!/bin/sh\necho "$*" >> "$DOCKER_LOG"\ncase "$*" in *--severity*) cat "$DOCKER_LOG.trivy" 2>/dev/null; [ ! -e "$DOCKER_LOG.fail" ];; esac\n',
         **{
             f".github/scripts/{name}.sh": "#!/bin/sh\n"
             for name in ("check-config", "scan-secrets", "check-image-hygiene", "check-entrypoint-restart")
@@ -159,6 +159,58 @@ def test_leftovers_of_a_killed_run_are_removed_and_nothing_else(repo, tmp_path):
     (repo / ".ci/work-dir").write_text(f"{mine}\n")
     assert ci(repo, tmpdir=scratch).returncode == 0
     assert [p.name for p in scratch.iterdir()] == [other.name]
+
+
+def change(repo, path):
+    """Commit a change to `path` on a branch that left origin/main."""
+    subprocess.run(["git", "update-ref", "refs/remotes/origin/main", "HEAD"], cwd=repo, check=True)
+    (repo / path).parent.mkdir(parents=True, exist_ok=True)
+    with (repo / path).open("a") as f:
+        f.write("\n")
+    commit(repo)
+
+
+@pytest.mark.parametrize(
+    "path, skipped",
+    [
+        ("README.md", "tests docs image"),
+        ("docs/DEPLOY.md", "tests image"),
+        ("docs/CLI.md", "image"),
+        ("app/main.py", "docs image"),
+        ("app/static/style.css", "image"),
+        ("requirements.txt", "docs"),
+        ("something-new", "docs image"),
+        ("scripts/ci.sh", ""),
+    ],
+)
+def test_only_the_checks_a_change_can_affect_run(repo, path, skipped):
+    change(repo, path)
+    result = full(repo)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert [line.split()[1] for line in result.stdout.splitlines() if line.startswith("SKIP")] == skipped.split()
+    assert ("tests-0" in result.stdout) == ("tests" not in skipped)
+
+
+def test_all_skips_nothing(repo):
+    change(repo, "README.md")
+    result = ci(repo, "--all")
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "SKIP" not in result.stdout
+    assert "CI PASSED  FULL" in result.stdout
+
+
+def test_trivy_findings_are_reported_without_failing(repo):
+    (repo.parent / "docker.log.trivy").write_text("Total: 2 (HIGH: 2, CRITICAL: 0)\n")
+    result = full(repo)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "NOTE  trivy found" in result.stdout
+
+
+def test_a_scan_that_cannot_run_fails(repo):
+    (repo.parent / "docker.log.fail").touch()
+    result = full(repo)
+    assert result.returncode == 1
+    assert "FAIL  image" in result.stdout
 
 
 def test_secrets_scan_refuses_a_shallow_checkout(tmp_path):

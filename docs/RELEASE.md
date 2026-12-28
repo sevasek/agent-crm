@@ -5,7 +5,7 @@ the CRM.
 
 The first published image should be `v0.1.0`. Do this on a clean `main`
 after reviewing `[Unreleased]` in [`CHANGELOG.md`](../CHANGELOG.md).
-Do not retag; a tag push is what starts the publish workflow.
+Do not retag.
 
 ## 1. Move the changelog
 
@@ -46,14 +46,30 @@ git push origin v0.1.0
 Prerelease tags use a hyphen (`v0.1.0-rc.1`). Those still build an
 image, but they do not move `:latest`.
 
-## 3. What the workflow publishes
+## 3. Publish the image
 
-[`.github/workflows/release.yml`](../.github/workflows/release.yml)
-runs on `v*` tags. It builds `linux/amd64` and `linux/arm64` and
-pushes to GHCR:
+Run it from the same checkout once the tag is on `origin`:
+
+```bash
+scripts/release.sh v0.1.0 --dry-run   # builds both platforms, pushes nothing
+scripts/release.sh v0.1.0
+```
+
+[`scripts/release.sh`](../scripts/release.sh) builds the tagged commit for
+`linux/amd64` and `linux/arm64` and pushes to GHCR:
 
 - `ghcr.io/sevasek/agent-crm:v0.1.0` (the tag name)
-- `ghcr.io/sevasek/agent-crm:latest` — only when the tag has no `-`
+- `ghcr.io/sevasek/agent-crm:latest`, only for the highest version tag on
+  `origin` that has no `-`
+
+It needs Docker with buildx, QEMU binfmt handlers for the architecture your
+machine is not, and a GitHub token with `write:packages` in
+`~/.secrets/agent-crm/sevasek/ghcr.env` (mode 600):
+
+```env
+GHCR_USER=
+GHCR_TOKEN=
+```
 
 The default compose path remains `build: .`. To run the published
 image instead of building locally, see

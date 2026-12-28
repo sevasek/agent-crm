@@ -5,7 +5,6 @@ can search contacts, run the call queue, log calls and move deals, without being
 able to delete anything or send email. A plain web app shows you everything it did.
 
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
-[![CI](https://github.com/sevasek/agent-crm/actions/workflows/ci.yml/badge.svg)](https://github.com/sevasek/agent-crm/actions/workflows/ci.yml)
 
 ![Pipeline board with deals in New, Contacted, Qualified, Nurture and Proposal stages](docs/images/pipeline.png)
 
@@ -315,11 +314,15 @@ on purpose. Bug fixes can go straight to a pull request. Run the checks first:
 
 ```bash
 scripts/ci.sh --quick   # while coding: lint, config checks and tests
-scripts/ci.sh           # before merging: everything, on a clean tree
+scripts/ci.sh           # before merging, on a clean tree
+scripts/ci.sh --all     # the same, skipping nothing
 ```
 
-The full run adds the docs build, a secrets scan of the history, `pip-audit`,
-and an image build with its hygiene and restart checks. It checks a fresh clone
+These run on your machine; there are no checks on GitHub. The pre-merge run adds a
+secrets scan of the history, `pip-audit`, the docs build, and an image build with its
+hygiene and restart checks and a Trivy scan (report only). It skips what a change can't
+affect, comparing with `origin/main`: a docs-only change skips the image and usually the
+tests. It checks a fresh clone
 of `HEAD`, so an uncommitted or ignored file can't make it pass. It needs Docker, Node,
 network access, and [`uv`](https://docs.astral.sh/uv/) or `python3.12`. Its own
 Python 3.12 venv, downloads and logs go in `.ci/` (gitignored). It also installs the

@@ -76,7 +76,7 @@ the proxy.
 ## Deploying with scripts/cd.sh
 
 `scripts/cd.sh` deploys the operator's live instance from a laptop over SSH.
-The GitHub Actions deploy workflow is off. The server's address is not in this
+The server's address is not in this
 repo: put it in `~/.secrets/agent-crm/sevasek/deploy.env` (mode 600), without
 quotes:
 

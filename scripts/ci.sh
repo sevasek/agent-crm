@@ -1,19 +1,24 @@
 #!/usr/bin/env bash
 # Every pre-merge check in one command.
-#   scripts/ci.sh           full run; needs a clean tree, Docker, Node and network
+#   scripts/ci.sh           pre-merge run; needs a clean tree, Docker, Node and network
+#   scripts/ci.sh --all     the same, with no check skipped
 #   scripts/ci.sh --quick   lint, config checks and tests only; dirty tree allowed.
 #                           For use while coding, never as the pre-merge run.
-# The full run checks a fresh clone of HEAD, so a file that is ignored or was
+# The pre-merge run skips the tests, docs build or image checks when nothing they
+# read differs from origin/main (see "what to run" below).
+# It checks a fresh clone of HEAD, so a file that is ignored or was
 # never committed can't make it pass.
 # Its venv, gitleaks download and logs (logs/<check>.log) are in .ci/, gitignored.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
 quick=0
+all=0
 case "${1:-}" in
   "") ;;
   --quick) quick=1 ;;
-  *) echo "usage: scripts/ci.sh [--quick]" >&2; exit 2 ;;
+  --all) all=1 ;;
+  *) echo "usage: scripts/ci.sh [--quick | --all]" >&2; exit 2 ;;
 esac
 
 # The browser tests skip without Chromium, unless CI is set: then they fail.
@@ -75,6 +80,52 @@ else
   clone_head "$src"
 fi
 
+# --- what to run ------------------------------------------------------------
+# Compare with where this branch left origin/main. Run everything with --all, when
+# there is no origin/main, and on main itself, where nothing differs. A stale
+# origin/main only makes the list longer. Secrets, config, lint and audit are
+# quick, and new advisories appear without any change here, so they always run.
+run_tests=1
+run_docs=1
+run_image=1
+if [[ $quick -eq 0 && $all -eq 0 ]] && base=$(git merge-base origin/main "$sha" 2>/dev/null); then
+  changed=$(git -c core.quotePath=false diff --name-only --no-renames "$base" "$sha")
+  if [[ -n $changed ]]; then
+    # Tests: skipped only if every file is one no test reads. Unknown files run them.
+    run_tests=0
+    run_docs=0
+    run_image=0
+    while IFS= read -r path; do
+      case $path in
+        docs/CLI.md | docs/WELCOME.md) run_tests=1 ;;
+        docs/* | README.md | ARCHITECTURE.md | CHANGELOG.md | SECURITY.md | LICENSE) ;;
+        *) run_tests=1 ;;
+      esac
+      case $path in
+        docs/* | app/static/* | eleventy.config.js | generate-help-index.js | check-docs.js | package*.json | scripts/ci.sh)
+          run_docs=1 ;;
+      esac
+      case $path in
+        Dockerfile | .dockerignore | .env.example | docker-* | requirements.txt | .github/scripts/* | scripts/ci.sh)
+          run_image=1 ;;
+      esac
+    done <<< "$changed"
+  fi
+fi
+
+# Report-only, as it was on GitHub (issue 272): findings don't fail the run, a
+# scan that can't run does. Pinned by digest. It reads a saved copy of the image,
+# so it never gets the Docker socket.
+trivy_image=aquasec/trivy@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36
+trivy_scan() {
+  local cache=${XDG_CACHE_HOME:-$HOME/.cache}/agent-crm/trivy
+  mkdir -p "$cache" || return 1
+  docker save -o "$work/image.tar" "$image" || return 1
+  docker run --rm --user "$(id -u):$(id -g)" -v "$cache:/cache" -v "$work/image.tar:/image.tar:ro" \
+    "$trivy_image" image --cache-dir /cache --input /image.tar \
+    --severity HIGH,CRITICAL --ignore-unfixed --format table > "$logs/trivy.txt"
+}
+
 # start NAME COMMAND...: run a check in the background, log it, record its time.
 start() {
   local name=$1
@@ -98,7 +149,7 @@ start() {
 install_deps() {
   # Rebuilt every run, so a package dropped from the requirements is really gone.
   rm -rf "$venv" || return 1
-  # 3.12, as in the Dockerfile and ci.yml. Never the system Python.
+  # 3.12, as in the Dockerfile. Never the system Python.
   if command -v uv >/dev/null; then
     uv venv -q --python 3.12 "$venv" || return 1
     uv pip install -q --python "$venv/bin/python" -r "$src/requirements-dev.txt" || return 1
@@ -112,8 +163,8 @@ install_deps() {
     return 1
   fi
   "$venv/bin/python" -c 'import sys; assert sys.version_info[:2] == (3, 12), sys.version' || return 1
-  # The Chromium that the pinned Playwright expects, as on GitHub: a system one behaves differently.
-  if [[ $quick -eq 0 ]] && grep -q '^playwright' "$src/requirements-dev.txt"; then
+  # The Chromium that the pinned Playwright expects: a system one behaves differently.
+  if [[ $quick -eq 0 && $run_tests -eq 1 ]] && grep -q '^playwright' "$src/requirements-dev.txt"; then
     "$venv/bin/python" -m playwright install chromium || return 1
   fi
 }
@@ -142,7 +193,8 @@ image_checks() {
   # Its own clone: the hygiene check plants a fake .env and database in it.
   clone_head "$work/image" && cd "$work/image" || return 1
   CHECK_IN_SCRATCH_COPY=1 .github/scripts/check-image-hygiene.sh "$image" || return 1
-  .github/scripts/check-entrypoint-restart.sh "$image"
+  .github/scripts/check-entrypoint-restart.sh "$image" || return 1
+  trivy_scan
 }
 
 pytest_with_db() {
@@ -168,8 +220,8 @@ echo "ci.sh$([[ $quick -eq 1 ]] && echo ' --quick') on $sha"
 start config "$src/.github/scripts/check-config.sh"
 if [[ $quick -eq 0 ]]; then
   start secrets .github/scripts/scan-secrets.sh
-  start docs docs
-  start image image_checks
+  [[ $run_docs -eq 0 ]] || start docs docs
+  [[ $run_image -eq 0 ]] || start image image_checks
 fi
 
 installed=0
@@ -181,22 +233,24 @@ if install_deps > "$logs/install.log" 2>&1; then
   if [[ $quick -eq 0 ]]; then
     start audit "$venv/bin/pip-audit" -r "$src/requirements.txt" --progress-spinner off
   fi
-  if collect_tests > "$logs/collect.log" 2>&1; then
-    collected=1
-    # Up to four groups, dealt out in size order so they take about as long.
-    mapfile -t files < "$work/test-files"
-    for n in 0 1 2 3; do
-      group=()
-      for ((i = n; i < ${#files[@]}; i += 4)); do group+=("${files[i]}"); done
-      [[ ${#group[@]} -eq 0 ]] || start "tests-$n" pytest_with_db "$n" "${group[@]}"
-    done
+  if [[ $run_tests -eq 1 ]]; then
+    if collect_tests > "$logs/collect.log" 2>&1; then
+      collected=1
+      # Up to four groups, dealt out in size order so they take about as long.
+      mapfile -t files < "$work/test-files"
+      for n in 0 1 2 3; do
+        group=()
+        for ((i = n; i < ${#files[@]}; i += 4)); do group+=("${files[i]}"); done
+        [[ ${#group[@]} -eq 0 ]] || start "tests-$n" pytest_with_db "$n" "${group[@]}"
+      done
+    fi
   fi
 fi
 
 failed=0
 if [[ $installed -eq 1 ]]; then
   echo "PASS  install"
-  if [[ $collected -eq 0 ]]; then
+  if [[ $run_tests -eq 1 && $collected -eq 0 ]]; then
     echo "FAIL  collect, so no tests ran"
     tail -n 30 "$logs/collect.log" | sed 's/^/      /'
     failed=1
@@ -222,6 +276,17 @@ for i in "${!names[@]}"; do
 done
 pids=()
 
+skipped=()
+if [[ $quick -eq 0 ]]; then
+  [[ $run_tests -eq 1 ]] || skipped+=(tests)
+  [[ $run_docs -eq 1 ]] || skipped+=(docs)
+  [[ $run_image -eq 1 ]] || skipped+=(image)
+  for name in "${skipped[@]}"; do echo "SKIP  $name  (nothing it reads differs from origin/main)"; done
+  if [[ -s $logs/trivy.txt ]] && grep -qE '(HIGH|CRITICAL): [1-9]' "$logs/trivy.txt"; then
+    echo "NOTE  trivy found HIGH/CRITICAL fixes available, report only: .ci/logs/trivy.txt"
+  fi
+fi
+
 # The result only counts for $sha if nothing moved underneath the run.
 if [[ $quick -eq 0 && ( "$(git rev-parse HEAD)" != "$sha" || -n "$(git status --porcelain)" ) ]]; then
   echo "FAIL  HEAD or the working tree changed during the run"
@@ -230,6 +295,7 @@ if [[ $quick -eq 0 && ( "$(git rev-parse HEAD)" != "$sha" || -n "$(git status --
 fi
 
 label=$([[ $quick -eq 1 ]] && echo "QUICK (not a pre-merge run)" || echo FULL)
+[[ ${#skipped[@]} -eq 0 ]] || label="SELECTED (skipped: ${skipped[*]})"
 if [[ $failed -ne 0 ]]; then
   echo "CI FAILED  $label  $sha  ${SECONDS}s"
   exit 1

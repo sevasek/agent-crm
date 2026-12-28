@@ -184,3 +184,11 @@ def test_a_rejected_date_or_note_is_brought_into_view(page, person, field):  # n
         message = "The next action was not saved."
     expect(page.locator("main [aria-invalid=true]")).to_be_focused()
     expect(page.get_by_text(message)).to_be_in_viewport()
+
+
+def test_a_browser_reload_never_brings_back_an_old_stage_or_next_action(logged_in_client, company):
+    """Firefox refills a reloaded form, so an old value would pass for the saved one."""
+    _deals(company, 1)
+    html = _html(logged_in_client, company)
+    for name in ("stage-form", "next-action-form"):
+        assert 'autocomplete="off"' in re.search(rf'<form class="{name}"[^>]*>', html)[0]

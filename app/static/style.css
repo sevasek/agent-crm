@@ -267,7 +267,7 @@ td.nowrap { white-space: nowrap; }
 .filter-tabs a:hover { border-color: var(--control-border); }
 .filter-tabs a[aria-current] { font-weight: 700; color: var(--accent); border-color: var(--accent); }
 .list-summary { margin: 0.5rem 0; color: var(--muted); }
-#results:focus { outline: none; }
+#results:focus, [data-live]:focus { outline: none; }
 .list-table table { margin: 0; }
 /* The headers stay at the top of the window. The bar above scrolls away. */
 .list-table th { position: sticky; top: 0; z-index: 1; }

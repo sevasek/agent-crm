@@ -74,6 +74,26 @@ def get_db(timeout=None):
         conn.close()
 
 
+def change_stamp() -> str:
+    """Text that is different after any commit, by this process or another.
+
+    It reads the time and size of the database file and its write-ahead log,
+    and runs no query. `PRAGMA data_version` only compares reads on one
+    connection, and get_db() opens a new one each time. An empty log is left
+    out: a read creates and removes one. The text may also differ when nothing
+    changed, so a caller must treat a difference as "look again".
+    """
+    parts = []
+    for path in (get_db_path(), get_db_path() + "-wal"):
+        try:
+            info = os.stat(path)
+        except FileNotFoundError:
+            continue
+        if info.st_size:
+            parts.append(f"{info.st_ino}.{info.st_mtime_ns}.{info.st_size}")
+    return "-".join(parts)
+
+
 def row_to_dict(row):
     """None stays None; sqlite3.Row or a mapping becomes a plain dict."""
     if row is None:

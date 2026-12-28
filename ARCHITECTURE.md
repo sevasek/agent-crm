@@ -84,6 +84,17 @@ Existing exceptions are tracked in #223: `services/deal_tags.py` imports from
   the next goes out, because a response can redraw the element another came from.
   A repeat of a waiting request is ignored. One that can no longer be sent, or that
   fails, always shows an error, and the page is then not reloaded.
+- **Live refresh:** the part of a page marked `data-live="{{ request.state.live_version }}"`
+  (the board, the call list) is redrawn when the database has changed. `app.js`
+  asks for the page again every 20 seconds, with the version it shows, and
+  `live_version` in `admin.py` answers 204 while that is current. The version is
+  the time and size of the database file and its write-ahead log
+  (`change_stamp` in `database.py`), so it sees a commit from any process and
+  runs no query. It is read before the page's data, never after. Only children
+  that differ are replaced, and never during a drag, a press, a save, a question,
+  an open menu or in a focused field. Typed text, focus and scroll are put back,
+  by `data-deal-id`. A check does not extend a session or send a message; signed
+  out, or after a minute without an answer, the page says it is out of date.
 - **Bot/script call:** `X-API-Key` → `api.py` (IP allowlist → key + scope
   check → rate limit → body cap) → service → sqlite → JSON.
 - **CLI call:** `crm <resource> <action>` → `GET /api/v1/openapi.json` (cached, read key) to

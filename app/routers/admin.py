@@ -12,6 +12,7 @@ from markupsafe import Markup
 from starlette.datastructures import FormData
 from starlette.routing import Match
 
+from app.database import change_stamp
 from app.dates import format_day, format_when
 from app.routers.auth import (
     _LazyCookieSigner, get_session_cookie, require_login, safe_return_to, set_session_cookie,
@@ -60,7 +61,7 @@ from app.services import pipeline_stages
 from app.services.call_queue import (
     list_todays_calls, score_deal, get_qualified_at, CALL_QUEUE_LIMIT, SCORE_MAX,
 )
-from app.services.staleness import annotate_deals, list_due_deals, parse_action_date, activity_display_body
+from app.services.staleness import annotate_deals, list_due_deals, operator_today, parse_action_date, activity_display_body
 from app.services.activities import (
     log_activity, list_activities_for_deal, list_activities_for_partner, list_recent_activities,
 )
@@ -139,16 +140,29 @@ async def expired_form_page(request: Request, exc: ExpiredForm):
     }, status_code=403)
 
 
-router = APIRouter(prefix="", tags=["admin"], dependencies=[Depends(check_expired_form)])
+def live_version(request: Request, _user=Depends(require_login)):
+    """Live refresh: app.js asks for the page again with the version it shows,
+    and gets a 204 while nothing in the database has changed. The version is
+    read before the route reads its data, so no change can fall in between. The
+    date is in it because "due today" changes at midnight.
+    """
+    version = f"{operator_today()}-{change_stamp()}"
+    if request.method == "GET" and request.headers.get("x-live-version") == version:
+        raise HTTPException(status_code=204)
+    request.state.live_version = version
+
+
+_EVERY_PAGE = [Depends(check_expired_form), Depends(live_version)]
+router = APIRouter(prefix="", tags=["admin"], dependencies=_EVERY_PAGE)
 # Deals/Pipeline/Leads live under /crm; Services/Stages/Automations/
 # Lost-reasons/Offers/ICP live under /definitions (each route's own path
 # literal already includes its prefix) — both share this same router
 # object since it carries no prefix of its own. Contacts and Settings'
 # account page stay unprefixed.
-crm_router = APIRouter(prefix="", tags=["admin"], dependencies=[Depends(check_expired_form)])
+crm_router = APIRouter(prefix="", tags=["admin"], dependencies=_EVERY_PAGE)
 # Calls (today's call queue + the per-deal call view/outcome/offer actions
 # reached from it) live under /actions.
-actions_router = APIRouter(prefix="", tags=["admin"], dependencies=[Depends(check_expired_form)])
+actions_router = APIRouter(prefix="", tags=["admin"], dependencies=_EVERY_PAGE)
 templates = Jinja2Templates(directory="app/templates")
 templates.env.filters["tel_href"] = to_tel_href
 templates.env.tests["dialable"] = has_callable_phone
@@ -2185,7 +2199,7 @@ async def change_deal_stage(
     service: str = Form(""), due: str = Form(""), lost: str = Form(""),
     position: str = Form(""),
     lost_reason: str = Form(""), note: str = Form(""), confirm: str = Form(""),
-    back: str = Form(""),
+    back: str = Form(""), shown: str = Form(""),
     csrf_token: str = Form(...), user=Depends(require_login),
 ):
     deal = get_deal(deal_id)
@@ -2229,7 +2243,9 @@ async def change_deal_stage(
         reason = f" Lost: {_short(lost_reason)}." if question == "lost" else ""
         flash(request, f"Moved {_deal_name(deal)} to {_stage_name(stage)}.{reason}", undo=_undo_token(undo))
     if _is_htmx(request) and next == "pipeline":
-        return HTMLResponse(_pipeline_columns_fragment(request, user, {deal["stage"], stage}, filters))
+        # `shown` is the column the card was in on that page, which is not the
+        # deal's stage if someone else has moved it since.
+        return HTMLResponse(_pipeline_columns_fragment(request, user, {deal["stage"], stage, shown}, filters))
     if _is_htmx(request) and next == "deal":
         # The page picks its header and history out of this, so what is typed
         # in its forms stays.

@@ -27,6 +27,11 @@ as `vX.Y.Z` and `latest`, as documented in the README.
 
 ### Added
 
+- The board and Today's calls update by themselves within about 20 seconds when
+  an agent or another tab changes something. They wait during a drag, a save, a
+  question or an open menu and while a note has the focus, and keep typed notes,
+  focus and scroll. Signed out, or without an answer from the server, the page
+  says it is no longer up to date (#291).
 - Leads, Deals and Partners show how many there are and come in pages of 50, with
   links that keep the filters and the sort. Leads used to show the first 50 and
   not say so (#276).
@@ -233,6 +238,13 @@ as `vX.Y.Z` and `latest`, as documented in the README.
 
 ### Fixed
 
+- Notes typed on Today's calls stay when another row's outcome redraws the list,
+  and so does the focus. If the deal has left the list, a message shows the note
+  (#317).
+- A slow double-click on a call outcome logged a second call, often for the deal
+  above or below. A click just after the list has changed is now ignored (#315).
+- Moving a card that was already moved elsewhere no longer leaves a second copy
+  in its old column (#326).
 - A card dropped on a filtered board lands beside the card it was dropped by,
   not at that number among all the cards (#285).
 - After a move by keyboard, the focus stays on the card. An arrow key on a

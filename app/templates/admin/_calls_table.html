@@ -1,4 +1,4 @@
-<div id="calls-table">
+<div id="calls-table" data-live="{{ request.state.live_version }}">
 <table>
     <tr>
         <th>#</th>
@@ -12,7 +12,7 @@
         <th>Log call</th>
     </tr>
     {% for d in calls %}
-    <tr data-record="{{ d.partner_name }}">
+    <tr data-deal-id="{{ d.id }}" data-record="{{ d.partner_name }}">
         <td>{{ d.rank }}</td>
         <td><a href="/contacts/partners/{{ d.partner_id }}">{{ d.partner_name }}</a></td>
         <td class="nowrap">

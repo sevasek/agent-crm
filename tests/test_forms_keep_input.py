@@ -410,7 +410,8 @@ def test_an_unreadable_stored_date_is_shown_and_survives_another_edit(
     assert 'aria-describedby="next_action_date-hint"' in html and 'id="next_action_date-hint"' in html
     token = generate_csrf_token(logged_in_client.cookies.get("session"))
     post = lambda **changes: logged_in_client.post(  # noqa: E731
-        url, data={"csrf_token": token, **values, **changes}, follow_redirects=False)
+        url, follow_redirects=False, data={
+            "csrf_token": token, **_parse(logged_in_client.get(page).text, url).values, **changes})
     assert post(goals="typed").status_code == 303
     assert (load(record)["goals"], load(record)["next_action_date"]) == ("typed", stored)
 

@@ -367,7 +367,7 @@ a.pill-tag:hover, .pill-tag-on { background: var(--structure-strong); color: var
 .deal-details { gap: 0.75rem 1.25rem; margin: 0 0 1rem; }
 .deal-details dt { font-weight: 600; font-size: 0.9rem; }
 .deal-details dd { margin: 0; overflow-wrap: anywhere; }
-.deal-details .as-typed { white-space: pre-line; }
+.as-typed { white-space: pre-line; }
 .pill-due { background: var(--warning-bg); color: var(--warning); }
 .pill-overdue { background: var(--error-bg); color: var(--error); }
 .pill-lost { background: var(--error-bg); color: var(--error); text-transform: lowercase; }

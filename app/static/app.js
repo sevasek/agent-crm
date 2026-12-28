@@ -90,23 +90,34 @@ document.addEventListener("submit", function (event) {
 });
 
 // <form data-warn-unsaved>: a page can hold several forms. The browser asks
-// before one of them, or a link, throws away what was typed in another.
-(function () {
-    var submitted = null;
+// before one of them, or a link, throws away what was typed in another. The
+// value "rejected" marks a form that came back with an error: its fields start
+// out with text that is not saved.
+function unsavedText(submitted) {
     function edited(form) {
+        if (form.getAttribute("data-warn-unsaved") === "rejected") return true;
         return Array.prototype.some.call(form.elements, function (el) {
             if (el.tagName !== "SELECT") return "defaultValue" in el && el.value !== el.defaultValue;
             var saved = Array.prototype.filter.call(el.options, function (o) { return o.defaultSelected; }).pop();
             return el.selectedIndex !== (saved ? saved.index : 0);
         });
     }
+    return Array.prototype.some.call(document.querySelectorAll("form[data-warn-unsaved]"), function (form) {
+        return form !== submitted && edited(form);
+    });
+}
+(function () {
+    var submitted = null;
+    var calling = false;  // Chromium fires beforeunload for these links too, but the page stays
+    document.addEventListener("click", function (event) {
+        calling = !!event.target.closest('a[href^="tel:"], a[href^="mailto:"]');
+        if (calling) window.setTimeout(function () { calling = false; }, 1000);
+    });
     document.addEventListener("submit", function (event) { submitted = event.target; });
     window.addEventListener("beforeunload", function (event) {
-        var lost = Array.prototype.some.call(document.querySelectorAll("form[data-warn-unsaved]"), function (form) {
-            return form !== submitted && edited(form);
-        });
+        if (calling) return;
+        if (unsavedText(submitted)) event.preventDefault();
         submitted = null;
-        if (lost) event.preventDefault();
     });
 })();
 
@@ -254,7 +265,7 @@ document.addEventListener("keydown", function (event) {
         if (current || asking) return;
         var job = jobs.shift();
         if (!job) {
-            if (goTo && stay) show("Your other changes were saved. Reload the page to see them.", "success");
+            if (goTo && (stay || unsavedText())) show("Your other changes were saved. Reload the page to see them.", "success");
             else if (goTo) window.location.href = goTo;
             goTo = "";
             stay = false;

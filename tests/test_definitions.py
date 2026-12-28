@@ -271,6 +271,17 @@ def test_expired_deal_page_forms_get_the_same_page(logged_in_client, db):
         assert "A long note" in [r["body"] for r in conn.execute("SELECT body FROM activities")]
 
 
+def test_the_expired_form_page_lists_everything_typed(logged_in_client, saved):
+    """A custom field may be named like an id, and "on" may be typed text."""
+    define_field(label="Student ID", type="text")
+    resp = logged_in_client.post("/crm/deals/new", headers=HERE, data={
+        "csrf_token": "old", "partner_id": "987", "cf_student_id": "S-123", "source": "on"})
+    listed = re.search(r'<dl class="expired-values">(.*?)</dl>', resp.text, re.S).group(1)
+    assert "<dt>Student id</dt><dd>S-123</dd>" in listed
+    assert "<dt>Source</dt><dd>on</dd>" in listed
+    assert "987" not in listed
+
+
 def test_signing_in_again_does_not_lose_the_form(logged_in_client, db):
     """The token is a real one, from the session before."""
     resp = logged_in_client.post("/contacts/partners/new", headers=HERE, data={

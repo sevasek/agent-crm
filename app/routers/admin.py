@@ -121,11 +121,11 @@ async def expired_form_page(request: Request, exc: ExpiredForm):
     fields = [(name, str(value)) for name, value in exc.form.multi_items() if name != "csrf_token"]
     return templates.TemplateResponse(request, "admin/expired_form.html", {
         "request": request, "user": exc.user, "fields": fields,
-        # What the person would recognise: not ids.
+        # What the person would recognise: not our ids, but every custom field.
         "typed": [
-            (_words(name.removeprefix("cf_")), "yes" if value == "on" else value)
+            (_words(name.removeprefix("cf_")), value)
             for name, value in fields
-            if value.strip() and not name.endswith(("_id", "_ids"))
+            if value.strip() and (name.startswith("cf_") or not name.endswith(("_id", "_ids")))
         ],
         "back": _back(request, "/"),
         "csrf_token": generate_csrf_token(get_session_cookie(request)),

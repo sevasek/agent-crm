@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Every pre-merge check in one command.
-#   scripts/ci.sh           full run; needs a clean tree, Docker, Node, Chromium and network
+#   scripts/ci.sh           full run; needs a clean tree, Docker, Node and network
 #   scripts/ci.sh --quick   lint, config checks and tests only; dirty tree allowed.
 #                           For use while coding, never as the pre-merge run.
 # The full run checks a fresh clone of HEAD, so a file that is ignored or was
@@ -18,6 +18,9 @@ esac
 
 # The browser tests skip without Chromium, unless CI is set: then they fail.
 [[ $quick -eq 1 ]] || export CI=1
+# Shared by this repo's checkouts, but not Playwright's usual folder: an install by another
+# project locks that one, and can delete this browser from it.
+export PLAYWRIGHT_BROWSERS_PATH="${XDG_CACHE_HOME:-$HOME/.cache}/agent-crm/ms-playwright"
 
 sha=$(git rev-parse HEAD)
 if [[ $quick -eq 0 && -n "$(git status --porcelain)" ]]; then
@@ -109,6 +112,10 @@ install_deps() {
     return 1
   fi
   "$venv/bin/python" -c 'import sys; assert sys.version_info[:2] == (3, 12), sys.version' || return 1
+  # The Chromium that the pinned Playwright expects, as on GitHub: a system one behaves differently.
+  if [[ $quick -eq 0 ]] && grep -q '^playwright' "$src/requirements-dev.txt"; then
+    "$venv/bin/python" -m playwright install chromium || return 1
+  fi
 }
 
 lint() {

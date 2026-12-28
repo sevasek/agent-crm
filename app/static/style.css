@@ -331,12 +331,17 @@ main > article > form > button.btn-secondary:last-child { margin-bottom: var(--p
     padding: 0.5rem 1rem; border: 1px solid var(--error); border-radius: 6px;
     background: var(--error-bg); color: var(--fg); pointer-events: none;
 }
+main:has(> #calls-table, > .call-view) #live-notice { pointer-events: auto; } /* no click on an outcome hidden under it */
 /* Beside call outcomes a message must not move anything: the next click would
    log a call for another deal. So there they take no room and lie over the
    heading, or over the top of the window once that is scrolled away. Not over
-   the bottom, where the outcomes are on a phone. */
-main:has(> #calls-table, > .call-view) .notices { display: flow-root; position: sticky; top: 0.5rem; z-index: 30; height: 0; }
-main:has(> #calls-table, > .call-view) .notices > * { position: static; margin-bottom: 0.5rem; }
+   the bottom, where the outcomes are on a phone. The gaps between them belong to
+   #messages, so they take clicks too. Without scripting nothing could close them. */
+@media (scripting: enabled) {
+    main:has(> #calls-table, > .call-view) .notices { display: flow-root; position: sticky; top: 0.5rem; z-index: 30; height: 0; }
+    main:has(> #calls-table, > .call-view) .notices > * { display: flow-root; position: static; margin: 0; }
+    main:has(> #calls-table, > .call-view) .message { margin-bottom: 0.5rem; }
+}
 .message {
     display: flex; align-items: center; gap: 0.75rem;
     margin-bottom: 1rem; padding: 0.5rem 0.5rem 0.5rem 1rem;

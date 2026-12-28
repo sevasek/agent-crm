@@ -106,14 +106,17 @@ Existing exceptions are tracked in #223: `services/deal_tags.py` imports from
   runs no query, with the session, the date and the hour. It is read before the
   page's data, never after. Every full answer renews the page's form tokens, so a
   page left open can still save. Only children that differ from what the server
-  last sent are replaced. That waits during a drag, a press, a save, a question,
-  an open menu, a text selection or while a field has the focus, but the checks go
-  on, and after three the notice line (`#live-notice`) says the page is waiting.
+  last sent are replaced. That waits during a drag, a press, an open menu, a text
+  selection or while a field has the focus, but the checks go on, and after three
+  the notice line (`#live-notice`) says the page is waiting. A save, with its Won
+  or Lost question, stops the checks too.
   Typed text, focus and scroll are put back, by `data-deal-id`. A check does not
   extend a session or send a message; signed out, or after a minute without an
   answer, the notice line says so.
 - **Messages beside call outcomes** take no room in the layout. One that moved the
-  list would put another deal under the pointer.
+  list would put another deal under the pointer. They take the clicks on them, so
+  none reaches an outcome underneath. Without JavaScript, which closes them, they
+  stand above the page as elsewhere.
 - **Bot/script call:** `X-API-Key` → `api.py` (IP allowlist → key + scope
   check → rate limit → body cap) → service → sqlite → JSON.
 - **CLI call:** `crm <resource> <action>` → `GET /api/v1/openapi.json` (cached, read key) to

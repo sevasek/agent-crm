@@ -172,10 +172,11 @@ document.addEventListener("keydown", function (event) {
         if (performance.now() - redrawn > 700) return;
         event.preventDefault();
         if (event.detail > 1) return;  // a plain double-click
-        var text = "The list had just changed, so that click was ignored. Click again if you meant it.";
-        if (told === redrawn || document.getElementById("messages").textContent.indexOf(text) >= 0) return;
+        if (told === redrawn) return;
         told = redrawn;
-        document.dispatchEvent(new CustomEvent("crm:message", { detail: { text: text, level: "error" } }));
+        document.dispatchEvent(new CustomEvent("crm:message", { detail: {
+            text: "The list had just changed, so that click was ignored. Click again if you meant it.", level: "error"
+        } }));
     });
     // Holding Enter down on an outcome.
     document.addEventListener("keydown", function (event) {
@@ -567,9 +568,9 @@ document.addEventListener("keydown", function (event) {
 // seconds if the database has changed: the server answers 204 when it has not
 // (live_version in app/routers/admin.py). Records in it carry data-deal-id.
 //
-// A check goes on while the person is busy, and only the redraw waits. So
-// whatever holds it back, for however long, the form tokens stay valid and
-// the notice line says that the page is waiting.
+// Checks go on while the person is busy, and only the redraw waits. So the form
+// tokens stay valid, and the notice line can say that the page is waiting. Only
+// a save stops the checks, and with it an open Won or Lost question.
 (function () {
     function live() { return document.querySelector("[data-live]"); }
     if (!live() || !window.htmx) return;
@@ -689,12 +690,13 @@ document.addEventListener("keydown", function (event) {
         return part.toString().trim() !== "";
     }
 
-    // Redrawing now would get in the way. A menu that was used keeps the focus
+    // Redrawing now would get in the way. (Not asked during a save or its
+    // question: that drops the check.) A menu that was used keeps the focus
     // after it closes; without :open there is no telling, so it counts as open.
     var tellsOpen = CSS.supports("selector(:open)");
     function busy() {
         var active = document.activeElement;
-        return saving || pressed || selects() || document.querySelector("dialog[open], .sortable-chosen")
+        return pressed || selects() || document.querySelector(".sortable-chosen")
             || live().contains(active) && active.matches(
                 "input, textarea, " + (tellsOpen ? "select:open" : "select"));
     }

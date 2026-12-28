@@ -646,3 +646,72 @@ def test_messages_on_the_call_view_cover_and_move_no_outcome(page, deal, width, 
     assert page.evaluate("""() => [...document.querySelectorAll(".btn-outcome")].every(b => {
         const r = b.getBoundingClientRect();
         return b.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)); })""")
+
+
+# ---- The third review
+
+@pytest.mark.parametrize("where", ["list", "view"])
+@pytest.mark.parametrize("width, height", [(1024, 768), (390, 844), (390, 664)])
+def test_what_lies_over_an_outcome_takes_the_click(page, deal, other, where, width, height):
+    service = get_deal(deal)["service_id"]
+    deals = [deal, other] + [
+        create_deal(create_partner(f"Person {i}", phone=f"555-020{i}"), service, stage="qualified") for i in range(6)]
+    page.set_viewport_size({"width": width, "height": height})
+    page.goto(CALLS if where == "list" else f"/actions/deals/{deal}/call")
+    page.evaluate("""() => {
+        document.getElementById("live-notice").textContent = "This page has changed, but waits for you to finish: "
+            + "leave the note, the menu or the card you are on, or click elsewhere to clear selected text.";
+        for (const level of ["success", "error"]) document.dispatchEvent(new CustomEvent("crm:message",
+            {detail: {text: "Logged No answer for Jane Doe (Consulting).", level}})); }""")
+    expect(page.locator("#messages .message")).to_have_count(2)
+    # Every place from the top of the first message to the bottom of the notice, wherever the page is scrolled to.
+    leaks, over = page.evaluate("""() => {
+        const boxes = [...document.querySelectorAll("#messages .message, #live-notice")];
+        let leaks = [], over = null;
+        for (let y = 0; y <= document.documentElement.scrollHeight - innerHeight; y += 7) {
+            scrollTo(0, y);
+            const rects = boxes.map(b => b.getBoundingClientRect());
+            const top = Math.min(...rects.map(r => r.top)), notice = rects[2];
+            for (const button of document.querySelectorAll(".btn-outcome")) {
+                const b = button.getBoundingClientRect();
+                for (let x = Math.max(b.left, notice.left) + 2; x < Math.min(b.right, notice.right); x += 9)
+                    for (let at = Math.max(b.top, top) + 1; at < Math.min(b.bottom, notice.bottom - 1); at += 2) {
+                        if (button.contains(document.elementFromPoint(x, at))) leaks.push([y, x, at]);
+                        if (at > notice.top + 5 && at < notice.bottom - 5) over = [y, x, at];
+                    }
+            }
+        }
+        return [leaks, over]; }""")
+    assert not leaks
+    if where == "list":
+        page.evaluate("y => scrollTo(0, y)", over[0])
+        page.mouse.click(over[1], over[2])
+        page.wait_for_timeout(200)
+        assert not any(_calls(d) for d in deals)
+
+
+@pytest.mark.parametrize("width", [1024, 390])
+def test_without_javascript_a_message_covers_nothing(page, base_url, deal, other, width):  # noqa: F811
+    context = page.context.browser.new_context(
+        base_url=base_url, java_script_enabled=False, storage_state=page.context.storage_state(),
+        viewport={"width": width, "height": 800})
+    plain = context.new_page()
+    plain.goto(CALLS)
+    _row(plain, "Jane Doe").get_by_role("button", name="No answer").click()
+    message = plain.locator("#messages .message").bounding_box()
+    below = plain.locator("p.error").bounding_box()  # "insecure defaults", in tests only
+    assert message["y"] + message["height"] <= below["y"]
+    context.close()
+
+
+def test_the_cards_on_a_phone_survive_a_refresh(page, deal, other):
+    page.set_viewport_size({"width": 390, "height": 844})
+    _open(page, CALLS)
+    _note(page, "Bo Li").fill("Ring after 5")
+    _note(page, "Bo Li").blur()
+    before = _row(page, "Bo Li").bounding_box()
+    update_partner(get_deal(deal)["partner_id"], name="Jane Roe")
+    assert _tick(page) == 200
+    expect(_row(page, "Jane Roe")).to_have_css("display", "grid")
+    assert _row(page, "Bo Li").bounding_box() == before
+    expect(_note(page, "Bo Li")).to_have_value("Ring after 5")

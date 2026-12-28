@@ -28,9 +28,9 @@ as `vX.Y.Z` and `latest`, as documented in the README.
 ### Added
 
 - The board and Today's calls update by themselves within about 20 seconds when
-  an agent or another tab changes something. They wait during a drag, a save, a
-  question or an open menu, while a note has the focus and while text is selected,
-  and say so after a minute. Typed notes, focus and scroll are kept, and a page
+  an agent or another tab changes something. They wait during a save, a question,
+  a drag or an open menu, while a note has the focus and while text is selected.
+  For the last four they say so after a minute. Typed notes, focus and scroll are kept, and a page
   left open for more than eight hours can still save. Signed out, or without an
   answer from the server, the page says it is no longer up to date (#291).
 - A Today page, `/today`: due and overdue follow-ups for deals and leads, the top

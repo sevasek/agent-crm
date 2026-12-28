@@ -91,8 +91,8 @@ Existing exceptions are tracked in #223: `services/deal_tags.py` imports from
   the time and size of the database file and its write-ahead log
   (`change_stamp` in `database.py`), so it sees a commit from any process and
   runs no query. It is read before the page's data, never after. Only children
-  that differ are replaced, and never during a drag, a press, a save, a question,
-  an open menu or in a focused field. Typed text, focus and scroll are put back,
+  that differ from what the server last sent are replaced, and never during a drag,
+  a press, a save, a question, an open menu, a text selection or in a focused field. Typed text, focus and scroll are put back,
   by `data-deal-id`. A check does not extend a session or send a message; signed
   out, or after a minute without an answer, the page says it is out of date.
 - **Bot/script call:** `X-API-Key` → `api.py` (IP allowlist → key + scope

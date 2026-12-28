@@ -363,3 +363,101 @@ def test_a_server_that_is_down_is_mentioned_once_it_stays_down(page, deal, other
     _tick(page)
     expect(text).to_have_count(0)
     expect(_column(page, "contacted")).to_have_count(1)
+
+
+@pytest.mark.parametrize("button, then", [(2, None), (0, "contextmenu"), (0, "pointermove")])
+def test_a_release_the_page_never_hears_of_does_not_stop_the_refresh(page, deal, other, button, then):
+    """A context menu takes it, or it happens outside the window."""
+    _open(page, BOARD)
+    page.evaluate("""([button, then]) => {
+        const card = document.querySelector(".pipeline-column h2");
+        card.dispatchEvent(new PointerEvent("pointerdown", {bubbles: true, button, pointerType: "mouse"}));
+        if (then) card.dispatchEvent(new PointerEvent(then, {bubbles: true, buttons: 0}));
+    }""", [button, then])
+    move_deal(other, "contacted")
+    assert _tick(page) == 200
+    expect(_column(page, "contacted")).to_have_count(1)
+
+
+def _count_redraws(page):
+    page.evaluate("window.redraws = 0; document.addEventListener('crm:redrawn', () => redraws++)")
+
+
+@pytest.mark.parametrize("url", [BOARD, CALLS])
+def test_a_page_that_shows_no_difference_is_not_redrawn(page, deal, url):
+    _open(page, url)
+    _count_redraws(page)
+    create_partner("Not on this page")
+    assert _tick(page) == 200
+    assert _tick(page) == 204
+    assert page.evaluate("redraws") == 0
+
+
+def test_an_outcome_is_not_redrawn_again_and_the_next_click_counts(page, deal, other):
+    _open(page, CALLS)
+    _count_redraws(page)
+    _row(page, "Jane Doe").get_by_role("button", name="No answer").click()
+    expect(_status(page)).to_contain_text("Logged No answer for Jane Doe")
+    assert _tick(page) == 200  # its answer has the version from before it was saved
+    _row(page, "Bo Li").get_by_role("button", name="No answer").click()
+    expect(_status(page)).to_contain_text("Logged No answer for Bo Li")
+    assert page.evaluate("redraws") == 0
+    assert len(_calls(other)) == 1
+
+
+def test_a_cancelled_question_does_not_redraw_the_list(page, deal, other):
+    _open(page, CALLS)
+    _count_redraws(page)
+    _row(page, "Jane Doe").get_by_role("button", name="Won").click()
+    expect(page.get_by_role("dialog")).to_be_visible()
+    create_partner("Not on this page")
+    with page.expect_response(lambda r: _is_check(r.request)):  # it looks at once
+        page.keyboard.press("Escape")
+    page.wait_for_timeout(100)
+    _row(page, "Bo Li").get_by_role("button", name="No answer").click()
+    expect(_status(page)).to_contain_text("Logged No answer for Bo Li")
+    assert page.evaluate("redraws") == 0
+
+
+def test_a_move_on_the_board_is_not_redrawn_again(page, deal, other):
+    _open(page, BOARD)
+    _count_redraws(page)
+    _select(page, deal).select_option("contacted")
+    expect(_status(page)).to_contain_text("to Contacted")
+    assert _tick(page) == 200
+    assert page.evaluate("redraws") == 0
+
+
+def test_selected_text_stays_selected(page, deal, other):
+    _open(page, CALLS)
+    checks = _checks(page)
+    page.evaluate("getSelection().selectAllChildren(document.querySelector('#calls-table .btn-tel'))")
+    mark_lost(other, lost_reason="Not a fit")
+    page.clock.run_for(20_000)
+    page.wait_for_timeout(200)
+    assert checks == [] and page.evaluate("getSelection().toString()") == "555-0100"
+    page.evaluate("getSelection().removeAllRanges()")
+    _tick(page)
+    expect(_row(page, "Bo Li")).to_have_count(0)
+
+
+@pytest.mark.parametrize("then", ["clear", "log"])
+def test_a_note_that_holds_the_list_back_is_mentioned(page, deal, other, then):
+    _open(page, CALLS)
+    _note(page, "Bo Li").fill("Ring after 5")
+    page.evaluate("document.activeElement.blur()")
+    mark_lost(other, lost_reason="Not a fit")
+    _tick(page)
+    notice = page.get_by_text("Bo Li is no longer on this list. Log or clear the note to update it.")
+    expect(notice).to_be_visible()
+    _tick(page)
+    expect(notice).to_have_count(1)
+    if then == "clear":
+        _note(page, "Bo Li").fill("")
+        page.evaluate("document.activeElement.blur()")
+        _tick(page)
+    else:
+        _row(page, "Bo Li").get_by_role("button", name="No answer").click()
+        expect(_status(page)).to_contain_text("Logged No answer for Bo Li")
+    expect(notice).to_have_count(0)
+    expect(_row(page, "Bo Li")).to_have_count(0)

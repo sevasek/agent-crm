@@ -71,7 +71,7 @@ Each call has an outcome button. The first three apply on one tap; Won and Lost 
 - **Won** — the contact became a customer. Asks you to confirm, because it can notify another tool, then moves the deal to the Won stage.
 - **Lost** — the contact is not interested. Asks for a lost reason, then takes the deal off the open board.
 
-The list updates by itself, like the board, but not while you are in a note or have one typed for a deal that has just left the list. If it has just changed when you press an outcome, nothing is logged and a message asks you to press again.
+The list updates by itself, like the board, but not while you are in a note. If a deal leaves the list while you have a note typed for it, the list waits and a line at the top says so: log or clear the note to go on. If it has just changed when you press an outcome, nothing is logged and a message asks you to press again.
 
 ## Messages and undo
 

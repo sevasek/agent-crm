@@ -617,10 +617,31 @@ document.addEventListener("keydown", function (event) {
         return homeless;
     }
 
-    // An action's answer replaces the whole part.
+    // Each column or table as the server last sent it, so that one that has not
+    // changed is left alone. The form token is different every time.
+    function asSent(parts, token) {
+        return parts.map(function (part) {
+            return token ? part.outerHTML.split(token.value).join("") : part.outerHTML;
+        });
+    }
+    function children(root) { return Array.prototype.slice.call(root.children); }
+    function parse(html) { return new DOMParser().parseFromString(html, "text/html"); }
+    var shown = asSent(children(live()), live().querySelector("[name=csrf_token]"));
+
+    // An action's answer replaces the whole part, or some columns of it.
     var replacing = null;
     document.addEventListener("htmx:beforeSwap", function (event) {
-        if (event.detail.shouldSwap && event.detail.target === live()) replacing = remember();
+        if (!event.detail.shouldSwap) return;
+        var answer = parse(event.detail.serverResponse);
+        var fresh = answer.querySelector("[data-live]");
+        var token = answer.querySelector("[name=csrf_token]");
+        if (fresh) shown = asSent(children(fresh), token);
+        answer.querySelectorAll("[hx-swap-oob]").forEach(function (part) {
+            part.removeAttribute("hx-swap-oob");
+            var index = children(live()).findIndex(function (old) { return old.id === part.id; });
+            if (index >= 0) shown[index] = asSent([part], token)[0];
+        });
+        if (event.detail.target === live()) replacing = remember();
     });
     document.addEventListener("htmx:afterSwap", function () {
         if (!replacing) return;
@@ -635,10 +656,9 @@ document.addEventListener("keydown", function (event) {
 
     var request = null;   // the one on its way
     var failures = 0;     // in a row
-    var shown = [];       // each column or table as the server last sent it here
     var saving = false;
-    var pressed = false;  // mouse button or finger down: a click, a drag or a scroll
-    var recheck = false;  // a change was refused or failed, so the page may be out of date
+    var pressed = false;  // main mouse button or finger down: a click, a drag or a scroll
+    var recheck = false;  // look again after the next action: the page may be out of date
 
     var status = document.createElement("div");
     status.setAttribute("role", "status");
@@ -654,7 +674,9 @@ document.addEventListener("keydown", function (event) {
     var tellsOpen = CSS.supports("selector(:open)");
     function busy() {
         var active = document.activeElement;
+        var selected = window.getSelection();
         return document.hidden || saving || pressed || document.querySelector("dialog[open], .sortable-chosen")
+            || !selected.isCollapsed && selected.containsNode(live(), true)
             || live().contains(active) && active.matches(
                 "input, textarea, " + (tellsOpen ? "select:open" : "select"));
     }
@@ -668,22 +690,30 @@ document.addEventListener("keydown", function (event) {
         if (failures >= 3) say("The server does not answer, so this page may be out of date. It is trying again.");
     }
 
+    // The cards or rows in a part. A drag that failed may have left one out of place.
+    function order(part) {
+        return Array.prototype.map.call(part.querySelectorAll("[data-deal-id]"), function (record) {
+            return record.getAttribute("data-deal-id");
+        }).join();
+    }
+
+    // Returns what the notice line should say.
     function redraw(html) {
-        if (busy()) return;  // the next check asks again
-        var fresh = new DOMParser().parseFromString(html, "text/html").querySelector("[data-live]");
+        if (busy()) return status.textContent;  // the next check asks again
+        var fresh = parse(html).querySelector("[data-live]");
         if (!fresh) throw new Error("not this page");
         var kept = remember();
-        if (kept.typed.some(function (place) { return !find(place, fresh); })) return;
-        // Only what differs is replaced. The form token differs every time.
-        var token = fresh.querySelector("[name=csrf_token]");
-        var parts = Array.prototype.slice.call(fresh.children);
-        var sent = parts.map(function (part) {
-            return token ? part.outerHTML.split(token.value).join("") : part.outerHTML;
-        });
+        var homeless = kept.typed.find(function (place) { return !find(place, fresh); });
+        if (homeless) {
+            recheck = true;
+            return homeless.name + " is no longer on this list. Log or clear the note to update it.";
+        }
+        var parts = children(fresh);
+        var sent = asSent(parts, fresh.querySelector("[name=csrf_token]"));
         var changed = false;
         parts.forEach(function (part, index) {
             var old = kept.root.children[index];
-            if (old && sent[index] === shown[index]) return;
+            if (old && sent[index] === shown[index] && order(old) === order(part)) return;
             if (old) old.replaceWith(part); else kept.root.append(part);
             window.htmx.process(part);
             changed = true;
@@ -693,6 +723,7 @@ document.addEventListener("keydown", function (event) {
         shown = sent;
         restore(kept);
         if (changed) document.dispatchEvent(new CustomEvent("crm:redrawn"));
+        return "";
     }
 
     function check() {
@@ -717,9 +748,9 @@ document.addEventListener("keydown", function (event) {
                 shown = [];
                 return;
             }
-            if (html) redraw(html);  // empty: nothing has changed
+            var notice = html && redraw(html);  // empty: nothing has changed
             failures = 0;
-            say("");
+            say(notice);
         }).catch(function () {
             if (mine.signal.aborted) return;
             request = null;
@@ -738,17 +769,20 @@ document.addEventListener("keydown", function (event) {
     document.addEventListener("crm:put-back", function () { recheck = true; });
     document.addEventListener("crm:saving", function (event) {
         saving = event.detail;
-        stop();      // its answer may be older than the change
-        shown = [];  // the change redraws a part itself
+        stop();  // its answer may be older than the change
         if (saving || !recheck) return;
         recheck = false;
         check();
     });
     // Touch has its own events: a scroll by finger ends its pointer events early.
-    ["pointerdown", "pointerup", "pointercancel", "touchstart", "touchend", "touchcancel"].forEach(function (name) {
+    // A context menu takes the release, so the page may never hear of that.
+    ["pointerdown", "pointermove", "pointerup", "pointercancel", "contextmenu",
+        "touchstart", "touchend", "touchcancel"].forEach(function (name) {
         document.addEventListener(name, function (event) {
             if (event.pointerType === "touch") return;
-            pressed = event.touches ? event.touches.length > 0 : name === "pointerdown";
+            if (event.touches) pressed = event.touches.length > 0;
+            else if (name === "pointermove") pressed = pressed && event.buttons > 0;
+            else pressed = name === "pointerdown" && event.button === 0;
         }, { capture: true, passive: true });
     });
 })();

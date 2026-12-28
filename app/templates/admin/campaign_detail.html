@@ -138,7 +138,7 @@
 </p>
 {% if targets %}
 <div class="table-scroll">
-<table class="table-num">
+<table class="cards table-num">
     <tr>
         <th>Target</th>
         <th>Actual</th>
@@ -160,23 +160,23 @@
     {% set actual_rate = row.actual_rate if row.actual_rate is mapping else {} %}
     <tr>
         <td>{{ label }} <span class="muted">({{ cell(row.target, key == 'won_value') }})</span></td>
-        <td>{{ cell(row.actual, key == 'won_value') }}</td>
-        <td>{{ cell(row.remaining, key == 'won_value') }}</td>
-        <td>{{ pct_cell(row.percent_complete) }}</td>
-        <td>{{ cell(required.get('week'), key == 'won_value') }}</td>
-        <td>{{ cell(required.get('month'), key == 'won_value') }}</td>
-        <td>{{ cell(required.get('year'), key == 'won_value') }}</td>
-        <td>{{ cell(actual_rate.get('week'), key == 'won_value') }}</td>
-        <td>{{ cell(actual_rate.get('month'), key == 'won_value') }}</td>
-        <td>{{ cell(actual_rate.get('year'), key == 'won_value') }}</td>
-        <td>
+        <td data-label="Actual">{{ cell(row.actual, key == 'won_value') }}</td>
+        <td data-label="Remaining">{{ cell(row.remaining, key == 'won_value') }}</td>
+        <td data-label="% complete">{{ pct_cell(row.percent_complete) }}</td>
+        <td data-label="Required / week">{{ cell(required.get('week'), key == 'won_value') }}</td>
+        <td data-label="Required / month">{{ cell(required.get('month'), key == 'won_value') }}</td>
+        <td data-label="Required / year">{{ cell(required.get('year'), key == 'won_value') }}</td>
+        <td data-label="Actual / week">{{ cell(actual_rate.get('week'), key == 'won_value') }}</td>
+        <td data-label="Actual / month">{{ cell(actual_rate.get('month'), key == 'won_value') }}</td>
+        <td data-label="Actual / year">{{ cell(actual_rate.get('year'), key == 'won_value') }}</td>
+        <td data-label="Pace">
             {% if row.status %}
             <span class="pill pill-pace pill-pace-{{ row.status|replace('_', '-') }}"{% if row.status_inputs %} title="percent complete = {{ row.status_inputs.percent_complete }}, time elapsed = {{ row.status_inputs.percent_elapsed }}"{% endif %}>{{ pace_labels.get(row.status, row.status) }}</span>
             {% else %}
             <span class="muted">—</span>
             {% endif %}
         </td>
-        <td>{{ cell(row.projection, key == 'won_value') }}</td>
+        <td data-label="Projected">{{ cell(row.projection, key == 'won_value') }}</td>
     </tr>
     {% endif %}
     {% endfor %}
@@ -257,7 +257,7 @@
 <p class="muted">No deals carry {{ campaign.tag }} yet. Add that tag on a lead or a deal.</p>
 {% else %}
 <div class="table-scroll">
-<table>
+<table class="cards">
     <tr><th>Name</th><th>Type</th><th>Stage</th><th>Outcome</th><th class="num">Value</th><th></th></tr>
     {% for deal in deals %}
     <tr>
@@ -268,10 +268,10 @@
             <a href="/crm/deals/{{ deal.id }}">{{ deal.display_name }}</a>
             {% endif %}
         </td>
-        <td>{% set record = deal %}{% include "admin/_record_badges.html" %}</td>
-        <td><span class="pill pill-stage">{{ deal.stage|stage_label }}</span></td>
-        <td>{{ deal.outcome }}</td>
-        <td class="num">{% if deal.value_estimate %}{{ deal.value_estimate|money }}{% endif %}</td>
+        <td data-label="Type">{% set record = deal %}{% include "admin/_record_badges.html" %}</td>
+        <td data-label="Stage"><span class="pill pill-stage">{{ deal.stage|stage_label }}</span></td>
+        <td data-label="Outcome">{{ deal.outcome }}</td>
+        <td data-label="Value" class="num">{% if deal.value_estimate %}{{ deal.value_estimate|money }}{% endif %}</td>
         <td>
             {% if deal.type == 'opportunity' and deal.active and deal.partner_id and deal.service_id %}
             <a href="/actions/deals/{{ deal.id }}/call">Call</a>

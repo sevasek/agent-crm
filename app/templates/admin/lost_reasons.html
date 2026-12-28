@@ -7,14 +7,14 @@
 <p class="muted">A reason a lead or deal can be marked lost. A disqualification is reported as disqualified, not as a sales loss.</p>
 <a class="btn" href="/definitions/lost-reasons/new">+ New lost reason</a>
 <div class="table-scroll">
-<table>
+<table class="cards">
     <tr><th>Name</th><th>Triggers nurture</th><th>Disqualification</th><th>Active</th><th></th></tr>
     {% for r in reasons %}
     <tr>
         <td>{{ r.name }}</td>
-        <td>{{ "yes" if r.triggers_nurture else "no" }}</td>
-        <td>{{ "yes" if r.is_disqualification else "no" }}</td>
-        <td>{{ "yes" if r.active else "no" }}</td>
+        <td data-label="Triggers nurture">{{ "yes" if r.triggers_nurture else "no" }}</td>
+        <td data-label="Disqualification">{{ "yes" if r.is_disqualification else "no" }}</td>
+        <td data-label="Active">{{ "yes" if r.active else "no" }}</td>
         <td><a href="/definitions/lost-reasons/{{ r.id }}/edit" aria-label="Edit {{ r.name }}">Edit</a></td>
     </tr>
     {% else %}

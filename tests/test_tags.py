@@ -164,7 +164,7 @@ def test_tags_page_lists_definitions(logged_in_client, db):
     define_tag("missing:bond", description="Bond not paid yet", color="yellow", set_color=True)
     html = logged_in_client.get("/definitions/tags").text
     assert 'href="/definitions/tags" aria-current="page"' in html
-    assert "missing:bond" in html and "<td>Bond not paid yet</td>" in html
+    assert "missing:bond" in html and ">Bond not paid yet</td>" in html
     html = logged_in_client.get("/definitions/tags/missing:bond/edit").text
     assert 'value="Bond not paid yet"' in html
     assert '<option value="yellow" selected>Yellow</option>' in html

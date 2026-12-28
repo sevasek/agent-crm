@@ -11,7 +11,7 @@
     <input type="hidden" name="order">
 </form>
 <div class="table-scroll">
-<table>
+<table class="cards">
     <thead><tr><th>Order</th><th>Label</th><th>Key</th><th>Used for</th><th></th></tr></thead>
     <tbody id="stage-rows">
     {% for s in stages %}
@@ -24,9 +24,9 @@
                 <button type="submit" name="direction" value="down" class="btn-secondary" aria-label="Move {{ s.label }} down" {% if loop.last %}disabled{% endif %}>&darr;</button>
             </form>
         </td>
-        <td>{{ s.label }}</td>
-        <td><code>{{ s.key }}</code></td>
-        <td>{% for flag, text in (("is_default", "Default for new deals"), ("is_qualified_pool", "Call queue"), ("triggers_nurture", "Nurture"), ("is_won", "Won"), ("is_lost", "Lost")) if s[flag] %}{{ text }}{% if not loop.last %}, {% endif %}{% else %}<span class="muted">—</span>{% endfor %}</td>
+        <td data-label="Label">{{ s.label }}</td>
+        <td data-label="Key"><code>{{ s.key }}</code></td>
+        <td data-label="Used for">{% for flag, text in (("is_default", "Default for new deals"), ("is_qualified_pool", "Call queue"), ("triggers_nurture", "Nurture"), ("is_won", "Won"), ("is_lost", "Lost")) if s[flag] %}{{ text }}{% if not loop.last %}, {% endif %}{% else %}<span class="muted">—</span>{% endfor %}</td>
         <td><a href="/definitions/stages/{{ s.key }}/edit" aria-label="Edit {{ s.label }}">Edit</a></td>
     </tr>
     {% endfor %}

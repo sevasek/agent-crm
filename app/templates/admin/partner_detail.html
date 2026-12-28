@@ -104,14 +104,14 @@
 
 {% if leads %}
 <h2>Leads</h2>
-<div class="table-scroll"><table>
+<div class="table-scroll"><table class="cards">
     <tr><th>Lead</th><th>Service</th><th>Stage</th><th>Next action</th></tr>
     {% for l in leads %}
     <tr>
         <td><a href="/crm/leads/{{ l.id }}">{{ l.company_name or l.contact_name or l.name or ("Lead #" ~ l.id) }}</a></td>
-        <td>{{ l.service_name or "" }}</td>
-        <td><span class="pill pill-stage">{{ l.stage|stage_label }}</span></td>
-        <td>{{ l.next_action or "" }}{% if l.next_action_date %} <span class="muted">{{ l.next_action_date|day }}</span>{% endif %}</td>
+        <td data-label="Service">{{ l.service_name or "" }}</td>
+        <td data-label="Stage"><span class="pill pill-stage">{{ l.stage|stage_label }}</span></td>
+        <td data-label="Next action">{{ l.next_action or "" }}{% if l.next_action_date %} <span class="muted">{{ l.next_action_date|day }}</span>{% endif %}</td>
     </tr>
     {% endfor %}
 </table></div>
@@ -133,12 +133,12 @@
 
 {% if partner.is_company and children %}
 <h2 id="people">People in this {{ org_words(request).lower }}</h2>
-<div class="table-scroll"><table>
+<div class="table-scroll"><table class="cards">
     <tr><th>Name</th><th>Title</th><th>Email</th><th>Deals</th></tr>
     {% for c in children %}
     <tr>
-        <td><a href="/contacts/partners/{{ c.id }}">{{ c.name }}</a></td><td>{{ c.title or "" }}</td><td>{% if c.email %}<a href="mailto:{{ c.email }}">{{ c.email }}</a>{% endif %}</td>
-        <td>
+        <td><a href="/contacts/partners/{{ c.id }}">{{ c.name }}</a></td><td data-label="Title">{{ c.title or "" }}</td><td data-label="Email">{% if c.email %}<a href="mailto:{{ c.email }}">{{ c.email }}</a>{% endif %}</td>
+        <td data-label="Deals">
             {% for d in people_deals.get(c.id, []) %}
             <a href="/crm/deals/{{ d.id }}">{% if d.card_title %}{{ d.card_title }} · {% endif %}{{ d.service_name }}</a> <span class="pill pill-stage">{{ d.stage|stage_label }}</span>{% if not loop.last %} · {% endif %}
             {% else %}<span class="muted">—</span>{% endfor %}
@@ -161,15 +161,15 @@
 <h2 id="intel">Intel</h2>
 <p class="muted">Timestamped readings for this partner. A new reading is kept alongside the older ones. Company metric fit rules use a company partner. When the partner is a person, they use the parent company.</p>
 {% if latest_metrics %}
-<div class="table-scroll"><table>
+<div class="table-scroll"><table class="cards">
     <tr><th>Metric</th><th>Value</th><th>Note</th><th>Source</th><th>Captured</th></tr>
     {% for m in latest_metrics %}
     <tr>
         <td>{{ m.metric_key }}</td>
-        <td>{% if m.numeric_value is not none %}{{ m.numeric_value }}{% endif %}</td>
-        <td>{{ m.text_value or "" }}</td>
-        <td>{{ m.source }}</td>
-        <td>{{ captured(m.captured_at) }}</td>
+        <td data-label="Value">{% if m.numeric_value is not none %}{{ m.numeric_value }}{% endif %}</td>
+        <td data-label="Note">{{ m.text_value or "" }}</td>
+        <td data-label="Source">{{ m.source }}</td>
+        <td data-label="Captured">{{ captured(m.captured_at) }}</td>
     </tr>
     {% endfor %}
 </table></div>
@@ -178,15 +178,15 @@
 {% endif %}
 {% if metric_history|length > latest_metrics|length %}
 <h3>Recent history</h3>
-<div class="table-scroll"><table>
+<div class="table-scroll"><table class="cards">
     <tr><th>Metric</th><th>Value</th><th>Note</th><th>Source</th><th>Captured</th></tr>
     {% for m in metric_history %}
     <tr>
         <td>{{ m.metric_key }}</td>
-        <td>{% if m.numeric_value is not none %}{{ m.numeric_value }}{% endif %}</td>
-        <td>{{ m.text_value or "" }}</td>
-        <td>{{ m.source }}</td>
-        <td>{{ captured(m.captured_at) }}</td>
+        <td data-label="Value">{% if m.numeric_value is not none %}{{ m.numeric_value }}{% endif %}</td>
+        <td data-label="Note">{{ m.text_value or "" }}</td>
+        <td data-label="Source">{{ m.source }}</td>
+        <td data-label="Captured">{{ captured(m.captured_at) }}</td>
     </tr>
     {% endfor %}
 </table></div>
@@ -222,15 +222,15 @@
 {% if company and company_latest_metrics %}
 <h3>Intel on <a href="/contacts/partners/{{ company.id }}">{{ company.name }}</a></h3>
 <p class="muted">Fit rules for this person use these readings.</p>
-<div class="table-scroll"><table>
+<div class="table-scroll"><table class="cards">
     <tr><th>Metric</th><th>Value</th><th>Note</th><th>Source</th><th>Captured</th></tr>
     {% for m in company_latest_metrics %}
     <tr>
         <td>{{ m.metric_key }}</td>
-        <td>{% if m.numeric_value is not none %}{{ m.numeric_value }}{% endif %}</td>
-        <td>{{ m.text_value or "" }}</td>
-        <td>{{ m.source }}</td>
-        <td>{{ captured(m.captured_at) }}</td>
+        <td data-label="Value">{% if m.numeric_value is not none %}{{ m.numeric_value }}{% endif %}</td>
+        <td data-label="Note">{{ m.text_value or "" }}</td>
+        <td data-label="Source">{{ m.source }}</td>
+        <td data-label="Captured">{{ captured(m.captured_at) }}</td>
     </tr>
     {% endfor %}
 </table></div>

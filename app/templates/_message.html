@@ -1,0 +1,12 @@
+{# One message. `m` is {"text", "level", "undo"}. Also the <template> app.js copies for in-page updates. #}
+<div class="message message-{{ m.level }}">
+    <p class="message-text">{{ m.text }}</p>
+    {% if m.undo %}
+    <form class="message-undo" method="post" action="/crm/deals/undo">
+        <input type="hidden" name="csrf_token" value="{{ request.state.csrf_token }}">
+        <input type="hidden" name="token" value="{{ m.undo }}">
+        <button type="submit" class="btn-secondary">Undo</button>
+    </form>
+    {% endif %}
+    <button type="button" class="message-dismiss" aria-label="Dismiss message" hidden>&times;</button>
+</div>

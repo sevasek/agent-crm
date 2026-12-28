@@ -679,10 +679,12 @@ def _run(automation_row, deal, stage_key):
             )
 
 
-def apply_stage_automations(deal: dict, old_stage: str, new_stage: str) -> None:
-    """Run enabled automations for ``new_stage``. Never raises."""
+def apply_stage_automations(deal: dict, old_stage: str, new_stage: str) -> bool:
+    """Run enabled automations for ``new_stage``. Never raises.
+
+    True when at least one matched the deal and was run."""
     if not deal or not new_stage or old_stage == new_stage:
-        return
+        return False
     try:
         with get_db() as db:
             rows = db.execute(
@@ -693,10 +695,12 @@ def apply_stage_automations(deal: dict, old_stage: str, new_stage: str) -> None:
             ).fetchall()
     except Exception:
         logger.exception("stage automations could not be loaded for deal %s", deal.get("id"))
-        return
+        return False
+    ran = False
     for row in rows:
         if not _matches(row, deal):
             continue
+        ran = True
         try:
             _run(row, deal, new_stage)
         except Exception:
@@ -705,3 +709,4 @@ def apply_stage_automations(deal: dict, old_stage: str, new_stage: str) -> None:
                 row["id"],
                 deal.get("id"),
             )
+    return ran

@@ -69,6 +69,8 @@ def test_campaign_pages_archive_flow(logged_in_client):
     assert get_campaign(campaign["id"])["status"] == "archived"
     assert not get_deal(untouched)["active"] and get_deal(worked)["active"]
 
+    said = logged_in_client.get(resp.headers["location"]).text  # shows the message, once
+    assert "Archived the campaign Spring push. Marked 1 untouched as lost." in said
     listing = logged_in_client.get("/crm/campaigns")
     assert "Spring push" not in listing.text
     assert "Show archived (1)" in listing.text

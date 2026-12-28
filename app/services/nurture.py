@@ -20,6 +20,10 @@ SKIPPED = "skipped"
 FAILED = "failed"
 
 
+def is_configured() -> bool:
+    return bool((os.getenv("NURTURE_WEBHOOK_URL") or "").strip())
+
+
 def enroll_partner_in_nurture(partner: dict, service: dict, deal_id: int = None,
                               deal: dict = None, lost_reason: str = None) -> tuple[str, str]:
     """POST the partner (or lead contact) to NURTURE_WEBHOOK_URL.

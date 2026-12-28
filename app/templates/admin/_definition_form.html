@@ -2,12 +2,14 @@
 {# The page to add or edit one definition (a service, stage, offer, ...). Each
    <kind>_form.html fills `fields`, and puts what else can be done with a saved
    one, such as deleting it, in `after`. #}
-{% block title %}{{ "Edit" if item else "New" }} {{ noun }} — crm{% endblock %}
+{% block title %}{{ "Edit" if item else "New" }} {{ noun }}{% if item %}: {{ item.name or item.label or item.tag or item|icp_label }}{% endif %}{% endblock %}
 {% block content %}
 <h1>{{ "Edit" if item else "New" }} {{ noun }}</h1>
 {% if error %}<p class="error" id="form-error" role="alert">{{ error }}</p>{% endif %}
 {% block before %}{% endblock %}
-<form method="post" action="{{ item_url ~ '/edit' if item else list_url ~ '/new' }}">
+<form method="post" action="{{ item_url ~ '/edit' if item else list_url ~ '/new' }}"
+      {# An error from another form on the page, such as Delete, leaves nothing typed here. #}
+      data-warn-unsaved{% if error and request.url.path.endswith(('/edit', '/new')) %}="rejected"{% endif %}>
     <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
     {% block fields %}{% endblock %}
     <button type="submit">Save</button>

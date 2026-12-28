@@ -97,6 +97,10 @@ function unsavedText(submitted) {
     function edited(form) {
         if (form.getAttribute("data-warn-unsaved") === "rejected") return true;
         return Array.prototype.some.call(form.elements, function (el) {
+            if (el.type === "checkbox" || el.type === "radio") return el.checked !== el.defaultChecked;
+            if (el.multiple && el.options) {
+                return Array.prototype.some.call(el.options, function (o) { return o.selected !== o.defaultSelected; });
+            }
             if (el.tagName !== "SELECT") return "defaultValue" in el && el.value !== el.defaultValue;
             var saved = Array.prototype.filter.call(el.options, function (o) { return o.defaultSelected; }).pop();
             return el.selectedIndex !== (saved ? saved.index : 0);

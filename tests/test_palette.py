@@ -115,3 +115,10 @@ def test_colours_come_from_the_tokens():
     defined = set(re.findall(r"(--[\w-]+):", code)) | inline
     used = {v for v in re.findall(r"var\((--[\w-]+)", code) if not v.startswith("--pico-")}
     assert used <= defined, used - defined
+
+
+def test_the_tab_icon_uses_the_palette():
+    """A static SVG can't read the tokens, so it holds their hex."""
+    icon = (Path(__file__).resolve().parents[1] / "app" / "static" / "favicon.svg").read_text()
+    assert re.findall(r"#[0-9a-f]{6}", icon) == [
+        _hex(TOKENS[name][mode]) for mode in ("light", "dark") for name in ("accent", "on-accent")]

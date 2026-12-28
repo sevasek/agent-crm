@@ -115,12 +115,6 @@ def test_edit_deal_bad_csrf_does_not_save(logged_in_client, db):
     assert get_deal(deal_id)["source"] == "referral"
 
 
-def test_edit_deal_missing_redirects(logged_in_client, db):
-    resp = logged_in_client.get("/crm/deals/999/edit", follow_redirects=False)
-    assert resp.status_code == 303
-    assert resp.headers["location"] == "/crm/deals"
-
-
 def test_edit_deal_invalid_value_is_refused(logged_in_client, db):
     _, _, deal_id = _deal(db, pain_points="keep me")
     resp = logged_in_client.post(

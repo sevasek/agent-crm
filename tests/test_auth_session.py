@@ -224,7 +224,7 @@ def test_login_rejects_unsafe_return_to(client, next_url):
         "csrf_token": generate_csrf_token(), "next": next_url,
     }, follow_redirects=False)
     assert resp.status_code == 303
-    assert resp.headers["location"] == "/contacts/partners"
+    assert resp.headers["location"] == "/today"
 
 
 def test_login_keeps_encoded_query_in_return_to(client):

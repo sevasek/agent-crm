@@ -421,7 +421,32 @@ a.pill-tag:hover, .pill-tag-on { background: var(--structure-strong); color: var
     .partner-columns { display: grid; grid-template: auto 1fr / minmax(0, 3fr) minmax(0, 2fr); column-gap: 2.5rem; }
     .partner-activity { grid-area: 1 / 2 / 3 / 3; }
 }
-@media (max-width: 40rem) { .partner-page.container.container-wide { padding: 1rem; } }
+@media (max-width: 40rem) { :is(.partner-page, .today-page).container.container-wide { padding: 1rem; } }
+/* Today: follow-ups first, with the other three lists beside them on wide screens. */
+.today-page h1, .today-page h1 + p { margin-bottom: 0; }
+.today-page h2 { margin: 1.25rem 0 0.25rem; }
+.today-page h2 .muted { font-size: 0.85rem; font-weight: 400; }
+.today-columns > * { min-width: 0; }
+.today-list { margin: 0; padding: 0; }
+.today-list li {
+    display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem 0.75rem;
+    list-style: none; margin: 0; padding: 0.6rem 0; border-bottom: 1px solid var(--border);
+}
+.today-item { flex: 1 1 14rem; min-width: 0; overflow-wrap: anywhere; }
+.today-item time { white-space: nowrap; }
+.today-list .error { flex: 1 0 100%; margin: 0; }
+/* An agent's note can be pages long. The whole text is on the record and on Activity. */
+.today-page .activity-text {
+    display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3;
+    overflow: hidden; overflow-wrap: anywhere;
+}
+.today-page .activity-source { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.today-list form { display: flex; gap: 0.4rem; margin: 0; }
+.today-list :is(input, button) { width: auto; margin: 0; }
+.today-more { display: flex; flex-wrap: wrap; gap: 0.25rem 1.25rem; margin: 0.6rem 0 0; }
+@media (min-width: 64rem) {
+    .today-columns { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); column-gap: 2.5rem; }
+}
 .deal-card-top { display: flex; flex-wrap: wrap; gap: 0.5rem 1rem; align-items: start; justify-content: space-between; }
 .deal-card-top > div { flex: 1 1 14rem; min-width: 0; overflow-wrap: anywhere; }
 .deal-card-top select { width: auto; margin: 0; }

@@ -3,7 +3,8 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>{% block title %}crm{% endblock %}</title>
+    <title>{% block title %}{% endblock %} — agent-crm</title>
+    <link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
     <link rel="stylesheet" href="/static/vendor/pico.min.css">
     <link rel="stylesheet" href="/static/vendor/tom-select.min.css">
     <link rel="stylesheet" href="/static/style.css">
@@ -17,6 +18,7 @@
     {%- endmacro %}
     {% if user %}
     <nav class="topnav app-nav" aria-label="Main">
+        {{- nav_link("/today", "Today") }}
         {{- nav_link("/actions/calls", "Calls", ("/actions/",)) }}
         {{- nav_link("/crm/leads", "Leads") }}
         {{- nav_link("/crm/pipeline", "Pipeline", ("/crm/deals",)) }}

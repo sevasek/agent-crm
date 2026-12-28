@@ -319,10 +319,10 @@ def test_admin_bookmark_redirects_to_flat_path(client):
     assert resp.headers["location"] == "/contacts/partners"
 
 
-def test_admin_root_redirects_to_partners(client):
+def test_admin_root_redirects_to_the_landing_page(client):
     resp = client.get("/admin", follow_redirects=False)
     assert resp.status_code == 307
-    assert resp.headers["location"] == "/contacts/partners"
+    assert resp.headers["location"] == "/today"
 
 
 def test_admin_redirect_keeps_query_string(client):
@@ -334,14 +334,14 @@ def test_admin_redirect_keeps_query_string(client):
 def test_admin_redirect_rejects_protocol_relative_target(client):
     from app.main import compat_admin_redirect_target
 
-    assert compat_admin_redirect_target("/evil.example") == "/contacts/partners"
-    assert compat_admin_redirect_target("//evil.example") == "/contacts/partners"
-    assert compat_admin_redirect_target("https://evil.example") == "/contacts/partners"
+    assert compat_admin_redirect_target("/evil.example") == "/today"
+    assert compat_admin_redirect_target("//evil.example") == "/today"
+    assert compat_admin_redirect_target("https://evil.example") == "/today"
     assert compat_admin_redirect_target("deals") == "/crm/deals"
     assert compat_admin_redirect_target("deals", "due=1") == "/crm/deals?due=1"
     assert compat_admin_redirect_target("calls") == "/actions/calls"
 
     resp = client.get("/admin//evil.example", follow_redirects=False)
     assert resp.status_code == 307
-    assert resp.headers["location"] == "/contacts/partners"
+    assert resp.headers["location"] == "/today"
     assert not resp.headers["location"].startswith("//")

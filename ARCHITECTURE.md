@@ -37,10 +37,11 @@ One process, one sqlite database. No queue, no second service.
 | `services/actor.py` | Who is making the current change (user, API key or system). `services/activities.py`, the only writer of activities, stamps it on each one |
 | `services/api_keys.py` | Per-user API keys and their scope (`read` < `write` < `admin`) |
 | `scripts/crm.py` | `crm` CLI: stdlib-only client that builds its commands from `GET /api/v1/openapi.json` and calls `/api/v1` (no endpoint list of its own; `docs/CLI.md`) |
-| `scripts/ci.sh`, `.github/scripts/` | Pre-merge checks. `ci.sh` runs them all at once locally; `ci.yml` runs the same scripts on GitHub |
+| `scripts/ci.sh`, `.github/scripts/` | Pre-merge checks. `ci.sh` runs them all at once locally; `ci.yml` runs the same scripts on GitHub. `tests/conftest.py` stops a run with browser tests at once if `TMPDIR` is too long for a system Chromium |
 | `scripts/cd.sh` | Deploying, status and rollback of the live instance over SSH (`docs/DEPLOY.md`). Server address in `~/.secrets/`, rollback target in the server checkout's git config |
 | `app/services/*` | All business rules: partners, deals, leads, stages, campaigns, scoring |
 | `app/services/search.py`, `matching.py` | The bar's search (`/search`), and the one matching rule it shares with the partner and lead lists |
+| `app/services/staleness.py` | Follow-ups: what is due, and completing or moving one (`change_follow_up`, which refuses if the next action is not the one the person saw, or the record is no longer open). "Today" in the installed timezone |
 | `app/services/board.py` | The pipeline board: its filters, column totals, and where a card dropped on a filtered board goes |
 | `app/database.py` | Schema and numbered migrations (`PRAGMA user_version`) |
 
@@ -70,6 +71,13 @@ Existing exceptions are tracked in #223: `services/deal_tags.py` imports from
   (`check_expired_form`). That page carries a new token, so it is shown only when
   Origin or Referer names this host and no field is a secret (password, API key,
   webhook address). Any other form gets a message, and its route refuses it.
+- **Errors in a browser:** `main.py` answers an unknown address with
+  `not_found.html` and a crash with `server_error.html`, for requests that accept
+  HTML and are not htmx or `/api`. A route whose record is missing returns
+  `not_found_page()` (`admin.py`). The server-error page must not read the
+  database, so neither may `base.html`.
+- **Page titles:** a page's `title` block holds only its own part, naming the
+  record if it shows one. `base.html` adds the product name.
 - **Definitions pages:** a list of plain rows, and one form page per record that
   extends `admin/_definition_form.html` (`_definition_form()` in `admin.py`).
 - **Saving a deal in the web UI:** both deal forms post what they first showed

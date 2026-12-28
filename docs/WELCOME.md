@@ -6,6 +6,8 @@ links to the section about the thing it shows you.
 
 <!-- GENERATED:HELP-INDEX:START -->
 - [Getting around](#getting-around)
+- [Today](#today)
+- [Tasks](#tasks)
 - [Partners](#partners)
 - [Leads](#leads)
 - [Deals](#deals)
@@ -27,14 +29,28 @@ links to the section about the thing it shows you.
 
 ## Getting around
 
-The same bar is at the top of every page: Calls, Leads, Pipeline, Contacts,
-Campaigns and Settings. Pipeline shows your deals as a board; the Board and
+The same bar is at the top of every page: Today, Calls, Leads, Pipeline, Contacts,
+Campaigns and Settings. Today is where you start: follow-ups that are due, who to
+call, open tasks, and what your agents did. Pipeline shows your deals as a board; the Board and
 List buttons there switch between that and the deals list. What you set up
 once, such as services, stages and tags, is in the second menu under
 Settings.
 
 The search box in the bar finds people, companies, leads, deals and campaigns
 by name, email or phone number. Press `/` to go to it.
+
+## Today
+
+Today is the first page after you sign in: the follow-ups that are due, the
+first few people to call, the tasks that are still open, and what your agents
+logged since yesterday. Mark a follow-up as done, or move it to another date,
+without leaving the page.
+
+## Tasks
+
+A delegated task is a piece of work on one deal that is handed to a person or
+an agent, such as "Prepare the quote". An agent or an automation creates it,
+and it stays open until it is marked done or cancelled.
 
 ## Partners
 

@@ -25,7 +25,7 @@ SECRET_KEY = os.getenv("SECRET_KEY", "dev-secret-change-in-prod")
 # browser still sends it. Untimed cookies from before this change fail loads.
 SESSION_MAX_AGE = 60 * 60 * 24 * 30
 SESSION_COOKIE_NAME = "session"
-DEFAULT_LANDING = "/contacts/partners"
+DEFAULT_LANDING = "/today"
 HOST_SESSION_COOKIE_NAME = "__Host-session"
 
 
@@ -111,7 +111,9 @@ def get_current_user(request: Request):
                 # "log out everywhere" revoke it immediately instead.
                 if row and data.get("sv") == row["session_version"]:
                     identify(USER, row["id"], row["name"] or row["email"])
-                    return dict(row)
+                    # Kept for the server-error page, which must not read the database.
+                    request.state.user = dict(row)
+                    return request.state.user
     except Exception:
         pass
     return None
@@ -243,7 +245,7 @@ async def logout(request: Request, csrf_token: str = Form("")):
     if not validate_csrf_token(csrf_token, get_session_cookie(request)):
         from app.routers.messages import flash
         flash(request, "This page had expired, so you are still signed in. Please try again.", "error")
-        return RedirectResponse("/contacts/partners", status_code=303)
+        return RedirectResponse(DEFAULT_LANDING, status_code=303)
     response = RedirectResponse("/auth/login", status_code=303)
     clear_session_cookie(response)
     return response

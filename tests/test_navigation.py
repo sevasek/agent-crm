@@ -13,7 +13,7 @@ from app.services.deals import create_deal, mark_lost
 from app.services.lead_records import convert_lead, create_lead
 from app.services.partners import create_partner
 
-MAIN = ["/actions/calls", "/crm/leads", "/crm/pipeline", "/contacts/partners",
+MAIN = ["/today", "/actions/calls", "/crm/leads", "/crm/pipeline", "/contacts/partners",
         "/crm/campaigns", "/settings"]
 SETTINGS = ["/settings", "/activity", *(f"/definitions/{p}" for p in (
     "services", "stages", "deal-fields", "automations", "tags", "lost-reasons", "offers", "icp"))]
@@ -26,6 +26,7 @@ def _nav(html, label):
 
 @pytest.mark.parametrize("path, current", [
     *((p, (p, "page")) for p in MAIN),
+    ("/today/tasks", ("/today", "true")),
     ("/crm/deals", ("/crm/pipeline", "true")),
     ("/crm/deals/new", ("/crm/pipeline", "true")),
     ("/crm/leads/new", ("/crm/leads", "true")),

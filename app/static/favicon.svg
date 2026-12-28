@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
+  <!-- A pipeline board. Colours are the hex of the accent and on-accent tokens in style.css, light then dark. -->
+  <style>
+    .tile { fill: #2e5da7 } .column { fill: #ffffff }
+    @media (prefers-color-scheme: dark) { .tile { fill: #7fabef } .column { fill: #16151a } }
+  </style>
+  <rect class="tile" width="32" height="32" rx="7"/>
+  <rect class="column" x="7" y="7" width="5" height="18" rx="1.5"/>
+  <rect class="column" x="13.5" y="7" width="5" height="12" rx="1.5"/>
+  <rect class="column" x="20" y="7" width="5" height="7" rx="1.5"/>
+</svg>

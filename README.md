@@ -326,6 +326,8 @@ Chromium for the browser tests (a system `chromium`, or
 network access, and [`uv`](https://docs.astral.sh/uv/) or `python3.12`. Its own
 Python 3.12 venv, downloads and logs go in `.ci/` (gitignored). It prints a
 pass/fail line per check and the commit it ran on, and exits non-zero on a failure.
+Keep `TMPDIR` to 42 characters or fewer: a system `chromium` can't start in a longer
+path, so the run stops with a message that says so.
 
 ## Support and security
 

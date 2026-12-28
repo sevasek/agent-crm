@@ -12,7 +12,7 @@ from app.services.auth import generate_csrf_token
 from app.services.catalog import create_service
 from app.services.deal_fields import define_field
 from app.services.deal_tags import define_tag, list_tag_definitions
-from app.services.deals import create_deal, get_deal, mark_lost, set_deal_stage
+from app.services.deals import create_deal, get_deal, mark_lost, set_deal_stage, update_deal_fields
 from app.services.lead_records import create_lead
 from app.services.lost_reasons import create_lost_reason, get_lost_reason_by_name, update_lost_reason
 from app.services.offers import create_offer, get_offer, list_offers
@@ -269,6 +269,19 @@ def test_expired_deal_page_forms_get_the_same_page(logged_in_client, db):
     assert (saved_deal["next_action"], saved_deal["value_estimate"], saved_deal["active"]) == ("Ring back", 12.5, 0)
     with get_db() as conn:
         assert "A long note" in [r["body"] for r in conn.execute("SELECT body FROM activities")]
+
+
+def test_an_expired_deal_form_still_writes_only_what_was_changed(logged_in_client, db):
+    deal = create_deal(create_partner("Jane"), create_service("Consulting", "consulting"))
+    url = f"/crm/deals/{deal}"
+    form = _parse(logged_in_client.get(url).text, url).values
+    update_deal_fields(deal, next_action="Agent's step")
+    resp = logged_in_client.post(url, headers=HERE, data={
+        **form, "csrf_token": "old", "value_estimate": "12.50"})
+    listed = re.search(r'<dl class="expired-values">(.*?)</dl>', resp.text, re.S).group(1)
+    assert "12.50" in listed and "<dt>Was</dt>" not in listed
+    assert _again(logged_in_client, resp.text, url).status_code == 303
+    assert (get_deal(deal)["next_action"], get_deal(deal)["value_estimate"]) == ("Agent's step", 12.5)
 
 
 def test_the_expired_form_page_lists_everything_typed(logged_in_client, saved):

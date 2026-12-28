@@ -27,11 +27,20 @@ as `vX.Y.Z` and `latest`, as documented in the README.
 
 ### Added
 
+- Leads, Deals and Partners show how many there are and come in pages of 50, with
+  links that keep the filters and the sort. Leads used to show the first 50 and
+  not say so (#276).
+- Leads and Deals sort by their column headers, as Partners did, and have an
+  Updated column (Leads also Added) in place of the Sort list. The headers stay
+  in view on long lists (#286).
 - A page for each deal, `/crm/deals/{id}`: stage, card title, company, value and
   next action to change in place, Won and Lost buttons, a box to log activity,
   and the deal's details and timeline. Board cards, list rows, search and the
   other pages open it, with the partner as a second link. An unknown id is a 404
   page. A new or converted deal opens there too (#280).
+- Saving a deal writes only the fields you changed. If one of them was changed
+  by someone else since the page was opened, the save is refused, with the newer
+  value shown and your text kept (#280).
 - The browser asks before leaving a deal or partner page with a half-typed note
   or unsaved deal fields (#280).
 - A search box in the bar on every page, for partners, leads, deals and
@@ -151,6 +160,11 @@ as `vX.Y.Z` and `latest`, as documented in the README.
   JavaScript. An order that can't be saved goes back and says so (#290).
 - "Lost stage (migrated)" is no longer offered as a lost reason (migration 21).
   `/api/v1` still records it; tick Active on it to offer it again (#309).
+- Leads, Deals and Partners: the search or filters are one line above the table
+  and apply as soon as one changes. Old links with filters still work. On Deals,
+  stage and tag are lists, and there is one Lost filter: every lost deal, and any
+  in a lost stage, which is also what `?stage=lost` now opens. Rows with nothing
+  in the sorted column come last (#286).
 - Saving the full deal form returns to the page it was opened from, not always
   the partner (#280).
 - The Partners and Leads searches, and `q` / `query` in
@@ -210,6 +224,12 @@ as `vX.Y.Z` and `latest`, as documented in the README.
   what was typed, and an offer price that is not a number is an error (#301).
 - A form sent after its page expired shows what was typed and can be sent again.
   Forms holding a secret, such as a password, get only a message (#301).
+- The leads list, on the page and in `GET /api/v1/leads`, looks up tags, fit and
+  notes for the rows it returns, not for every lead: about 0.3 seconds instead
+  of 27 with 35,000 leads. Results and order are the same (#276).
+- An empty list says whether there are no records, none open, or none that match
+  the filters, with a link that clears them (#286).
+- A failed tag removal on the Leads and Deals lists names the record (#316).
 - Saving a deal without touching its value keeps the cents, and the deal and
   lead convert forms accept them. A value that is not a number is refused with
   a message; the edit form used to ignore it and the new deal form failed (#304).

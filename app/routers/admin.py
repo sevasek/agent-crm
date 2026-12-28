@@ -1,3 +1,4 @@
+import json
 import math
 
 from urllib.parse import urlencode, urlsplit
@@ -8,19 +9,21 @@ from fastapi.templating import Jinja2Templates
 from itsdangerous import BadData
 from jinja2 import pass_context
 from markupsafe import Markup
+from starlette.datastructures import FormData
 from starlette.routing import Match
 
 from app.dates import format_day, format_when
 from app.routers.auth import (
     _LazyCookieSigner, get_session_cookie, require_login, safe_return_to, set_session_cookie,
 )
+from app.routers.listing import ListPage
 from app.routers.messages import EXPIRED, EXPIRED_IN_PAGE, flash
 from app.services.auth import (
     bump_session_version, change_password, generate_csrf_token, is_valid_slug,
     set_user_currency, validate_csrf_token,
 )
 from app.services.partners import (
-    create_partner, get_partner, update_partner, list_partners, list_companies, get_children,
+    create_partner, get_partner, has_partners, update_partner, list_partners, list_companies, get_children,
     SOCIAL_PLATFORMS, listed_social_links, primary_social_url,
 )
 from app.services.partner_tags import (
@@ -41,12 +44,14 @@ from app.services.deal_tags import (
     parse_tag_list, rename_tag,
 )
 from app.services.deals import (
-    create_deal, get_deal, list_deals, list_parent_candidates, mark_lost,
+    DEAL_SORTS, create_deal, get_deal, has_records, list_deals, list_parent_candidates, mark_lost, sort_deals,
     check_offer_for_deal, restore_deal, set_deal_service, update_deal_fields,
     call_outcome_question, log_call_outcome, move_deal, stage_question, undo_move,
     validate_parent_link, CALL_OUTCOMES, STAGE_CHANGED_PREFIX, STAGE_CHANGED_SEP, UNDONE_PREFIX, UNDONE_SEP, UNSET, stage_changed_body, service_change_message, open_record_counts,
 )
-from app.services.lead_records import create_lead, get_lead, list_leads, update_lead, convert_lead
+from app.services.lead_records import (
+    LIST_SORTS, convert_lead, create_lead, find_leads, get_lead, lead_details, update_lead,
+)
 from app.services.lost_reasons import (
     create_lost_reason, get_lost_reason, list_lost_reasons, update_lost_reason,
 )
@@ -121,11 +126,12 @@ async def expired_form_page(request: Request, exc: ExpiredForm):
     fields = [(name, str(value)) for name, value in exc.form.multi_items() if name != "csrf_token"]
     return templates.TemplateResponse(request, "admin/expired_form.html", {
         "request": request, "user": exc.user, "fields": fields,
-        # What the person would recognise: not our ids, but every custom field.
+        # What the person would recognise: not our own fields or ids, but every custom field.
         "typed": [
             (_words(name.removeprefix("cf_")), value)
             for name, value in fields
-            if value.strip() and (name.startswith("cf_") or not name.endswith(("_id", "_ids")))
+            if value.strip() and (name.startswith("cf_") or not (
+                name in ("was", "back", "next") or name.endswith(("_id", "_ids"))))
         ],
         "back": _back(request, "/"),
         "csrf_token": generate_csrf_token(get_session_cookie(request)),
@@ -521,54 +527,26 @@ async def search_page(request: Request, q: str = "", kind: str = "", user=Depend
     })
 
 
-_PARTNER_SORT_COLUMNS = ("name", "type", "company", "email", "phone", "tags")
-
-
-def _partners_url(q="", tags=(), sort="name", direction="asc"):
-    params = []
-    if q:
-        params.append(("q", q))
-    for t in tags:
-        params.append(("tag", t))
-    if sort and sort != "name":
-        params.append(("sort", sort))
-    if direction and direction != "asc":
-        params.append(("dir", direction))
-    qs = urlencode(params)
-    return f"/contacts/partners?{qs}" if qs else "/contacts/partners"
-
-
-def _partner_sort_links(q, tags, sort, direction):
-    links = {}
-    for col in _PARTNER_SORT_COLUMNS:
-        active = col == sort
-        next_dir = ("desc" if direction == "asc" else "asc") if active else "asc"
-        links[col] = {
-            "href": _partners_url(q, tags, sort=col, direction=next_dir),
-            "dir": direction if active else None,
-        }
-    return links
-
-
 @router.get("/contacts/partners", response_class=HTMLResponse)
 async def dashboard(
     request: Request, q: str = "", tag: list[str] = Query(default=[]),
-    sort: str = "name", dir: str = "asc", user=Depends(require_login),
+    sort: str = "", dir: str = "", page: str = "", user=Depends(require_login),
 ):
-    sort = sort if sort in _PARTNER_SORT_COLUMNS else "name"
-    direction = "desc" if dir == "desc" else "asc"
     wanted_tags, impossible = coerce_partner_tag_filter(tag)
-    partners = [] if impossible else list_partners(q, tags=wanted_tags, sort=sort, direction=direction)
+    view = ListPage(
+        "/contacts/partners", dict.fromkeys(("name", "type", "company", "email", "phone", "tags"), False),
+        # An impossible tag stays in the links, so the page still says a filter is on.
+        [("q", q.strip()), *(("tag", t) for t in (tag if impossible else wanted_tags))],
+        default="name", sort=sort, direction=dir, page=_safe_int(page) or 1,
+    )
+    partners = view.show([] if impossible else list_partners(
+        q, tags=wanted_tags, sort=view.sort, direction="desc" if view.descending else "asc",
+    ))
     attach_partner_tags(partners)
     return templates.TemplateResponse(request, "admin/partners.html", {
-        "request": request, "user": user, "partners": partners, "q": q,
+        "request": request, "user": user, "partners": partners, "q": q, "view": view,
+        "any_records": bool(partners) or has_partners(),
         "current_tags": wanted_tags,
-        "sort_links": _partner_sort_links(q, wanted_tags, sort, direction),
-        "remove_tag_links": {
-            t: _partners_url(q, [o for o in wanted_tags if o != t], sort=sort, direction=direction)
-            for t in wanted_tags
-        },
-        "add_tag_link": lambda t: _partners_url(q, (*wanted_tags, t), sort=sort, direction=direction),
     })
 
 
@@ -1363,40 +1341,49 @@ def _truthy_query(raw: str, *aliases):
     return (raw or "").strip().lower() in {"1", "true", "yes", *aliases}
 
 
-def _deals_for_board(stage: str, due: bool, tag: str, *, lost_only: bool = False):
+def _deals_for_list(stage: str, due: bool, tag: str, lost_stages: set, *, lost_only: bool):
     tag_filter = [tag] if tag else None
-    include_lost = lost_only
-    if due:
-        deals = list_due_deals(stage=stage or None, tags=tag_filter, include_lost=include_lost)
-    else:
-        deals = annotate_deals(list_deals(
-            stage=stage or None, tags=tag_filter, include_lost=include_lost,
-        ))
+    if due and not lost_only:
+        return list_due_deals(stage=stage or None, tags=tag_filter)
+    deals = annotate_deals(list_deals(stage=stage or None, tags=tag_filter, include_lost=lost_only))
     if lost_only:
-        deals = [d for d in deals if not d.get("active", 1)]
+        # A deal created in a lost stage was never marked lost, but it is on this list too.
+        deals = [d for d in deals if not d["active"] or d["stage"] in lost_stages]
     return deals
 
 
 @crm_router.get("/crm/deals", response_class=HTMLResponse)
 async def deals_list(
     request: Request, stage: str = "", due: str = "", tag: str = "",
-    lost: str = "",
+    lost: str = "", sort: str = "", dir: str = "", page: str = "",
     user=Depends(require_login),
 ):
-    due_filter = _truthy_query(due, "due")
+    stages = pipeline_stages.list_stages()
+    lost_stages = {s["key"] for s in stages if s["is_lost"]}
     lost_filter = _truthy_query(lost, "lost")
+    if stage in lost_stages:  # an old link: Lost is one filter, not also a stage
+        stage, lost_filter = "", True
+    due_filter = _truthy_query(due, "due") and not lost_filter  # a lost deal is never due
     current_tag, tag_error = _tag_query(tag)
-    if tag_error:
-        deals = []
-    else:
-        deals = _deals_for_board(stage, due_filter, current_tag, lost_only=lost_filter)
+    view = ListPage(
+        "/crm/deals", DEAL_SORTS,
+        [("due", due_filter and "1"), ("lost", lost_filter and "1"), ("stage", stage),
+         ("tag", current_tag or tag.strip())],
+        default="next_action" if due_filter else "updated",
+        sort=sort, direction=dir, page=_safe_int(page) or 1,
+    )
+    deals = [] if tag_error else _deals_for_list(
+        stage, due_filter, current_tag, lost_stages, lost_only=lost_filter,
+    )
+    deals = view.show(sort_deals(deals, view.sort, view.descending))
     return templates.TemplateResponse(request, "admin/deals.html", {
-        "request": request, "user": user,
-        "deals": deals, "stages": pipeline_stages.list_stages(),
+        "request": request, "user": user, "view": view,
+        "deals": deals, "any_records": bool(deals) or has_records("opportunity"),
+        "stages": [s for s in stages if not s["is_lost"]],
         "current_stage": stage, "current_due": due_filter,
         "current_lost": lost_filter,
-        "current_tag": current_tag, "tag_error": tag_error,
-        "tags_in_use": list_tags(),
+        "current_tag": current_tag, "tag": current_tag or tag.strip(), "tag_error": tag_error,
+        "tag_names": [t["tag"] for t in list_tags()],
     })
 
 
@@ -1519,6 +1506,87 @@ def _deal_custom_values(deal=None, posted=None):
     }
 
 
+# ---- Saving a deal that someone else may have changed while the form was open ----
+# The deal forms post what they showed at first (`was`, as JSON) next to what
+# they hold now, so a save writes only what the person changed.
+
+_NOT_SAVED = "Nothing was saved. What you typed is still here: save again to replace the newer value."
+_CONFLICT = "This deal was changed after you opened it, in a field you also changed."
+_FIELD_LABELS = {
+    "company_id": "Company", "service_id": "Service", "offer_id": "Offer", "source": "Source",
+    "value_estimate": "Estimated value", "pain_points": "Pain points", "goals": "Goals",
+    "next_action": "Next action", "next_action_date": "Next action date", "owner_key": "Owner",
+    "external_ref": "External ref", "parent_deal_id": "Parent deal", "tags": "Tags",
+}
+
+
+def _shown_values(form, deal):
+    """{input name: value} as a deal form shows them, from its saved values."""
+    shown = {name: str(value) for name, value in form.items()}
+    shown["next_action_date"] = _date_input(form["next_action_date"])
+    for field in deal_fields_service.list_fields():
+        value = deal["custom_fields"].get(field["key"])
+        if field["type"] == "multi_choice":
+            value = value or []
+        elif isinstance(value, bool):
+            value = "yes" if value else "no"
+        else:
+            value = "" if value is None else str(value)
+        shown[f"cf_{field['key']}"] = value
+    return shown
+
+
+def _same_input(a, b):
+    if isinstance(a, list) or isinstance(b, list):
+        a, b = (sorted(str(v) for v in x if v) if isinstance(x, list) else x for x in (a, b))
+        return a == b
+    # A browser posts line breaks as CRLF.
+    return str(a).replace("\r\n", "\n").strip() == str(b).replace("\r\n", "\n").strip()
+
+
+def _merge_changes(posted, now):
+    """(form, conflicts): `posted` with every field the person left alone set to
+    its value `now`, and the names of the fields that both they and someone else
+    changed. A form without `was` is taken as it is."""
+    try:
+        was = json.loads(str(posted.get("was") or "{}"))
+    except (ValueError, RecursionError):
+        was = {}
+    if not isinstance(was, dict):
+        was = {}
+    merged, conflicts = [], []
+    for name in posted:
+        typed = posted.getlist(name)
+        if name in was and name in now:
+            value = typed if isinstance(now[name], list) else typed[-1]
+            if _same_input(value, was[name]):
+                # The empty one is the hidden input that lets every box be unticked.
+                typed = ["", *now[name]] if isinstance(now[name], list) else [now[name]]
+            elif not _same_input(now[name], was[name]) and not _same_input(value, now[name]):
+                conflicts.append(name)
+        merged += [(name, value) for value in typed]
+    return FormData(merged), conflicts
+
+
+def _conflict_rows(request, names, now):
+    """(label, current value) for each field in conflict."""
+    lookups = {"company_id": get_partner, "service_id": get_service, "offer_id": offers_service.get_offer}
+    fields = {f"cf_{f['key']}": f["label"] for f in deal_fields_service.list_fields()}
+    rows = []
+    for name in names:
+        value = now[name]
+        if name in lookups and value:
+            value = (lookups[name](int(value)) or {"name": f"#{value}"})["name"]
+        elif name == "parent_deal_id" and value:
+            value = f"Deal #{value}"
+        elif isinstance(value, list):
+            value = ", ".join(value)
+        label = org_words(request)["singular"] if name == "company_id" else (
+            _FIELD_LABELS.get(name) or fields[name])
+        rows.append((label, value or "blank"))
+    return rows
+
+
 def _custom_field_error(error):
     """(message, input id) for a `code:key` error from validate_values."""
     return deal_fields_service.error_message(error), f"cf_{error.partition(':')[2]}"
@@ -1589,8 +1657,16 @@ def _service_form_error(error, service=None, offer_id=None):
     return service_change_message(error, service=service, offer_id=offer_id)
 
 
+def _edit_form_now(deal, service):
+    """What the full form shows for the deal as it is saved now."""
+    form = _deal_form_values(deal)
+    if not form["service_id"] and service:
+        form["service_id"] = service["id"]  # the select has no blank option
+    return _shown_values(form, deal)
+
+
 def _edit_deal_form(request, user, deal, partner, service, posted=None, error=None,
-                    error_fields=(), status_code=200, lost_form=None):
+                    error_fields=(), conflicts=(), status_code=200, lost_form=None):
     """The edit-deal page. `posted` is a rejected submission to show again."""
     if deal and deal.get("lost_reason_id") and not isinstance(deal.get("lost_reason"), dict):
         deal = dict(deal)
@@ -1620,6 +1696,7 @@ def _edit_deal_form(request, user, deal, partner, service, posted=None, error=No
         "lost_reasons": _lost_reason_choices(deal), "lost_form": lost_form,
         "campaign_links": _campaign_links(deal, form["tags"]),
         "back": _edit_form_back(request, deal["id"], posted),
+        "was": json.dumps(_edit_form_now(deal, service)), "conflicts": conflicts,
         "deal_field_inputs": _deal_field_inputs(service["id"] if service else None),
         "custom_values": _deal_custom_values(deal, posted),
     }
@@ -1753,8 +1830,15 @@ async def new_deal_submit(
 _DEAL_PAGE_FIELDS = ("company_id", "value_estimate", "next_action", "next_action_date")
 
 
+def _deal_page_values(deal, partner, posted=None):
+    return _form_values(_DEAL_PAGE_FIELDS, {
+        **deal, "company_id": partner["parent_id"] if partner else None,
+        "value_estimate": _amount_input(deal["value_estimate"]),
+    }, posted)
+
+
 def _deal_page(request, user, deal_id, *, posted=None, error=None, error_fields=(),
-               note_form=None, status_code=200):
+               conflicts=(), note_form=None, status_code=200):
     """The page of one deal. `posted` is a rejected edit to show again, and
     `note_form` a rejected activity."""
     from app.services.delegated_tasks import list_tasks
@@ -1769,9 +1853,7 @@ def _deal_page(request, user, deal_id, *, posted=None, error=None, error_fields=
     deal = annotate_deals([deal])[0]
     partner = get_partner(deal["partner_id"])
     company_id = partner["parent_id"] if partner else None
-    form = _form_values(_DEAL_PAGE_FIELDS, {
-        **deal, "company_id": company_id, "value_estimate": _amount_input(deal["value_estimate"]),
-    }, posted)
+    form = _deal_page_values(deal, partner, posted)
     title_field = deal_fields_service.title_field()
     if title_field and not deal_fields_service.applies_to(title_field, deal["service_id"]):
         title_field = None
@@ -1789,6 +1871,7 @@ def _deal_page(request, user, deal_id, *, posted=None, error=None, error_fields=
         "won_stage": next((s["key"] for s in stages if s["is_won"]), None),
         "lost_stage": next((s["key"] for s in stages if s["is_lost"]), None),
         "form": form, "error": error, "error_fields": error_fields, "note_form": note_form,
+        "was": json.dumps(_shown_values(_deal_page_values(deal, partner), deal)), "conflicts": conflicts,
         "title_field": title_field,
         "title_value": _deal_custom_values(deal, posted).get(title_field["key"]) if title_field else None,
         "custom_details": [
@@ -1816,18 +1899,27 @@ async def deal_page(request: Request, deal_id: int, user=Depends(require_login))
 @crm_router.post("/crm/deals/{deal_id:int}")
 async def save_deal_page(
     request: Request, deal_id: int,
-    company_id: str | None = Form(None), value_estimate: str = Form(""),
-    next_action: str = Form(""), next_action_date: str = Form(""),
     csrf_token: str = Form(...), user=Depends(require_login),
 ):
     page = f"/crm/deals/{deal_id}"
     deal = get_deal(_safe_int(deal_id))
     if not deal or deal["type"] == "lead" or not validate_csrf_token(csrf_token, get_session_cookie(request)):
         return RedirectResponse(page, status_code=303)
-    raw_form = await request.form()
+    partner = get_partner(deal["partner_id"])
+    now = _shown_values(_deal_page_values(deal, partner), deal)
+    raw_form, conflicts = _merge_changes(await request.form(), now)
+    if conflicts:
+        return _deal_page(
+            request, user, deal_id, posted=raw_form, error=f"{_CONFLICT} {_NOT_SAVED}",
+            error_fields=conflicts, conflicts=_conflict_rows(request, conflicts, now), status_code=409,
+        )
+    value_estimate, next_action, next_action_date, company_id = (
+        str(raw_form.get(name) or "")
+        for name in ("value_estimate", "next_action", "next_action_date", "company_id")
+    )
 
     def invalid(error, field):
-        return _deal_page(request, user, deal_id, posted=raw_form, error=error,
+        return _deal_page(request, user, deal_id, posted=raw_form, error=f"{error} Nothing was saved.",
                           error_fields=(field,), status_code=400)
 
     custom_values, custom_error = deal_fields_service.validate_values(
@@ -1842,15 +1934,13 @@ async def save_deal_page(
     date_update, date_error = _next_action_date_update(next_action_date, deal["next_action_date"])
     if date_error:
         return invalid(date_error, "next_action_date")
-    partner = get_partner(deal["partner_id"])
-    # The company belongs to the contact. An empty select arrives as None, so
-    # only the raw form tells "no company" from "not on the form".
-    company = _safe_int(company_id) if company_id else None
+    # The company belongs to the contact.
+    company = _safe_int(company_id)
     move_company = (
         "company_id" in raw_form and partner and not partner["is_company"]
         and company != partner["parent_id"]
     )
-    if move_company and (company_id or "").strip() and company not in {c["id"] for c in list_companies()}:
+    if move_company and company_id.strip() and company not in {c["id"] for c in list_companies()}:
         return invalid("Pick a company from the list.", "company_id")
 
     if move_company:
@@ -1904,14 +1994,6 @@ async def edit_deal_page(request: Request, deal_id: int, user=Depends(require_lo
 @crm_router.post("/crm/deals/{deal_id}/edit")
 async def edit_deal_submit(
     request: Request, deal_id: int,
-    source: str = Form(""), value_estimate: str = Form(""),
-    pain_points: str = Form(""), goals: str = Form(""),
-    next_action: str = Form(""), next_action_date: str = Form(""),
-    owner_key: str = Form(""), external_ref: str = Form(""),
-    parent_deal_id: str = Form(""),
-    tags: str = Form(""),
-    service_id: str | None = Form(None),
-    offer_id: str | None = Form(None),
     csrf_token: str = Form(...), user=Depends(require_login),
 ):
     deal = get_deal(deal_id)
@@ -1925,10 +2007,21 @@ async def edit_deal_submit(
         return RedirectResponse("/crm/deals", status_code=303)
     if not validate_csrf_token(csrf_token, get_session_cookie(request)):
         return RedirectResponse(f"/crm/deals/{deal_id}/edit", status_code=303)
-    # Form(None) turns an empty select value into None, so "— none —"
-    # (offer_id=) is indistinguishable from an omitted field. The cached form
-    # still has the empty string when the field was posted.
-    raw_form = await request.form()
+    now = _edit_form_now(deal, service)
+    raw_form, conflicts = _merge_changes(await request.form(), now)
+    if conflicts:
+        return _edit_deal_form(
+            request, user, deal, partner, service, posted=raw_form, error=f"{_CONFLICT} {_NOT_SAVED}",
+            error_fields=conflicts, conflicts=_conflict_rows(request, conflicts, now), status_code=409,
+        )
+    (source, value_estimate, pain_points, goals, next_action, next_action_date,
+     owner_key, external_ref, parent_deal_id, tags) = (
+        str(raw_form.get(name) or "") for name in (
+            "source", "value_estimate", "pain_points", "goals", "next_action", "next_action_date",
+            "owner_key", "external_ref", "parent_deal_id", "tags")
+    )
+    # None when the field is not on the form; "" is the select's "— none —".
+    service_id, offer_id = raw_form.get("service_id"), raw_form.get("offer_id")
 
     def invalid(error, field):
         return _edit_deal_form(
@@ -1961,10 +2054,6 @@ async def edit_deal_submit(
         "external_ref": external_ref,
         "parent_deal_id": cleaned_parent,
     }
-    if "service_id" in raw_form:
-        service_id = str(raw_form.get("service_id") or "")
-    if "offer_id" in raw_form:
-        offer_id = str(raw_form.get("offer_id") or "")
     parsed_service_id = _safe_int(service_id) if service_id is not None else None
     if service_id is not None and (
         not str(service_id).strip() or parsed_service_id is None or parsed_service_id < 1
@@ -3001,24 +3090,30 @@ def _campaign_links(record, form_tags):
 @crm_router.get("/crm/leads", response_class=HTMLResponse)
 async def leads_list(
     request: Request, q: str = "", owner: str = "", source_prefix: str = "",
-    tag: str = "", due: str = "", lost: str = "", sort: str = "updated",
-    user=Depends(require_login),
+    tag: str = "", due: str = "", lost: str = "", sort: str = "", dir: str = "",
+    page: str = "", user=Depends(require_login),
 ):
     current_tag, tag_error = _tag_query(tag)
-    leads = [] if tag_error else list_leads(
+    due_filter, lost_filter = _truthy_query(due, "due"), _truthy_query(lost, "lost")
+    q, owner, source_prefix = q.strip(), owner.strip(), source_prefix.strip()
+    view = ListPage(
+        "/crm/leads", LIST_SORTS,
+        [("q", q), ("owner", owner), ("source_prefix", source_prefix),
+         ("tag", current_tag or tag.strip()), ("due", due_filter and "1"), ("lost", lost_filter and "1")],
+        default="updated", sort=sort, direction=dir, page=_safe_int(page) or 1,
+    )
+    leads = view.show([] if tag_error else find_leads(
         query=q, owner=owner, source_prefix=source_prefix,
         tags=[current_tag] if current_tag else None,
-        due_only=_truthy_query(due, "due"),
-        include_lost=_truthy_query(lost, "lost"),
-        sort=sort or "updated",
-    )
+        due_only=due_filter, include_lost=lost_filter,
+        sort=view.sort, descending=view.descending,
+    ))
     return templates.TemplateResponse(request, "admin/leads.html", {
-        "request": request, "user": user, "leads": leads,
+        "request": request, "user": user, "leads": lead_details(leads), "view": view,
+        "any_records": bool(leads) or has_records("lead"),
         "q": q, "owner": owner, "source_prefix": source_prefix,
-        "current_tag": current_tag, "tag_error": tag_error,
-        "current_due": _truthy_query(due, "due"),
-        "current_lost": _truthy_query(lost, "lost"),
-        "sort": sort or "updated",
+        "tag": current_tag or tag.strip(), "tag_error": tag_error,
+        "current_due": due_filter, "current_lost": lost_filter,
     })
 
 

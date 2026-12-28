@@ -90,23 +90,34 @@ document.addEventListener("submit", function (event) {
 });
 
 // <form data-warn-unsaved>: a page can hold several forms. The browser asks
-// before one of them, or a link, throws away what was typed in another.
-(function () {
-    var submitted = null;
+// before one of them, or a link, throws away what was typed in another. The
+// value "rejected" marks a form that came back with an error: its fields start
+// out with text that is not saved.
+function unsavedText(submitted) {
     function edited(form) {
+        if (form.getAttribute("data-warn-unsaved") === "rejected") return true;
         return Array.prototype.some.call(form.elements, function (el) {
             if (el.tagName !== "SELECT") return "defaultValue" in el && el.value !== el.defaultValue;
             var saved = Array.prototype.filter.call(el.options, function (o) { return o.defaultSelected; }).pop();
             return el.selectedIndex !== (saved ? saved.index : 0);
         });
     }
+    return Array.prototype.some.call(document.querySelectorAll("form[data-warn-unsaved]"), function (form) {
+        return form !== submitted && edited(form);
+    });
+}
+(function () {
+    var submitted = null;
+    var calling = false;  // Chromium fires beforeunload for these links too, but the page stays
+    document.addEventListener("click", function (event) {
+        calling = !!event.target.closest('a[href^="tel:"], a[href^="mailto:"]');
+        if (calling) window.setTimeout(function () { calling = false; }, 1000);
+    });
     document.addEventListener("submit", function (event) { submitted = event.target; });
     window.addEventListener("beforeunload", function (event) {
-        var lost = Array.prototype.some.call(document.querySelectorAll("form[data-warn-unsaved]"), function (form) {
-            return form !== submitted && edited(form);
-        });
+        if (calling) return;
+        if (unsavedText(submitted)) event.preventDefault();
         submitted = null;
-        if (lost) event.preventDefault();
     });
 })();
 
@@ -217,8 +228,14 @@ document.addEventListener("keydown", function (event) {
         };
         if (repeats(job)) return;
         jobs.push(job);
+        tellSaving(true);
         next();
     });
+
+    // For code that redraws a part of the page itself: not while a change is being saved.
+    function tellSaving(saving) {
+        document.dispatchEvent(new CustomEvent("crm:saving", { detail: saving }));
+    }
 
     // A double-click. One call has one outcome, whichever button came second.
     // A dropdown never repeats: it only fires when a deal was really moved.
@@ -254,10 +271,11 @@ document.addEventListener("keydown", function (event) {
         if (current || asking) return;
         var job = jobs.shift();
         if (!job) {
-            if (goTo && stay) show("Your other changes were saved. Reload the page to see them.", "success");
+            if (goTo && (stay || unsavedText())) show("Your other changes were saved. Reload the page to see them.", "success");
             else if (goTo) window.location.href = goTo;
             goTo = "";
             stay = false;
+            tellSaving(false);
             return;
         }
         var elt = findElement(job);
@@ -570,5 +588,64 @@ document.addEventListener("keydown", function (event) {
         event.preventDefault();
         input.focus();
         input.select();
+    });
+})();
+
+// The filters of a list page (admin/_list.html): htmx swaps the results in, so
+// focus stays in the form. If that fails, load the page the ordinary way: it
+// shows the results, the login page or the error.
+(function () {
+    var form = document.querySelector("form.list-filters");
+    if (!form || !window.htmx) return;
+    // Back loads the page again: app.js would not run on a copy htmx kept.
+    window.htmx.config.historyCacheSize = 0;
+    window.htmx.config.refreshOnHistoryMiss = true;
+    var wasInside = false;  // focus was in the results that are being replaced
+
+    function ours(event) {
+        var request = event.detail.requestConfig;
+        return request && request.elt === form;
+    }
+    ["htmx:responseError", "htmx:sendError", "htmx:timeout"].forEach(function (name) {
+        form.addEventListener(name, function (event) {
+            event.stopPropagation();  // or the page says something was not saved
+            form.submit();
+        });
+    });
+    // While a change to a row is being saved, its answer needs that row, and the
+    // results would miss the change. So a filter waits, and one already on its
+    // way is cancelled. It is sent once everything is saved.
+    var saving = false;
+    var waiting = false;
+    form.addEventListener("htmx:confirm", function (event) {
+        if (!saving) return;
+        event.preventDefault();
+        waiting = true;
+    });
+    document.addEventListener("crm:saving", function (event) {
+        saving = event.detail;
+        if (saving && form.classList.contains("htmx-request")) {
+            waiting = true;
+            window.htmx.trigger(form, "htmx:abort");
+        } else if (!saving && waiting) {
+            waiting = false;
+            window.htmx.trigger(form, "change");
+        }
+    });
+    // Cancelled for a save, or a newer choice replaced this one.
+    form.addEventListener("htmx:sendAbort", function (event) { event.stopPropagation(); });
+    document.addEventListener("htmx:beforeSwap", function (event) {
+        if (!ours(event) || !event.detail.shouldSwap) return;
+        if (event.detail.serverResponse.indexOf('id="results"') < 0) {  // the session has ended
+            event.preventDefault();
+            form.submit();
+            return;
+        }
+        wasInside = document.getElementById("results").contains(document.activeElement);
+    });
+    document.addEventListener("htmx:afterSettle", function (event) {
+        if (!ours(event) || !wasInside) return;
+        wasInside = false;
+        if (document.activeElement === document.body) document.getElementById("results").focus();
     });
 })();

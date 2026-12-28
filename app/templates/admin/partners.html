@@ -1,30 +1,43 @@
 {% extends "base.html" %}
+{% import "admin/_list.html" as lists %}
 {% block title %}Partners — crm{% endblock %}
 {% block main_class %}container container-wide{% endblock %}
 {% block content %}
-<h1>Partners</h1>
+<div class="list-head">
+    <h1>Partners</h1>
+    <a class="btn" href="/contacts/partners/new">+ New partner</a>
+</div>
+{% if not any_records %}
 <p class="muted">Partners are the people and {{ org_words(request).lower_plural }} you've confirmed are real. <a href="{{ help_url('partners') }}" target="_blank" rel="noopener">Learn more ↗</a></p>
-<form method="get" action="/contacts/partners" style="margin-bottom: 1rem;">
-    <input type="text" name="q" value="{{ q }}" placeholder="Name, email, phone or company" aria-label="Search partners" style="max-width: 24rem;">
-</form>
-<a class="btn" href="/contacts/partners/new">+ New partner</a>
+{% endif %}
+{% call lists.filter_form(view) %}
+    <div role="group" class="list-search">
+        <input type="search" name="q" value="{{ q }}" maxlength="{{ search_max }}" placeholder="Name, email, phone or company" aria-label="Search partners">
+        <button type="submit">Search</button>
+    </div>
+    {% for t in current_tags %}<input type="hidden" name="tag" value="{{ t }}">{% endfor %}
+{% endcall %}
+{{ lists.summary(view, "partner", "partners") }}
+<div id="results" tabindex="-1">
 {% if current_tags %}
 <div class="tag-filters">
     Filtering by:
     {% for t in current_tags %}
-    <a class="pill pill-tag pill-tag-on" href="{{ remove_tag_links[t] }}">{{ t }} &times;</a>
+    <a class="pill pill-tag pill-tag-on" href="{{ view.url(tag=current_tags|reject('equalto', t)|list) }}" aria-label="Stop filtering by {{ t }}">{{ t }} &times;</a>
     {% endfor %}
 </div>
 {% endif %}
+<div class="list-table">
 <table>
-    <tr>
-        <th><a href="{{ sort_links.name.href }}">Name{% if sort_links.name.dir %} {{ "↑" if sort_links.name.dir == "asc" else "↓" }}{% endif %}</a></th>
-        <th><a href="{{ sort_links.type.href }}">Type{% if sort_links.type.dir %} {{ "↑" if sort_links.type.dir == "asc" else "↓" }}{% endif %}</a></th>
-        <th><a href="{{ sort_links.company.href }}">{{ org_words(request).singular }}{% if sort_links.company.dir %} {{ "↑" if sort_links.company.dir == "asc" else "↓" }}{% endif %}</a></th>
-        <th><a href="{{ sort_links.email.href }}">Email{% if sort_links.email.dir %} {{ "↑" if sort_links.email.dir == "asc" else "↓" }}{% endif %}</a></th>
-        <th><a href="{{ sort_links.phone.href }}">Phone{% if sort_links.phone.dir %} {{ "↑" if sort_links.phone.dir == "asc" else "↓" }}{% endif %}</a></th>
-        <th><a href="{{ sort_links.tags.href }}">Tags{% if sort_links.tags.dir %} {{ "↑" if sort_links.tags.dir == "asc" else "↓" }}{% endif %}</a></th>
-    </tr>
+    <thead><tr>
+        {{ lists.th(view, "name", "Name") }}
+        {{ lists.th(view, "type", "Type") }}
+        {{ lists.th(view, "company", org_words(request).singular) }}
+        {{ lists.th(view, "email", "Email") }}
+        {{ lists.th(view, "phone", "Phone") }}
+        {{ lists.th(view, "tags", "Tags") }}
+    </tr></thead>
+    <tbody>
     {% for p in partners %}
     <tr>
         <td><a href="/contacts/partners/{{ p.id }}">{{ p.name }}</a></td>
@@ -34,13 +47,17 @@
         <td class="nowrap">{{ p.phone or "" }}</td>
         <td>
             {% for t in p.tags[:3] %}
-            <a class="pill pill-tag{% if t in current_tags %} pill-tag-on{% endif %}" href="{{ add_tag_link(t) }}">{{ t }}</a>
+            <a class="pill pill-tag{% if t in current_tags %} pill-tag-on{% endif %}" href="{{ view.url(tag=(current_tags + [t])|unique|list) }}">{{ t }}</a>
             {% endfor %}
             {% if p.tags|length > 3 %}<span class="muted">+{{ p.tags|length - 3 }} more</span>{% endif %}
         </td>
     </tr>
     {% else %}
-    <tr><td colspan="6" class="muted">No partners yet.</td></tr>
+    {{ lists.empty(view, 6, "partners", any_records) }}
     {% endfor %}
+    </tbody>
 </table>
+</div>
+{{ lists.pager(view) }}
+</div>
 {% endblock %}

@@ -18,6 +18,7 @@ from app.services.partner_metrics import latest_snapshots
 from app.services.partner_tags import (
     TAG_HELP, apply_partner_tags, attach_tags, parse_tag_list, tags_for_partner,
 )
+from app.services.workspace import org_label
 from app.services.partners import (
     create_partner, get_children, get_partner, get_partner_by_email,
     list_partners, update_partner,
@@ -154,7 +155,7 @@ def search_partners(
 
 @router.get("/partners/{partner_id}", response_model=PartnerOne)
 def read_partner(partner_id: DbInt, activity_limit: Annotated[int, Query(ge=0, le=100)] = 10):
-    """The partner with its company, people, deals, leads and recent activity."""
+    """The partner with its company, people, deals, leads and recent activity. `organisation_label` is what a company-type partner is called on this install (for example Family); use it when writing to people."""
     partner = get_partner(partner_id)
     if not partner:
         return _not_found()
@@ -181,6 +182,7 @@ def read_partner(partner_id: DbInt, activity_limit: Annotated[int, Query(ge=0, l
         "is_customer": is_customer,
         "activities": [activity_brief(a) for a in activities],
         "activities_has_more": activities_has_more,
+        "organisation_label": org_label(),
     }}
 
 

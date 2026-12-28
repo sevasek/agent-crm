@@ -1,16 +1,18 @@
 """/api/v1 configuration resources: services, offers, lost reasons, ICP criteria,
-stage automations, tag definitions and the catalog. GET needs `read`, changes need `admin`."""
+stage automations, tag definitions, custom deal fields and the catalog. GET needs `read`, changes need `admin`."""
 
-from typing import Literal
+from typing import Annotated, Literal
 
 from fastapi.responses import JSONResponse
+from pydantic import Field
 
 from app.routers.api_common import (
     ApiModel, DbInt, DEFAULT_LIMIT, DeleteOut, LimitQ, OffsetQ, Out, api_router, delete_response,
     json_error, slice_page,
 )
-from app.serialize import offer_brief, service_brief, stage_brief
+from app.serialize import deal_field_brief, offer_brief, service_brief, stage_brief
 from app.services import icp as icp_service
+from app.services import deal_fields as deal_fields_service
 from app.services import offers as offers_service
 from app.services import pipeline_stages, stage_automations
 from app.services.auth import is_valid_slug
@@ -26,6 +28,7 @@ from app.services.deal_tags import (
 from app.services.lost_reasons import (
     create_lost_reason, get_lost_reason, list_lost_reasons, update_lost_reason,
 )
+from app.services.workspace import org_label
 
 router = api_router(config=True, tags=["config"])
 
@@ -47,6 +50,8 @@ class CatalogOut(Out):
     metric_field: str
     call_outcomes: list[dict]
     activity_types: list[str]
+    deal_fields: list[dict]
+    organisation_label: dict[str, str]  # {"singular", "plural"}: what a company-type partner is called here
     delegated_task_default_owner: str | None = None
     delegated_task_statuses: list[str]
     delegated_task_owners: list[str] | None = None  # only when DELEGATED_TASK_OWNERS is set
@@ -66,6 +71,8 @@ def read_catalog():
         "metric_field": icp_service.METRIC_FIELD,
         "call_outcomes": [{"key": key, "label": label} for key, label, _target in CALL_OUTCOMES],
         "activity_types": sorted(VALID_TYPES - {"system"}),
+        "deal_fields": [deal_field_brief(f) for f in deal_fields_service.list_fields()],
+        "organisation_label": org_label(),
         "delegated_task_default_owner": default_owner(),
         "delegated_task_statuses": list(TASK_STATUSES),
     }
@@ -754,3 +761,99 @@ def delete_tag_endpoint(tag: str):
     if error:
         return _tag_error(error)
     return {"deleted": {"deals": removed}, "tag": slug}
+
+
+# ---- deal fields ----
+
+# Same limit as the definitions page; it also makes pydantic reject text that is not valid Unicode.
+DealFieldText = Annotated[str, Field(max_length=deal_fields_service.LABEL_MAX_LEN)]
+
+
+class DealFieldOut(Out):
+    key: str
+    label: str
+    type: str
+
+
+class DealFieldOne(Out):
+    deal_field: DealFieldOut
+
+
+class DealFieldList(Out):
+    deal_fields: list[DealFieldOut]
+    has_more: bool
+
+
+class DealFieldCreate(ApiModel):
+    """`choices` is needed for the choice types. `service_ids` null or omitted means every service.
+    `is_title` makes this text field the card title, replacing any other."""
+    label: DealFieldText
+    key: DealFieldText | None = None  # made from the label when omitted
+    type: Literal["text", "long_text", "number", "date", "yes_no", "choice", "multi_choice"]
+    choices: list[DealFieldText] | None = None
+    service_ids: list[DbInt] | None = None
+    required: bool = False
+    show_on_card: bool = False
+    is_title: bool = False
+    position: DbInt | None = None
+
+
+class DealFieldUpdate(ApiModel):
+    """Only the fields you send change. The type is fixed. `choices` replaces the list; null `service_ids`
+    means every service. `archived` hides the field and keeps its values."""
+    label: DealFieldText = None
+    choices: list[DealFieldText] = None
+    service_ids: list[DbInt] | None = None
+    required: bool = None
+    show_on_card: bool = None
+    is_title: bool = None
+    position: DbInt = None
+    archived: bool = None
+
+
+_DEAL_FIELD_MESSAGES = {
+    "duplicate_field": "A field with that key exists (it may be archived). Use PATCH to change it.",
+    "invalid_key": "key must start with a letter and use lowercase letters, digits and underscores (max 40)",
+    "choices_required": "choice and multi_choice fields need at least one choice",
+    "too_many_choices": f"at most {deal_fields_service.MAX_CHOICES} choices",
+    "invalid_service": "service_ids must be existing service ids",
+    "title_must_be_text": "only a text field can be the card title",
+    "title_archived": "an archived field cannot be the card title; send archived=false with it to restore the field",
+}
+
+
+def _deal_field_error(error):
+    return json_error(error, 409 if error == "duplicate_field" else 422, message=_DEAL_FIELD_MESSAGES.get(error))
+
+
+@router.get("/deal-fields", response_model=DealFieldList)
+def list_deal_fields_endpoint(active_only: bool = False, limit: LimitQ = DEFAULT_LIMIT, offset: OffsetQ = 0):
+    """Custom deal field definitions. Set values with `custom_fields` on a deal."""
+    rows, has_more = slice_page(deal_fields_service.list_fields(include_archived=not active_only), limit, offset)
+    return {"deal_fields": [deal_field_brief(f) for f in rows], "has_more": has_more}
+
+
+@router.post("/deal-fields", status_code=201, response_model=DealFieldOne)
+def create_deal_field_endpoint(body: DealFieldCreate):
+    """Define a custom deal field. An existing key is a 409 `duplicate_field`."""
+    fields = body.model_dump()
+    key = (fields.pop("key") or "").strip().lower() or None
+    if key and deal_fields_service.get_field(key):
+        return _deal_field_error("duplicate_field")
+    field, error = deal_fields_service.define_field(key, **fields)
+    if error:
+        return _deal_field_error(error)
+    return {"deal_field": deal_field_brief(field)}
+
+
+@router.patch("/deal-fields/{key}", response_model=DealFieldOne)
+def update_deal_field_endpoint(key: str, body: DealFieldUpdate):
+    fields = body.model_dump(exclude_unset=True)
+    if not fields:
+        return json_error("no_fields", 422)
+    if not deal_fields_service.get_field(key):
+        return _not_found()
+    field, error = deal_fields_service.define_field(key, set_service_ids="service_ids" in fields, **fields)
+    if error:
+        return _deal_field_error(error)
+    return {"deal_field": deal_field_brief(field)}

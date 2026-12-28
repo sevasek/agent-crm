@@ -14,6 +14,7 @@ from app.serialize import (
     activity_brief, deal_brief, delegated_task_brief, icp_brief, offer_brief,
     partner_brief, service_brief,
 )
+from app.services import deal_fields as deal_fields_service
 from app.services import icp as icp_service
 from app.services import pipeline_stages
 from app.services.activities import list_activities_for_deal
@@ -41,6 +42,8 @@ class DealBrief(Out):
     partner_id: int | None = None
     stage: str | None = None
     active: bool | None = None
+    card_title: str | None = None
+    custom_fields: dict = {}
 
 
 class DealOne(Out):
@@ -74,6 +77,12 @@ MAX_BULK = 50
 _LOST_STATUS = {"not_found": 404, "invalid_lost_reason": 422}
 
 
+# Field key -> value; a list for multi_choice. deal_fields.validate_values checks each against its definition.
+# The length limit also makes pydantic reject text that is not valid Unicode, which could not be read back.
+FieldText = Annotated[str, Field(max_length=5000)]
+CustomFields = dict[str, FieldText | bool | DbInt | float | list[FieldText] | None]
+
+
 class DealFields(ApiModel):
     source: str | None = Field(default=None, max_length=120)
     value_estimate: float | None = None
@@ -91,22 +100,26 @@ class DealFields(ApiModel):
 
 
 class DealCreate(DealFields):
-    """Pass service_id or service_slug (one of them)."""
+    """Pass service_id or service_slug (one of them). `custom_fields` maps field keys (`GET /deal-fields`)
+    to values: dates are YYYY-MM-DD, multi_choice takes a list. Fields required for the service must be sent."""
     partner_id: DbInt
     service_id: DbInt | None = None
     service_slug: str | None = None
     stage: str | None = None
     tags: list[str] | None = None
+    custom_fields: CustomFields | None = None
 
 
 class DealUpdate(DealFields):
     """Only the fields you send change. `tags` replaces the set; `add_tags` / `remove_tags` merge.
-    service_id / service_slug move the deal to another active service. Stage has its own endpoint."""
+    service_id / service_slug move the deal to another active service. Stage has its own endpoint.
+    `custom_fields` changes only the keys sent; a null value clears that field."""
     service_id: DbInt | None = None
     service_slug: str | None = None
     tags: list[str] | None = None
     add_tags: list[str] | None = None
     remove_tags: list[str] | None = None
+    custom_fields: CustomFields = None  # not nullable: clear each key with null
 
 
 class StageBody(ApiModel):
@@ -160,6 +173,23 @@ def _tags(value):
     return (None, _error("invalid_tag", message=message)) if message else (tags, None)
 
 
+def _custom_field_error(error):
+    return _error(error.partition(":")[0], message=deal_fields_service.error_message(error))
+
+
+def _custom_field_filter(pairs):
+    """(filters, error_response) from repeated `key:value` query values."""
+    filters = {}
+    for pair in pairs or []:
+        key, _, value = pair.partition(":")
+        key = key.strip()
+        if key in filters:
+            return None, _error("duplicate_filter", message=f"custom_field {key!r} was sent twice.")
+        filters[key] = value
+    _sql, _params, error = deal_fields_service.filter_sql(filters)
+    return (None, _custom_field_error(error)) if error else (filters, None)
+
+
 def _check_stage(stage):
     return None if pipeline_stages.get_stage(stage) else _error("invalid_stage", message=f"Unknown stage {stage!r}")
 
@@ -210,6 +240,7 @@ def list_deals_endpoint(
     include_lost: bool = False,
     record_type: Annotated[str, Query(alias="type", pattern="^(opportunity|lead|all)$")] = "opportunity",
     tag: Annotated[list[str] | None, Query()] = None,
+    custom_field: Annotated[list[str] | None, Query(description="`key:value`, for example `room:Rosa`. Repeat for more fields; all must match. A multi_choice field matches when the value is one of its selections.")] = None,
     limit: LimitQ = DEFAULT_LIMIT,
     offset: OffsetQ = 0,
 ):
@@ -221,12 +252,15 @@ def list_deals_endpoint(
         tags, error = _tags(tag)
         if error:
             return error
+    custom_fields, error = _custom_field_filter(custom_field)
+    if error:
+        return error
     owner_key = clean_owner_key(owner_key)
     service_slug = (service_slug or "").strip().lower() or None
     if due_only:
         rows = list_due_deals(
             stage=stage, owner_key=owner_key, service_slug=service_slug, tags=tags,
-            type=record_type, include_lost=include_lost,
+            type=record_type, include_lost=include_lost, custom_fields=custom_fields,
         )
         if partner_id:
             rows = [d for d in rows if d["partner_id"] == partner_id]
@@ -236,6 +270,7 @@ def list_deals_endpoint(
         rows = list_deals(
             stage=stage, partner_id=partner_id, owner_key=owner_key, service_slug=service_slug,
             parent_deal_id=parent_deal_id, tags=tags, type=record_type, include_lost=include_lost,
+            custom_fields=custom_fields,
         )
     page, has_more = slice_page(rows, limit, offset)
     return {"deals": [deal_brief(d) for d in page], "has_more": has_more}
@@ -269,7 +304,9 @@ def read_deal(deal_id: DbInt, activity_limit: Annotated[int, Query(ge=0, le=100)
     responses={200: {"model": DealCreated, "description": "The partner already has an open deal for that service: status `duplicate_open_deal`"}},
 )
 def create_deal_endpoint(body: DealCreate):
-    """Create an opportunity. If the partner already has an open deal for that service, returns it with status `duplicate_open_deal` (200)."""
+    """Create an opportunity. If the partner already has an open deal for that service, returns it with status `duplicate_open_deal` (200).
+
+    When the install has a card title field (`is_title` in `GET /deal-fields`), an open deal with a different title is not a duplicate, so one partner can have several open deals for a service. Without a title in the request, any open deal for that service is a duplicate. Only open deals are checked: repeating the call after the deal is won creates a second deal."""
     partner = get_partner(body.partner_id)
     if not partner:
         return _error("partner_not_found", message="No partner with that id.")
@@ -281,7 +318,13 @@ def create_deal_endpoint(body: DealCreate):
     tags, error = _tags(body.tags)
     if error:
         return error
-    existing = get_open_deal_for_partner_service(body.partner_id, service["id"])
+    custom_fields, error = deal_fields_service.validate_values(body.custom_fields, service["id"])
+    if error:
+        return _custom_field_error(error)
+    title_field = deal_fields_service.title_field()
+    existing = get_open_deal_for_partner_service(
+        body.partner_id, service["id"], title=custom_fields.get(title_field["key"]) if title_field else None,
+    )
     if existing:
         return JSONResponse({"deal": deal_brief(existing), "status": "duplicate_open_deal"})
     if body.stage and (error := _check_stage(body.stage)):
@@ -309,6 +352,7 @@ def create_deal_endpoint(body: DealCreate):
         probability=body.probability,
         priority=body.priority,
         expected_close=body.expected_close or "",
+        custom_fields=custom_fields,
     )
     return {"deal": deal_brief(get_deal(deal_id)), "status": "created"}
 
@@ -337,7 +381,15 @@ def update_deal_endpoint(deal_id: DbInt, body: DealUpdate):
     if changing_service:
         # The service change owns offer_id for this call: omitted keeps the offer, null clears it.
         offer_arg = updates.pop("offer_id") if "offer_id" in sent else UNSET
-    if not updates and not tag_ops and not changing_service:
+    custom_fields = None
+    if "custom_fields" in sent:
+        custom_fields, error = deal_fields_service.validate_values(
+            body.custom_fields, service["id"] if changing_service else deal.get("service_id"),
+            existing=deal.get("custom_fields"), check_required=False,
+        )
+        if error:
+            return _custom_field_error(error)
+    if not updates and not tag_ops and not changing_service and custom_fields is None:
         if service is None:
             return _error("no_fields")
         return {"deal": deal_brief(deal)}
@@ -359,6 +411,8 @@ def update_deal_endpoint(deal_id: DbInt, body: DealUpdate):
             )
     if updates:
         update_deal_fields(deal_id, **updates)
+    if custom_fields is not None:
+        deal_fields_service.save_values(deal_id, custom_fields)
     if tag_ops and apply_deal_tags(deal_id, **tag_ops):
         return _error("invalid_tag", message="Could not update tags on that deal")
     return {"deal": deal_brief(get_deal(deal_id))}

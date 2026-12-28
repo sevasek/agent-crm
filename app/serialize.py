@@ -92,6 +92,11 @@ def deal_brief(deal):
         fields = _DEAL_FIELDS + _LEAD_CONTACT_FIELDS
     out = _pick(annotated, fields)
     out["tags"] = list(annotated.get("tags") or [])
+    if "card_title" not in annotated:
+        from app.services.deal_fields import attach_custom_fields
+        annotated = attach_custom_fields([dict(annotated)])[0]
+    out["custom_fields"] = dict(annotated.get("custom_fields") or {})
+    out["card_title"] = annotated.get("card_title")
     out["due_status"] = annotated.get("due_status")
     out["days_overdue"] = annotated.get("days_overdue")
     out["active"] = bool(annotated.get("active", 1))
@@ -165,6 +170,15 @@ def service_brief(service):
         "nurture_list_slug": service.get("nurture_list_slug"),
         "active": bool(service.get("active")),
     })
+
+
+def deal_field_brief(field):
+    if not field:
+        return None
+    return json_safe({key: field[key] for key in (
+        "key", "label", "type", "choices", "service_ids", "required",
+        "show_on_card", "is_title", "position", "archived",
+    )})
 
 
 def offer_brief(offer):

@@ -129,6 +129,7 @@ opportunity needs both.
 | `lost_note` | TEXT | Free text for the loss. |
 | `merged_into_id` | INTEGER | FK to `deals(id)`. Set by `merge_leads` on the source. |
 | `board_position` | INTEGER NOT NULL DEFAULT 0 | 0-based order within `stage` on the pipeline board. Drag-and-drop and `set_deal_stage(..., position=)` rewrite the column; a stage change without a position appends. The deals list still sorts by `updated_at`. |
+| `custom_fields` | TEXT | Migration 19. JSON object of custom field values keyed by `deal_fields.key`. NULL when there are none. Read code adds `custom_fields` (a dict) and `card_title` (the title field's value) to every deal; `title` stays the lead contact column. |
 
 `list_deals()` defaults to `type = 'opportunity'` and `include_lost = false`.
 Leads never appear in a pipeline stage column.
@@ -190,6 +191,28 @@ The definition of each deal tag. Added in migration 16, which adds one row per d
 | `created_at`, `updated_at` | TEXT | ISO timestamps. |
 
 Renaming a tag (Definitions → Tags) rewrites `deal_tags`. Renaming onto an existing tag merges: a deal with both keeps one row, and the target keeps its description and colour. Deleting a tag removes it from every deal.
+
+### `deal_fields`
+
+Custom deal fields an install defines (Definitions → Deal fields, or `/api/v1/deal-fields`). Added in migration 19. Values are stored on `deals.custom_fields`. Fields are archived, never deleted.
+
+| Column | Type | Notes |
+|---|---|---|
+| `key` | TEXT PRIMARY KEY | Lowercase letters, digits and underscores, starting with a letter (max 40). Made from the label. |
+| `label` | TEXT NOT NULL | |
+| `type` | TEXT NOT NULL | `text`, `long_text`, `number`, `date`, `yes_no`, `choice`, `multi_choice`. Fixed once created. |
+| `choices` | TEXT NOT NULL DEFAULT '[]' | JSON list, for the choice types. A choice may contain commas; the form takes one per line. Values are matched case-insensitively and stored as the defined spelling. |
+| `service_ids` | TEXT | JSON list of service ids the field applies to. NULL = every service. |
+| `required` | INTEGER | Required on create for the services it applies to, and can't be cleared once it has a value. A deal made before the field was required can still be edited without it. |
+| `show_on_card` | INTEGER | Shown as `Label: value` on the pipeline card. |
+| `is_title` | INTEGER | At most one text field, never an archived one. Its value names the card, and the open-deal duplicate check compares it: one partner can have several open deals for a service when their titles differ (see [Lead ingest](#lead-ingest)). |
+| `position` | INTEGER | Display order. |
+| `archived` | INTEGER | Hidden from forms and the catalog; stored values stay. |
+| `created_at`, `updated_at` | TEXT | ISO timestamps. |
+
+### `workspace_settings`
+
+Instance-wide key/value settings (migration 19), as opposed to per-user ones on `users`. `org_label_singular` / `org_label_plural` set what a company-type partner is called on screen and in agent output (default Company / Companies). `partners.is_company` is unchanged.
 
 ### `partner_tags`
 
@@ -466,7 +489,7 @@ A delete that would orphan or silently change records you did not name is refuse
 
 Why: a company's people and a deal's children are other records with their own data. Delete or detach them first, so one call never erases someone you did not name. A new deal always has a "created" activity, so deleting a deal that has any history needs `cascade=true`.
 
-**Another partner's records are never deleted.** A deal that belongs to a different partner (or to none) and was merged into a deleted deal keeps its row. Only its `merged_into_id` is cleared. A merge copies the source's empty-field contact data (email, phone and so on) onto the target, so a record the deleted deal was merged into may still hold the erased person's data.
+**Another partner's records are never deleted.** A deal that belongs to a different partner (or to none) and was merged into a deleted deal keeps its row. Only its `merged_into_id` is cleared. A merge copies the source's empty-field contact data (email, phone and so on) and custom field values onto the target, so a record the deleted deal was merged into may still hold the erased person's data.
 
 A successful delete answers `200` with what was removed and the merge links (empty lists when there are none):
 
@@ -701,6 +724,26 @@ Per item (`app/services/leads.py::ingest_lead`):
    partner, then create or fill-empty an open opportunity for that partner
    and service (`created`, `existing_partner_new_deal`,
    `duplicate_open_deal`).
+
+**Duplicate open deals and card titles.** Opportunity ingest, client import,
+lead convert and `POST /api/v1/deals` share one check: does this partner already
+have an open deal for this service? When a card title field is defined
+(`deal_fields.is_title`):
+
+- A record with a title is a duplicate only of a deal with the same title
+  (trimmed, any case). An untitled deal is not a match.
+- A record without a title is a duplicate of any open deal. The newest untitled
+  one is chosen, else the oldest titled one. Ingest and client import never send
+  a title, so a re-run finds the deal it made even after someone gives it a title.
+
+When a lead is converted with a title field defined, only opportunities count,
+so two leads for one partner and service never block each other.
+
+Without a title field, the newest open record is the duplicate, leads included.
+A lead being converted never blocks itself, so it converts when it is the
+newest.
+
+The New deal form does not run this check.
 
 `scripts/import_clients.py` does **not** inherit this default. It still
 creates a partner and an opportunity. `--type lead` is opt-in.

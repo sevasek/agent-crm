@@ -6,6 +6,7 @@ from app.database import get_db
 from app.services.activities import list_activities_for_deal, log_activity
 from app.services.auth import clean_owner_key, sanitize_text
 from app.services.catalog import get_service, get_service_by_slug
+from app.services import deal_fields
 from app.services.deal_tags import apply_deal_tags, parse_tag_list, tags_for_deal
 from app.services.deals import (
     get_deal,
@@ -680,8 +681,12 @@ def convert_lead(
         }, "partner_ambiguous"
     if error:
         return None, error
-    other = get_open_deal_for_partner_service(partner["id"], service["id"])
-    if other and other["id"] != lead_id:
+    title_def = deal_fields.title_field()
+    lead_title = deal_fields.load_values(lead).get(title_def["key"]) if title_def else None
+    other = get_open_deal_for_partner_service(
+        partner["id"], service["id"], title=lead_title, converting_id=lead_id,
+    )
+    if other:
         return {"deal_id": other["id"]}, "duplicate_open_opportunity"
     _copy_lead_to_partner(partner, lead)
     target_stage = stage if stage and pipeline_stages.get_stage(stage) else pipeline_stages.default_stage_key()
@@ -790,6 +795,11 @@ def merge_leads(target_id: int, source_ids):
         for key in fill_keys:
             if _is_empty(target.get(key)) and not _is_empty(source.get(key)) and key not in updates:
                 updates[key] = source[key]
+    custom_fields = dict(target.get("custom_fields") or {})
+    for source in sources:
+        custom_fields = {**(source.get("custom_fields") or {}), **custom_fields}
+    if custom_fields != (target.get("custom_fields") or {}):
+        updates["custom_fields"] = deal_fields.dump_values(custom_fields)
     if target.get("type") == "lead" and updates.get("parent_deal_id"):
         updates.pop("parent_deal_id", None)
     if updates:

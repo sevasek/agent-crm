@@ -147,11 +147,12 @@ def annotate_deals(deals, today=None):
 
 
 def list_due_deals(today=None, stage=None, owner_key=None, service_slug=None, tags=None,
-                   type="opportunity", include_lost=False):
+                   type="opportunity", include_lost=False, custom_fields=None):
     """Open deals whose `next_action_date` is today or earlier, oldest date first.
 
     `stage` is applied in SQL via list_deals, so `?due=1&stage=qualified`
-    stays qualified-only. `owner_key` / `service_slug` / `tags` likewise.
+    stays qualified-only. `owner_key` / `service_slug` / `tags` /
+    `custom_fields` likewise.
     `tags` matches deals that carry every listed tag.
     """
     today = today or operator_today()
@@ -159,7 +160,7 @@ def list_due_deals(today=None, stage=None, owner_key=None, service_slug=None, ta
     due = []
     for deal in list_deals(
         stage=stage or None, owner_key=owner_key, service_slug=service_slug, tags=tags,
-        type=type, include_lost=include_lost,
+        type=type, include_lost=include_lost, custom_fields=custom_fields,
     ):
         annotated = annotate_deal(deal, today=today, won_stage_keys=won)
         if annotated["due_status"]:

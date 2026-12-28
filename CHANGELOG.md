@@ -27,6 +27,25 @@ as `vX.Y.Z` and `latest`, as documented in the README.
 
 ### Added
 
+- Definitions → Deal fields: custom fields on deals (migration 19,
+  `deal_fields` plus `deals.custom_fields`). Types: text, long text,
+  number, date, yes/no, choice, multi-choice. A field can apply to every
+  service or only some, be required, show on the pipeline card, or be the
+  **card title**. Fields are archived, not deleted. The deal form shows
+  them under Details (#203).
+- REST for custom deal fields: `GET`, `POST` and `PATCH /api/v1/deal-fields`
+  (changes need an `admin` key). `POST` and `PATCH /api/v1/deals` take
+  `custom_fields`; `GET /api/v1/deals` filters with `custom_field=key:value`,
+  repeatable. Deals return `custom_fields` and `card_title`, and
+  `GET /api/v1/catalog` returns `deal_fields`.
+- Card titles: when a title field is set, the pipeline card, deals list
+  and partner page name the deal by it (for example a child's first name),
+  with the contact underneath.
+- Settings → Workspace: an organisation label (singular and plural) for
+  company-type partners, such as Family / Families. It changes the
+  wording on the partner pages, and `GET /api/v1/catalog` and
+  `GET /api/v1/partners/{id}` return it as `organisation_label`. Default
+  Company / Companies (#204).
 - `scripts/ci.sh` runs every pre-merge check locally (`--quick` while coding), and
   `scripts/cd.sh` deploys the live instance with a dry run, `--apply`, `--status`
   and `--rollback` (#294).
@@ -102,6 +121,12 @@ as `vX.Y.Z` and `latest`, as documented in the README.
 
 ### Changed
 
+- The open-deal duplicate check (`POST /api/v1/deals`, lead ingest, client
+  import, lead convert) compares the card title when a title field is
+  defined, so one partner can have several open deals for a service, one
+  per title. A record sent without a title, as ingest and import do, still
+  matches any open deal. Converting a lead is then blocked only by an open
+  opportunity, not by another lead. Without a title field nothing changes (#205).
 - `POST /api/v1/leads` now has a documented request and response model in
   OpenAPI. Behaviour is unchanged (#236).
 - `scripts/inject_leads.py --http` reads its key from `CRM_KEY`, and the

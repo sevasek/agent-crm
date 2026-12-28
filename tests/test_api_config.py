@@ -31,7 +31,8 @@ def adm(keys):
 def test_get_needs_read_and_changes_need_admin(client, keys, monkeypatch):
     monkeypatch.setenv("CRM_API_KEY", "legacy")
     sid = create_service("Audit", "audit")
-    for path in ("catalog", "services", "offers", "lost-reasons", "icp-criteria", "stage-automations", "tags"):
+    for path in ("catalog", "services", "offers", "lost-reasons", "icp-criteria", "stage-automations", "tags",
+                 "deal-fields"):
         auth_service.clear_rate_limits()  # the failed-auth IP bucket is small
         assert client.get(f"/api/v1/{path}").status_code == 401
         assert client.get(f"/api/v1/{path}", headers={"X-API-Key": "legacy"}).status_code == 401
@@ -54,6 +55,8 @@ def test_get_needs_read_and_changes_need_admin(client, keys, monkeypatch):
         ("patch", "/api/v1/tags/x", {"description": "x"}),
         ("post", "/api/v1/tags/x/rename", {"new_tag": "y"}),
         ("delete", "/api/v1/tags/x", None),
+        ("post", "/api/v1/deal-fields", {"label": "X", "type": "text"}),
+        ("patch", "/api/v1/deal-fields/x", {"label": "X"}),
     )
     for method, url, body in changes:
         kwargs = {"json": body} if body is not None else {}

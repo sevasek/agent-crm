@@ -534,7 +534,7 @@ def list_deals(stage: str = None, partner_id: int = None, owner_key: str = None,
 
 # Sort of the deals list -> whether it runs high to low, unless asked otherwise.
 DEAL_SORTS = {
-    "updated": True, "value": True, "partner": False, "service": False,
+    "updated": True, "value": True, "deal": False, "service": False,
     "stage": False, "tags": False, "next_action": False,
 }
 
@@ -546,8 +546,8 @@ def sort_deals(deals, sort, descending) -> list:
     value = {
         "updated": lambda d: d["updated_at"],
         "value": lambda d: d["value_estimate"],
-        "partner": lambda d: fold(d["partner_name"]),
-        "service": lambda d: fold(d.get("card_title") or d["service_name"]),
+        "deal": lambda d: fold(d.get("card_title") or d["partner_name"]),
+        "service": lambda d: fold(d["service_name"]),
         "stage": lambda d: places.get(d["stage"]),
         "tags": lambda d: ", ".join(d["tags"]),
         "next_action": lambda d: d["next_action_date"],

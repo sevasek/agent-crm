@@ -29,18 +29,15 @@ def _digits_match(words, names, phones):
     def is_phone(text, shortest=3):
         return len(phone_digits(text)) >= shortest and any(phone_matches(text, p) for p in phones)
 
-    whole = " ".join(words)
-    if is_phone(whole) or any(whole in p for p in phones):
-        return True
     start, end = 0, len(words)
     while start < end and words[start] in names:
         start += 1
     while end > start and words[end - 1] in names:
         end -= 1
     rest = words[start:end]
-    # A short word counts only in the name: 570 is in many phone numbers.
-    if not rest or (len(rest) < len(words) and is_phone(" ".join(rest))):
+    if not rest or any(is_phone(text) for text in {" ".join(words), " ".join(rest)}):
         return True
+    # A short word counts only in the name: 570 is in many phone numbers.
     return all(w in names or is_phone(w, 6) for w in rest)
 
 
@@ -63,8 +60,14 @@ def matcher(query):
         has_digits = phone_like and phone_digits("".join(words))
         (numbers.append if has_digits else plain.extend)(words)
 
+    # One or two digits find a phone number only when nothing else is typed:
+    # "unit 5" is not every unit with a 5 in its number.
+    digits_only = "" if plain else " ".join(folded)
+
     def matches(phones, texts):
         phones = [p for p in phones if p]
+        if digits_only and any(digits_only in p for p in phones):
+            return True
         names = fold("\n".join([str(t) for t in texts if t]))
         if plain:
             text = names + "\n" + fold("\n".join(phones))

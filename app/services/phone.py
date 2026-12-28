@@ -26,8 +26,12 @@ def has_callable_phone(phone: str) -> bool:
 
 
 def _dialled(phone) -> str:
-    """The digits, without the (0) of "+61 (0)412 ...", not dialled after a country code."""
-    return phone_digits((phone or "").replace("(0)", ""))
+    """The digits, without a 0 that is not dialled after a country code:
+    the one in "+61 (0)412 ..." or "+61 (02) 9876 ..."."""
+    phone = (phone or "").strip().replace("(0)", "")
+    if phone.startswith(("+", "00")):
+        phone = re.sub(r"\(0(?=\d*\))", "(", phone)
+    return phone_digits(phone)
 
 
 def phone_matches(typed: str, stored: str) -> bool:

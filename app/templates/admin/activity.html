@@ -14,7 +14,7 @@
     {% if a.deal_type == "lead" %}
     <a href="/crm/leads/{{ a.deal_id }}">{{ a.lead_name or a.partner_name or "Lead #" ~ a.deal_id }}</a>:
     {% elif a.deal_type %}
-    <a href="/crm/deals/{{ a.deal_id }}/edit">{{ [a.card_title, a.partner_name, a.service_name] | select | join(" · ") or "Deal #" ~ a.deal_id }}</a>:
+    <a href="/crm/deals/{{ a.deal_id }}">{{ [a.card_title, a.partner_name, a.service_name] | select | join(" · ") or "Deal #" ~ a.deal_id }}</a>:
     {% elif a.partner_name %}
     <a href="/contacts/partners/{{ a.partner_id }}">{{ a.partner_name }}</a>:
     {% endif %}

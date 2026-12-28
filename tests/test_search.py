@@ -73,14 +73,17 @@ def test_finds_a_deal_by_its_card_title(records):
     ("+61 0412 345 678", "0412 345 678", True),
     ("+61 2 9876 5432", "9876 5432", True),
     ("02 9876 5432", "9876 5432", True),
+    ("+61 (02) 9876 5432", "+61 2 9876 5432", True),
+    ("+61 2 9876 5432", "+61 (02) 9876 5432", True),
+    ("0061 (02) 9876 5432", "02 9876 5432", True),
+    ("(02) 9876 5432", "02 9876 5432", True),
+    ("61 (0)2 9876 5432", "+61 2 9876 5432", True),
 ])
 def test_phone_matches(typed, stored, same):
     assert phone_matches(typed, stored) is same
 
 
 # Every case the reviews of this rule raised: query, stored name, found or not.
-# Each runs against 0412 345 678 stored with and without its country code.
-@pytest.mark.parametrize("phone", ["+61 412 345 678", "0412 345 678", "0412345678", "61412345678"])
 @pytest.mark.parametrize("query, name, found", [
     # accents and apostrophes
     ("zoe quist", "Zoë Quist", True),
@@ -91,6 +94,32 @@ def test_phone_matches(typed, stored, same):
     ("o\u2018brien", "Pat O'Brien", True),
     ("o\u00b4brien", "Pat O'Brien", True),
     ("o'dea", "Kim O\u2019Dea", True),
+    # numbers that are no phone number
+    ("suite 100 200", "Suite 100 Tower 200", True),
+    ("suite 100 300", "Suite 100 Tower 200", False),
+    ("12 smith st", "12 Smith St", True),
+    ("2026 budget", "2026 Budget", True),
+    ("budget 2026", "2026 Budget", True),
+    ("acme - sydney", "Acme - Sydney", True),
+    # a number in the phone field is not a number in the name
+    ("unit 5", "Unit 7", False),
+    ("studio 45", "Studio 54", False),
+    ("12 smith st", "99 Smith St", False),
+    ("45", "Pat Lee", True),  # unless it is all that was typed
+    ("04", "Pat Lee", True),
+    # nothing to look for, and everything
+    ("\u00b4", "Pat O'Brien", False),
+    ("\u0301", "Pat O'Brien", False),
+    ("%", "Pat O'Brien", False),
+    ("  ", "Pat O'Brien", True),
+])
+def test_what_matches_besides_whole_phone_numbers(query, name, found):
+    assert matcher(query)(("0412 345 678",), (name, "contact@x.example", None)) is found
+
+
+# Each of these runs with the number stored with and without its country code.
+@pytest.mark.parametrize("phone", ["+61 412 345 678", "0412 345 678", "0412345678", "61412345678"])
+@pytest.mark.parametrize("query, name, found", [
     # the number alone, whole or as it is typed
     ("0412345678", "Pat Lee", True),
     ("0412 345 678", "Pat Lee", True),
@@ -143,20 +172,8 @@ def test_phone_matches(typed, stored, same):
     ("suite 345 0412 345 678", "Suite 345", True),  # 345 is also part of the number
     ("0412 345 678 345", "Suite 345", True),
     ("shop 12 04 12 34 56 78", "Shop 12", True),
-    # numbers that are no phone number
-    ("suite 100 200", "Suite 100 Tower 200", True),
-    ("suite 100 300", "Suite 100 Tower 200", False),
-    ("12 smith st", "12 Smith St", True),
-    ("2026 budget", "2026 Budget", True),
-    ("budget 2026", "2026 Budget", True),
-    ("acme - sydney", "Acme - Sydney", True),
-    # nothing to look for, and everything
-    ("\u00b4", "Pat O'Brien", False),
-    ("\u0301", "Pat O'Brien", False),
-    ("%", "Pat O'Brien", False),
-    ("  ", "Pat O'Brien", True),
 ])
-def test_what_matches(query, name, found, phone):
+def test_what_matches_a_phone_number(query, name, found, phone):
     assert matcher(query)((phone,), (name, "contact@x.example", None)) is found
 
 
@@ -224,6 +241,19 @@ def test_wildcards_are_plain_text(records):
     assert _found("0% fresh_") == {"partners": [odd]}
 
 
+def test_a_unit_number_does_not_find_other_units_by_their_phone(db):
+    ids = {}
+    for unit in ("5", "7"):
+        phone = f"0412 555 00{unit}"
+        lead, _ = create_lead(company_name=f"Unit {unit}", phone=phone)
+        ids[unit] = (create_partner(f"Unit {unit}", phone=phone), lead["id"])
+    partner, lead = ids["5"]
+    assert _found("unit 5") == {"partners": [partner], "leads": [lead]}
+    assert [p["id"] for p in list_partners("unit 5")] == [partner]
+    assert [d["id"] for d in list_leads(query="unit 5")] == [lead]
+    assert len(list_partners("04")) == len(list_leads(query="04")) == 2
+
+
 def test_partner_and_lead_lists_find_what_the_bar_finds(records):
     assert [p["id"] for p in list_partners("0491570156")] == [records["person"]]
     assert [d["id"] for d in list_leads(query="0491 570 157")] == [records["lead"]]
@@ -248,7 +278,7 @@ def test_results_page_links_each_record_and_works_as_a_plain_form(logged_in_clie
     html = logged_in_client.get("/search?q=acme").text
     assert "5 results" in html and 'value="acme"' in html
     for href in (f"/contacts/partners/{records['person']}", f"/crm/leads/{records['lead']}",
-                 f"/crm/deals/{records['deal']}/edit", f"/crm/campaigns/{records['campaign']}"):
+                 f"/crm/deals/{records['deal']}", f"/crm/campaigns/{records['campaign']}"):
         assert f'<a href="{href}">' in html
         assert logged_in_client.get(href, follow_redirects=False).status_code == 200
     assert "No results" in logged_in_client.get("/search?q=nobody").text

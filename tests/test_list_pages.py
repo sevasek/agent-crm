@@ -66,12 +66,12 @@ def test_page_and_sort_links_keep_the_filters(many):
     assert _link(html, 'id="sort-fit"') == "/crm/leads?q=lead&sort=fit"
     assert _link(html, 'id="sort-name"') == "/crm/leads?q=lead&sort=name"
     html = many.get("/crm/deals?tag=even&sort=value").text
-    assert _link(html, 'id="sort-partner"') == "/crm/deals?tag=even&sort=partner"
+    assert _link(html, 'id="sort-deal"') == "/crm/deals?tag=even&sort=deal"
     assert 'href="/crm/deals?tag=even&amp;due=1&amp;sort=value"' in html
 
 
 @pytest.mark.parametrize("path,column", [
-    ("/crm/leads", "name"), ("/crm/deals", "partner"), ("/contacts/partners", "name"), ("/contacts/partners", "email"),
+    ("/crm/leads", "name"), ("/crm/deals", "deal"), ("/contacts/partners", "name"), ("/contacts/partners", "email"),
 ])
 def test_headers_sort_and_say_so(many, path, column):
     for direction, word in (("asc", "ascending"), ("desc", "descending")):

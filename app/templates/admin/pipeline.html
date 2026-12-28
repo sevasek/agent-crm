@@ -31,7 +31,7 @@
     {% if filters %}<a href="/crm/pipeline">Clear</a>{% endif %}
 </form>
 {% if tag_error %}<p class="error">{{ tag_error }}</p>{% endif %}
-<div class="pipeline-board">
+<div class="pipeline-board" data-live="{{ request.state.live_version }}">
     {% for col in columns %}
     {% include "admin/_pipeline_column.html" %}
     {% endfor %}

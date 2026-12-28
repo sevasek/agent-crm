@@ -19,6 +19,7 @@
                         aria-label="Stage for deal #{{ d.id }}" title="Move to another stage"
                         hx-post="/crm/deals/{{ d.id }}/stage"
                         hx-include="closest form"
+                        hx-vals='{"shown": "{{ d.stage }}"}'
                         hx-swap="none"
                         hx-trigger="change"
                         data-autosubmit>

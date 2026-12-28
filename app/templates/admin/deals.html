@@ -39,7 +39,7 @@
 <div id="results" tabindex="-1">
 {% if tag_error %}<p class="error" role="alert">{{ tag_error }}</p>{% endif %}
 <div class="list-table">
-<table>
+<table class="cards">
     <thead><tr>
         {{ lists.th(view, "deal", "Deal") }}
         {{ lists.th(view, "service", "Service") }}
@@ -55,21 +55,21 @@
     {% for d in deals %}
     <tr data-record="{{ d.card_title or d.partner_name or d.company_name or d.name or ('deal #' ~ d.id) }}">
         <td><a href="/crm/deals/{{ d.id }}">{{ d.card_title or d.partner_name or ("Deal #" ~ d.id) }}</a>{% set in_table = true %}<div class="muted">{% include "admin/_deal_partner_link.html" %}</div></td>
-        <td>{{ d.service_name }}{% if d.parent_deal_id %}<div class="muted">follow-on of #{{ d.parent_deal_id }}</div>{% endif %}</td>
-        <td>{% set record = d %}{% include "admin/_record_badges.html" %}</td>
-        <td><span class="pill pill-stage">{{ d.stage|stage_label }}</span></td>
-        <td>
-            {% for tag in d.tags %}
+        <td data-label="Service">{{ d.service_name }}{% if d.parent_deal_id %}<div class="muted">follow-on of #{{ d.parent_deal_id }}</div>{% endif %}</td>
+        <td data-label="Type">{% set record = d %}{% include "admin/_record_badges.html" %}</td>
+        <td data-label="Stage"><span class="pill pill-stage">{{ d.stage|stage_label }}</span></td>
+        <td data-label="Tags">
+            {%- for tag in d.tags %}
             {% set tag_deal_id = d.id %}{% set tag_on = current_tag == tag %}{% set tag_href = view.url(tag=tag) %}{% include "admin/_deal_tag.html" %}
-            {% endfor %}
+            {% endfor -%}
         </td>
-        <td class="num">{% if d.value_estimate is not none %}{{ d.value_estimate|money }}{% endif %}</td>
-        <td>
-            {% if d.due_status == "overdue" %}<span class="pill pill-overdue">overdue{% if d.days_overdue %} {{ d.days_overdue }}d{% endif %}</span>
+        <td data-label="Value" class="num">{% if d.value_estimate is not none %}{{ d.value_estimate|money }}{% endif %}</td>
+        <td data-label="Next action">
+            {%- if d.due_status == "overdue" %}<span class="pill pill-overdue">overdue{% if d.days_overdue %} {{ d.days_overdue }}d{% endif %}</span>
             {% elif d.due_status == "due" %}<span class="pill pill-due">due today</span>{% endif %}
-            {{ d.next_action or "" }}{% if d.next_action_date %} ({{ d.next_action_date|day }}){% endif %}
+            {{- " " ~ d.next_action if d.next_action }}{% if d.next_action_date %} ({{ d.next_action_date|day }}){% endif -%}
         </td>
-        <td class="nowrap">{{ d.updated_at|when }}</td>
+        <td data-label="Updated" class="nowrap">{{ d.updated_at|when }}</td>
         <td><a href="/crm/deals/{{ d.id }}/edit">Edit</a></td>
     </tr>
     {% else %}

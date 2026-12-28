@@ -28,7 +28,7 @@
 </div>
 {% endif %}
 <div class="list-table">
-<table>
+<table class="cards">
     <thead><tr>
         {{ lists.th(view, "name", "Name") }}
         {{ lists.th(view, "type", "Type") }}
@@ -40,16 +40,16 @@
     <tbody>
     {% for p in partners %}
     <tr>
-        <td><a href="/contacts/partners/{{ p.id }}">{{ p.name }}</a></td>
-        <td>{{ org_words(request).singular if p.is_company else "Person" }}</td>
-        <td>{% if p.parent_id %}<a href="/contacts/partners/{{ p.parent_id }}">{{ p.company_name }}</a>{% endif %}</td>
-        <td>{% if p.email %}<a href="mailto:{{ p.email }}">{{ p.email }}</a>{% endif %}</td>
-        <td class="nowrap">{{ p.phone or "" }}</td>
-        <td>
-            {% for t in p.tags[:3] %}
+        <td class="breaks"><a href="/contacts/partners/{{ p.id }}">{{ p.name }}</a></td>
+        <td data-label="Type">{{ org_words(request).singular if p.is_company else "Person" }}</td>
+        <td data-label="{{ org_words(request).singular }}" class="breaks">{% if p.parent_id %}<a href="/contacts/partners/{{ p.parent_id }}">{{ p.company_name }}</a>{% endif %}</td>
+        <td data-label="Email" class="breaks">{% if p.email %}<a href="mailto:{{ p.email }}">{{ p.email }}</a>{% endif %}</td>
+        <td data-label="Phone" class="nowrap">{{ p.phone or "" }}</td>
+        <td data-label="Tags">
+            {%- for t in p.tags[:3] %}
             <a class="pill pill-tag{% if t in current_tags %} pill-tag-on{% endif %}" href="{{ view.url(tag=(current_tags + [t])|unique|list) }}">{{ t }}</a>
             {% endfor %}
-            {% if p.tags|length > 3 %}<span class="muted">+{{ p.tags|length - 3 }} more</span>{% endif %}
+            {%- if p.tags|length > 3 %}<span class="muted">+{{ p.tags|length - 3 }} more</span>{% endif -%}
         </td>
     </tr>
     {% else %}

@@ -78,6 +78,11 @@ Existing exceptions are tracked in #223: `services/deal_tags.py` imports from
   database, so neither may `base.html`.
 - **Page titles:** a page's `title` block holds only its own part, naming the
   record if it shows one. `base.html` adds the product name.
+- **Tables on a phone:** a table with the class `cards` shows each row as a card
+  below 44rem (`style.css`, last block), in CSS only. The first cell is the title,
+  each `td` with a `data-label` is a line named after its column, and a last cell
+  without one holds the row's action. Leave no space inside an empty cell, or its
+  name shows. `test_phone_layout_browser.py` opens every page at 390px.
 - **Definitions pages:** a list of plain rows, and one form page per record that
   extends `admin/_definition_form.html` (`_definition_form()` in `admin.py`).
 - **Saving a deal in the web UI:** both deal forms post what they first showed

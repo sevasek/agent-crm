@@ -1,5 +1,5 @@
 <div id="calls-table" data-live="{{ request.state.live_version }}">
-<table>
+<table class="cards">
     <tr>
         <th>#</th>
         <th>Partner</th>
@@ -19,10 +19,10 @@
             <a href="{{ d.partner_phone|tel_href }}" class="btn-tel"
                data-call-tap="/actions/deals/{{ d.id }}/call-tel" data-csrf="{{ csrf_token }}">{{ d.partner_phone }}</a>
         </td>
-        <td>{{ d.service_name }}</td>
-        <td class="num">{% if d.value_estimate %}{{ d.value_estimate|money }}{% endif %}</td>
-        <td class="score">{{ d.score }}/{{ score_max }}</td>
-        <td>{{ d.next_action or "" }}{% if d.next_action_date %} ({{ d.next_action_date|day }}){% endif %}</td>
+        <td data-label="Service">{{ d.service_name }}</td>
+        <td data-label="Value" class="num">{% if d.value_estimate %}{{ d.value_estimate|money }}{% endif %}</td>
+        <td data-label="Score" class="score">{{ d.score }}/{{ score_max }}</td>
+        <td data-label="Next">{{ d.next_action or "" }}{% if d.next_action_date %} ({{ d.next_action_date|day }}){% endif %}</td>
         <td><a class="btn btn-secondary" href="/actions/deals/{{ d.id }}/call">Call view</a></td>
         <td>
             <form method="post" action="/actions/deals/{{ d.id }}/call-outcome" class="call-outcome-form"

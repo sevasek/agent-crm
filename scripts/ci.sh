@@ -18,6 +18,9 @@ esac
 
 # The browser tests skip without Chromium, unless CI is set: then they fail.
 [[ $quick -eq 1 ]] || export CI=1
+# Shared by this repo's checkouts, but not Playwright's usual folder: an install by another
+# project locks that one, and can delete this browser from it.
+export PLAYWRIGHT_BROWSERS_PATH="${XDG_CACHE_HOME:-$HOME/.cache}/agent-crm/ms-playwright"
 
 sha=$(git rev-parse HEAD)
 if [[ $quick -eq 0 && -n "$(git status --porcelain)" ]]; then
@@ -109,10 +112,9 @@ install_deps() {
     return 1
   fi
   "$venv/bin/python" -c 'import sys; assert sys.version_info[:2] == (3, 12), sys.version' || return 1
-  # The browser version pinned Playwright expects, as on GitHub: a system Chromium behaves
-  # differently. It is kept in Playwright's own cache; other projects' browsers there stay.
+  # The Chromium that the pinned Playwright expects, as on GitHub: a system one behaves differently.
   if [[ $quick -eq 0 ]] && grep -q '^playwright' "$src/requirements-dev.txt"; then
-    PLAYWRIGHT_SKIP_BROWSER_GC=1 "$venv/bin/python" -m playwright install chromium || return 1
+    "$venv/bin/python" -m playwright install chromium || return 1
   fi
 }
 

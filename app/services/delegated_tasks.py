@@ -141,11 +141,15 @@ def _public_base():
 def crm_links(deal_id: int, partner_id: int):
     base = _public_base()
     links = {
-        "deal": f"{base}/deals/{deal_id}/edit",
-        "call": f"{base}/deals/{deal_id}/call",
+        # The deal page forwards a lead to its own page.
+        "deal": f"{base}/crm/deals/{deal_id}",
+        "call": None,
     }
+    deal = get_deal(deal_id)
+    if deal and deal["type"] == "opportunity":  # a lead has no call page
+        links["call"] = f"{base}/actions/deals/{deal_id}/call"
     if partner_id:
-        links["partner"] = f"{base}/partners/{partner_id}"
+        links["partner"] = f"{base}/contacts/partners/{partner_id}"
     else:
         links["partner"] = None
     return links

@@ -1,6 +1,8 @@
+import pytest
+
 from app.services.activities import list_activities_for_deal
 from app.services.catalog import create_service
-from app.services.deals import create_deal
+from app.services.deals import create_deal, get_deal
 from app.services.delegated_tasks import (
     complete_task,
     create_task,
@@ -130,7 +132,7 @@ def test_webhook_fires_once_for_agent_delegated(db, monkeypatch):
     assert payload["partner_name"] == "Acme Retail"
     assert payload["title"] == "Send Jane Discovery Meeting reminder"
     assert payload["due_date"] == "2026-09-16"
-    assert payload["crm_links"]["deal"] == f"https://crm.example.com/deals/{deal_id}/edit"
+    assert payload["crm_links"]["deal"] == f"https://crm.example.com/crm/deals/{deal_id}"
     assert calls[0]["headers"]["Authorization"] == "Bearer agent-secret"
 
     again = notify_agent(get_task(task["id"]))
@@ -158,7 +160,7 @@ def test_webhook_allows_null_partner_on_lead(db, monkeypatch):
     payload = calls[0]
     assert payload["partner_id"] is None
     assert payload["crm_links"]["partner"] is None
-    assert payload["crm_links"]["deal"] == f"https://crm.example.com/deals/{lead['id']}/edit"
+    assert payload["crm_links"]["deal"] == f"https://crm.example.com/crm/deals/{lead['id']}"
 
 
 def test_webhook_on_status_change_to_delegated(db, monkeypatch):
@@ -219,3 +221,21 @@ def test_webhook_unconfigured_persists_last_error(db):
     assert row["webhook_notified_at"] is None
     assert row["webhook_last_attempt_at"] is None
     assert row["webhook_last_error"] == "webhook_unconfigured"
+
+
+@pytest.mark.parametrize("kind", ["deal", "lead"])
+def test_webhook_links_open_pages(logged_in_client, db, monkeypatch, kind):
+    from app.services.delegated_tasks import crm_links
+    from app.services.lead_records import create_lead
+
+    monkeypatch.setenv("BASE_URL", "http://testserver")
+    if kind == "deal":
+        _, record_id = _deal_without_email(db)
+        partner_id = get_deal(record_id)["partner_id"]
+    else:
+        record_id, partner_id = create_lead(company_name="Lead Cafe")[0]["id"], None
+    for name, url in crm_links(record_id, partner_id).items():
+        if url:
+            response = logged_in_client.get(url)
+            assert response.status_code == 200, f"{name}: {url}"
+            assert name != "call" or kind == "deal"

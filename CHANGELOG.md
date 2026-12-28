@@ -11,6 +11,16 @@ as `vX.Y.Z` and `latest`, as documented in the README.
 
 ## [Unreleased]
 
+### Fixed
+
+- A deal created in a lost stage through `POST /api/v1/deals` is now marked lost,
+  and one created in a won stage gets a close date (#322).
+- Links in the delegated-task webhook open again. `crm_links.call` is `null`
+  for a lead, which has no call page (#319).
+- Saving a lead no longer clears a service that has been made inactive (#302).
+- Text that is not valid Unicode is refused by `/api/v1` instead of causing a
+  500: a 422, or `status: invalid` for that item in `POST /api/v1/leads` (#297).
+
 ### Changed
 
 - Checks and releases run locally; the GitHub Actions workflows and Dependabot

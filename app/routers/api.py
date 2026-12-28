@@ -9,6 +9,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from app.routers.api_common import (
     MAX_BODY_BYTES,  # noqa: F401  (tests import it from here)
+    is_valid_unicode,
     api_rate_limited,
     body_is_present,
     content_length_exceeds_cap,
@@ -171,7 +172,12 @@ async def create_leads(request: Request, x_api_key: str = Header(default="")):
             results.append({"email": "", "status": "invalid", "type_defaulted": True})
             type_omitted = True
             continue
-        result = ingest_lead(lead)
+        if is_valid_unicode(lead):
+            result = ingest_lead(lead)
+        else:
+            result = {"email": "", "status": "invalid"}
+            if not lead.get("type"):
+                result["type_defaulted"] = True
         results.append(result)
         if result.get("type_defaulted"):
             type_omitted = True
@@ -272,6 +278,9 @@ async def _authenticated_json_body(request: Request, x_api_key: str, action: str
 
     if not isinstance(body, dict):
         return None, json_error("invalid_body_shape", 422)
+
+    if not is_valid_unicode(body):
+        return None, json_error("validation_error", 422)
 
     return body, None
 

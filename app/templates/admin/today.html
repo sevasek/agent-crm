@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% block title %}Today — crm{% endblock %}
+{% block title %}Today{% endblock %}
 {% block main_class %}container container-wide today-page{% endblock %}
 {% macro head(id, title, total, shown, what="") %}
 <h2 id="{{ id }}">{{ title }} <span class="muted">{{ total }}{{ what }}{% if shown < total %}, first {{ shown }} shown{% endif %}</span></h2>

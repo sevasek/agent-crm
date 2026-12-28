@@ -544,7 +544,6 @@ templates.env.globals["org_words"] = org_words
 templates.env.globals["search_max"] = MAX_QUERY
 
 
-# ==================== Search ====================
 # ==================== Today: the landing page ====================
 _TODAY_FOLLOW_UPS = 10
 _TODAY_ROWS = 5
@@ -638,7 +637,9 @@ async def follow_up_submit(
         flash(request, f"{name} no longer exists. Nothing was saved.", "error")
         return back
     if error == "closed":
-        target = get_deal(now["merged_into_id"]) if now["merged_into_id"] else None
+        target, step = None, now
+        while step and step["merged_into_id"]:  # a merged record's target may be merged too
+            target = step = get_deal(step["merged_into_id"])
         return refuse(
             f"{name} was {'merged' if target else 'closed'} after you opened this page. Nothing was saved.",
             409, merged_into=(target["id"], _deal_name(target)) if target else None,
@@ -669,6 +670,7 @@ async def open_tasks_page(request: Request, page: str = "", user=Depends(require
     })
 
 
+# ==================== Search ====================
 @router.get("/search", response_class=HTMLResponse)
 async def search_page(request: Request, q: str = "", kind: str = "", user=Depends(require_login)):
     """The results page. The bar's live results are its `.search-results`."""

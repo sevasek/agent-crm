@@ -282,6 +282,16 @@ def test_a_lead_merged_meanwhile_is_refused_with_a_link_to_the_other_one(logged_
         assert not any("Follow-up done" in a["body"] for a in list_activities_for_deal(lead))
 
 
+def test_after_two_merges_the_link_goes_to_the_record_still_open(logged_in_client):
+    first = _lead("First Co", next_action="Email", next_action_date=_day(-1))
+    second, third = _lead("Second Co"), _lead("Third Co")
+    assert merge_leads(second, [first])[1] is None
+    assert merge_leads(third, [second])[1] is None
+    resp = _post(logged_in_client, first, "done", was=["Email", _day(-1)])
+    assert resp.status_code == 409
+    assert f'<a href="/crm/deals/{third}">Open Third Co</a>' in resp.text
+
+
 def test_done_on_a_lead_converted_meanwhile_is_for_the_deal_it_became(logged_in_client, service):
     lead = _lead("Lead Co", next_action="Email", next_action_date=_day(-1))
     result, error = convert_lead(lead, service_slug="consulting")

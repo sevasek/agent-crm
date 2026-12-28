@@ -5,7 +5,7 @@
 {% block content %}
 <div class="list-head">
     <h1>Deals</h1>
-    {% with view = "list" %}{% include "admin/_deal_views.html" %}{% endwith %}
+    <div id="deal-views">{% with view = "list" %}{% include "admin/_deal_views.html" %}{% endwith %}</div>
     <a class="btn" href="/crm/deals/new">+ New deal</a>
 </div>
 {% if not any_records %}

@@ -35,7 +35,7 @@ def test_saving_a_lead_keeps_its_inactive_service(logged_in_client):
         "csrf_token": re.search(r'name="csrf_token" value="([^"]+)"', page).group(1),
         "company_name": "Lead Cafe", "service_slug": "retired", "source": "walk-in",
     }
-    response = logged_in_client.post(f"/crm/leads/{lead['id']}", data=fields, follow_redirects=False)
+    response = logged_in_client.post(f"/crm/leads/{lead['id']}/edit", data=fields, follow_redirects=False)
     assert response.status_code == 303, response.text
     saved = get_deal(lead["id"])
     assert (saved["service_id"], saved["source"]) == (sid, "walk-in")

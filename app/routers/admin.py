@@ -126,6 +126,9 @@ async def expired_form_page(request: Request, exc: ExpiredForm):
     """The refused form again, with a new token. Nothing happens until the
     person sends it. check_expired_form decides which forms may come here."""
     fields = [(name, str(value)) for name, value in exc.form.multi_items() if name != "csrf_token"]
+    ours = {"was", "back", "next"}
+    if exc.form.get("next") == "pipeline":  # a card carries the board's filters
+        ours |= {"q", "tag", "service", "owner", "due", "lost"}
     return templates.TemplateResponse(request, "admin/expired_form.html", {
         "request": request, "user": exc.user, "fields": fields,
         # What the person would recognise: not our own fields or ids, but every custom field.
@@ -133,7 +136,7 @@ async def expired_form_page(request: Request, exc: ExpiredForm):
             (_words(name.removeprefix("cf_")), value)
             for name, value in fields
             if value.strip() and (name.startswith("cf_") or not (
-                name in ("was", "back", "next") or name.endswith(("_id", "_ids"))))
+                name in ours or name.endswith(("_id", "_ids"))))
         ],
         "back": _back(request, "/"),
         "csrf_token": generate_csrf_token(get_session_cookie(request)),

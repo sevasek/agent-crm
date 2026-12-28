@@ -683,7 +683,7 @@ code { background: var(--structure); padding: 0.1rem 0.4rem; border-radius: 3px;
 @media (max-width: 44rem) {
     .container, .container.container-wide:not(:has(> .pipeline-board)) { padding: 1rem; }
     /* iOS zooms in on a field with smaller text. */
-    input, select, textarea, .ts-wrapper :is(.ts-control, input), .ts-dropdown { font-size: 16px; }
+    input, select, textarea, .ts-wrapper :is(.ts-control, input), .ts-dropdown { font-size: max(16px, 1rem); }
     /* A link in a line of text gets a target of 24px without moving the line. */
     main a { padding-block: 0.35rem; }
     main summary, main label:has(> [type=checkbox]) { padding-block: 0.35rem; }

@@ -110,8 +110,9 @@ PROBLEMS_JS = """() => {
     ...all('main *').filter(e => e.scrollWidth > e.clientWidth + 1 && /auto|scroll/.test(getComputedStyle(e).overflowX)
         && !e.matches('input, .pipeline-board') && !e.querySelector(':scope > .table-num:not(.cards)'))
       .map(e => 'scrolls sideways: ' + name(e)),
-    ...all('input:not([type=checkbox]), select, textarea').filter(e => parseFloat(getComputedStyle(e).fontSize) < 16)
-      .map(e => 'iOS zooms in on: ' + name(e)),
+    ...all('input:not([type=checkbox]), select, textarea').filter(e => parseFloat(getComputedStyle(e).fontSize)
+        < Math.max(16, parseFloat(getComputedStyle(document.documentElement).fontSize)))
+      .map(e => 'text too small (iOS zooms in below 16px): ' + name(e)),
     ...all('main :is(a, button, select, input, summary), nav :is(a, button, input)')
       .filter(e => target(e).height < 24 || target(e).width < 24)
       .map(e => 'small target: ' + name(e)),

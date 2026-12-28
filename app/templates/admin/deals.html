@@ -1,53 +1,83 @@
 {% extends "base.html" %}
+{% import "admin/_list.html" as lists %}
 {% block title %}Deals — crm{% endblock %}
 {% block main_class %}container container-wide{% endblock %}
 {% block content %}
-<h1>Deals</h1>
-{% set view = "list" %}{% include "admin/_deal_views.html" %}
-<p class="muted">A deal is a lead you've decided to pursue, moving through the pipeline toward Won or Lost. <a href="{{ help_url('deals') }}" target="_blank" rel="noopener">Learn more ↗</a></p>
-<div style="margin-bottom:1rem;">
-    <a href="/crm/deals{% if current_tag %}?tag={{ current_tag }}{% endif %}" class="{{ 'btn' if not current_stage and not current_due and not current_lost else 'btn-secondary' }}">All</a>
-    <a href="/crm/deals?due=1{% if current_tag %}&tag={{ current_tag }}{% endif %}" class="{{ 'btn' if current_due else 'btn-secondary' }}">Due</a>
-    <a href="/crm/deals?lost=1{% if current_tag %}&tag={{ current_tag }}{% endif %}" class="{{ 'btn' if current_lost else 'btn-secondary' }}">Lost</a>
-    {% for s in stages %}
-    <a href="/crm/deals?stage={{ s.key }}{% if current_tag %}&tag={{ current_tag }}{% endif %}{% if current_lost %}&lost=1{% endif %}" class="{{ 'btn' if current_stage == s.key else 'btn-secondary' }}">{{ s.label }}</a>
-    {% endfor %}
+<div class="list-head">
+    <h1>Deals</h1>
+    <div id="deal-views">{% with view = "list" %}{% include "admin/_deal_views.html" %}{% endwith %}</div>
     <a class="btn" href="/crm/deals/new">+ New deal</a>
 </div>
-{% if tags_in_use or current_tag %}
-<div class="tag-filters">
-    {% if current_tag %}
-    <a class="pill pill-tag" href="/crm/deals{% if current_stage %}?stage={{ current_stage }}{% endif %}{% if current_due %}{{ '&' if current_stage else '?' }}due=1{% endif %}">All tags</a>
-    {% endif %}
-    {% for t in tags_in_use %}
-    <a href="/crm/deals?tag={{ t.tag }}{% if current_stage %}&stage={{ current_stage }}{% endif %}{% if current_due %}&due=1{% endif %}" class="pill pill-tag{% if current_tag == t.tag %} pill-tag-on{% endif %}">{{ t.tag }} ({{ t.count }})</a>
-    {% endfor %}
-</div>
+{% if not any_records %}
+<p class="muted">A deal is a lead you've decided to pursue, moving through the pipeline toward Won or Lost. <a href="{{ help_url('deals') }}" target="_blank" rel="noopener">Learn more ↗</a></p>
 {% endif %}
-{% if tag_error %}<p class="error">{{ tag_error }}</p>{% endif %}
+{% call lists.filter_form(view) %}
+    <nav class="filter-tabs" id="deal-show" aria-label="Show">
+        {% for label, due, lost in [("Open", "", ""), ("Due", "1", ""), ("Lost", "", "1")] %}
+        <a href="{{ view.url(due=due, lost=lost) }}"{% if (due == "1") == current_due and (lost == "1") == current_lost %} aria-current="true"{% endif %}>{{ label }}</a>
+        {% endfor %}
+    </nav>
+    {% if current_due %}<input type="hidden" name="due" value="1">{% endif %}
+    {% if current_lost %}<input type="hidden" name="lost" value="1">{% endif %}
+    <label>Stage
+        <select name="stage">
+            <option value="">Any</option>
+            {% for s in stages %}<option value="{{ s.key }}" {% if s.key == current_stage %}selected{% endif %}>{{ s.label }}</option>{% endfor %}
+            {% if current_stage and current_stage not in stages|map(attribute="key") %}<option selected>{{ current_stage }}</option>{% endif %}
+        </select>
+    </label>
+    <label>Tag
+        <select name="tag">
+            <option value="">Any</option>
+            {% for t in tag_names %}<option {% if t == tag %}selected{% endif %}>{{ t }}</option>{% endfor %}
+            {% if tag and tag not in tag_names %}<option selected>{{ tag }}</option>{% endif %}
+        </select>
+    </label>
+    <noscript><button type="submit">Apply</button></noscript>
+{% endcall %}
+{{ lists.summary(view, "deal", "deals") }}
+<div id="results" tabindex="-1">
+{% if tag_error %}<p class="error" role="alert">{{ tag_error }}</p>{% endif %}
+<div class="list-table">
 <table>
-    <tr><th>Deal</th><th>Service</th><th>Type</th><th>Stage</th><th>Tags</th><th class="num">Value</th><th>Next action</th><th></th></tr>
+    <thead><tr>
+        {{ lists.th(view, "deal", "Deal") }}
+        {{ lists.th(view, "service", "Service") }}
+        <th scope="col">Type</th>
+        {{ lists.th(view, "stage", "Stage") }}
+        {{ lists.th(view, "tags", "Tags") }}
+        {{ lists.th(view, "value", "Value", "num") }}
+        {{ lists.th(view, "next_action", "Next action") }}
+        {{ lists.th(view, "updated", "Updated") }}
+        <th scope="col"><span class="sr-only">Actions</span></th>
+    </tr></thead>
+    <tbody>
     {% for d in deals %}
-    <tr>
+    <tr data-record="{{ d.card_title or d.partner_name or d.company_name or d.name or ('deal #' ~ d.id) }}">
         <td><a href="/crm/deals/{{ d.id }}">{{ d.card_title or d.partner_name or ("Deal #" ~ d.id) }}</a>{% set in_table = true %}<div class="muted">{% include "admin/_deal_partner_link.html" %}</div></td>
         <td>{{ d.service_name }}{% if d.parent_deal_id %}<div class="muted">follow-on of #{{ d.parent_deal_id }}</div>{% endif %}</td>
         <td>{% set record = d %}{% include "admin/_record_badges.html" %}</td>
         <td><span class="pill pill-stage">{{ d.stage|stage_label }}</span></td>
         <td>
             {% for tag in d.tags %}
-            {% set tag_deal_id = d.id %}{% set tag_on = current_tag == tag %}{% set tag_href = "/crm/deals?tag=" ~ tag ~ ("&stage=" ~ current_stage if current_stage else "") %}{% include "admin/_deal_tag.html" %}
+            {% set tag_deal_id = d.id %}{% set tag_on = current_tag == tag %}{% set tag_href = view.url(tag=tag) %}{% include "admin/_deal_tag.html" %}
             {% endfor %}
         </td>
-        <td class="num">{% if d.value_estimate %}{{ d.value_estimate|money }}{% endif %}</td>
+        <td class="num">{% if d.value_estimate is not none %}{{ d.value_estimate|money }}{% endif %}</td>
         <td>
             {% if d.due_status == "overdue" %}<span class="pill pill-overdue">overdue{% if d.days_overdue %} {{ d.days_overdue }}d{% endif %}</span>
             {% elif d.due_status == "due" %}<span class="pill pill-due">due today</span>{% endif %}
             {{ d.next_action or "" }}{% if d.next_action_date %} ({{ d.next_action_date|day }}){% endif %}
         </td>
+        <td class="nowrap">{{ d.updated_at|when }}</td>
         <td><a href="/crm/deals/{{ d.id }}/edit">Edit</a></td>
     </tr>
     {% else %}
-    <tr><td colspan="8" class="muted">{% if tag_error %}No deals match that tag.{% elif current_tag %}No deals with that tag.{% elif current_lost %}No lost deals.{% elif current_due %}No deals due or overdue.{% else %}No deals yet.{% endif %}</td></tr>
+    {{ lists.empty(view, 9, "deals", any_records, view.url(lost="1")) }}
     {% endfor %}
+    </tbody>
 </table>
+</div>
+{{ lists.pager(view) }}
+</div>
 {% endblock %}

@@ -280,7 +280,7 @@ def test_board_and_list_open_the_deal_with_the_partner_second(logged_in_client, 
             assert opens.group(1) == ("Zoe" if titled else "Jane Doe")
             assert partner.group(1) == ("Jane Doe" if titled else "View partner")
             assert opens.start() < partner.start()
-    assert "<tr><th>Deal</th>" in html
+    assert '>Deal</a></th>' in html
 
 
 @pytest.mark.parametrize("came_from, returns_to", [

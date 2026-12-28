@@ -27,6 +27,12 @@ as `vX.Y.Z` and `latest`, as documented in the README.
 
 ### Added
 
+- Leads, Deals and Partners show how many there are and come in pages of 50, with
+  links that keep the filters and the sort. Leads used to show the first 50 and
+  not say so (#276).
+- Leads and Deals sort by their column headers, as Partners did, and have an
+  Updated column (Leads also Added) in place of the Sort list. The headers stay
+  in view on long lists (#286).
 - A page for each deal, `/crm/deals/{id}`: stage, card title, company, value and
   next action to change in place, Won and Lost buttons, a box to log activity,
   and the deal's details and timeline. Board cards, list rows, search and the
@@ -146,6 +152,11 @@ as `vX.Y.Z` and `latest`, as documented in the README.
 
 ### Changed
 
+- Leads, Deals and Partners: the search or filters are one line above the table
+  and apply as soon as one changes. Old links with filters still work. On Deals,
+  stage and tag are lists, and there is one Lost filter: every lost deal, and any
+  in a lost stage, which is also what `?stage=lost` now opens. Rows with nothing
+  in the sorted column come last (#286).
 - Saving the full deal form returns to the page it was opened from, not always
   the partner (#280).
 - The Partners and Leads searches, and `q` / `query` in
@@ -199,6 +210,12 @@ as `vX.Y.Z` and `latest`, as documented in the README.
 
 ### Fixed
 
+- The leads list, on the page and in `GET /api/v1/leads`, looks up tags, fit and
+  notes for the rows it returns, not for every lead: about 0.3 seconds instead
+  of 27 with 35,000 leads. Results and order are the same (#276).
+- An empty list says whether there are no records, none open, or none that match
+  the filters, with a link that clears them (#286).
+- A failed tag removal on the Leads and Deals lists names the record (#316).
 - Saving a deal without touching its value keeps the cents, and the deal and
   lead convert forms accept them. A value that is not a number is refused with
   a message; the edit form used to ignore it and the new deal form failed (#304).

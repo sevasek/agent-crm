@@ -1,59 +1,54 @@
 {% extends "base.html" %}
+{% import "admin/_list.html" as lists %}
 {% block title %}Leads — crm{% endblock %}
 {% block main_class %}container container-wide{% endblock %}
 {% block content %}
-<h1>Leads</h1>
-<p class="muted">A lead is someone you might contact who hasn't been confirmed yet. <a href="{{ help_url('leads') }}" target="_blank" rel="noopener">Learn more ↗</a></p>
-<p class="muted">
-    Research candidates. A lead is not in the pipeline until you turn it into a
-    deal. Creating a lead does not create a partner.
-</p>
-<form method="get" action="/crm/leads" style="margin-bottom:1rem;">
-    <div class="form-row">
-        <label for="q">Search</label>
-        <input type="text" id="q" name="q" value="{{ q }}" placeholder="Name, company, email, phone, website">
-    </div>
-    <div class="form-row">
-        <label for="owner">Owner</label>
-        <input type="text" id="owner" name="owner" value="{{ owner }}" placeholder="alice">
-    </div>
-    <div class="form-row">
-        <label for="source_prefix">Source prefix</label>
-        <input type="text" id="source_prefix" name="source_prefix" value="{{ source_prefix }}" placeholder="research:">
-    </div>
-    <div class="form-row">
-        <label for="tag">Tag</label>
-        <input type="text" id="tag" name="tag" value="{{ current_tag }}" placeholder="referral">
-    </div>
-    <div class="form-row">
-        <label>
-            <input type="checkbox" name="due" value="1" {% if current_due %}checked{% endif %}> Due only
-        </label>
-        <label>
-            <input type="checkbox" name="lost" value="1" {% if current_lost %}checked{% endif %}> Include lost
-        </label>
-    </div>
-    <div class="form-row">
-        <label for="sort">Sort</label>
-        <select id="sort" name="sort">
-            {% for key, label in [("updated", "Updated"), ("created", "Created"), ("fit", "Fit"), ("next_action_date", "Next action"), ("last_research", "Last researched")] %}
-            <option value="{{ key }}" {% if sort == key %}selected{% endif %}>{{ label }}</option>
-            {% endfor %}
-        </select>
-    </div>
-    <button type="submit">Filter</button>
+<div class="list-head">
+    <h1>Leads</h1>
     <a class="btn" href="/crm/leads/new">+ New lead</a>
-</form>
+</div>
+{% if not any_records %}
+<p class="muted">A lead is someone you might contact who isn't confirmed yet. It joins the pipeline when you turn it into a deal. <a href="{{ help_url('leads') }}" target="_blank" rel="noopener">Learn more ↗</a></p>
+{% endif %}
+{% call lists.filter_form(view) %}
+    <div role="group" class="list-search">
+        <input type="search" name="q" value="{{ q }}" maxlength="{{ search_max }}" placeholder="Name, company, email, phone, website" aria-label="Search leads">
+        <button type="submit">Search</button>
+    </div>
+    <details>
+        {% set on = view.filters | rejectattr(0, "equalto", "q") | list | length %}
+        <summary>Filters <span id="filters-on">{% if on %}<span class="pill">{{ on }} on</span>{% endif %}</span></summary>
+        <div class="filter-fields">
+            <label>Owner <input type="text" name="owner" value="{{ owner }}" placeholder="alice"></label>
+            <label>Source starts with <input type="text" name="source_prefix" value="{{ source_prefix }}" placeholder="research:"></label>
+            <label>Tag <input type="text" name="tag" value="{{ tag }}" placeholder="referral"></label>
+            <label><input type="checkbox" name="due" value="1" {% if current_due %}checked{% endif %}> Due only</label>
+            <label><input type="checkbox" name="lost" value="1" {% if current_lost %}checked{% endif %}> Include lost</label>
+            <noscript><button type="submit">Apply</button></noscript>
+        </div>
+    </details>
+{% endcall %}
+{{ lists.summary(view, "lead", "leads") }}
+<div id="results" tabindex="-1">
 {% if tag_error %}<p class="error" role="alert">{{ tag_error }}</p>{% endif %}
+<div class="list-table">
 <table>
-    <tr>
-        <th>Lead</th><th>Contact</th><th>Fit</th><th>Last researched</th>
-        <th>Next action</th><th></th>
-    </tr>
+    <thead><tr>
+        {{ lists.th(view, "name", "Lead") }}
+        {{ lists.th(view, "contact", "Contact") }}
+        {{ lists.th(view, "fit", "Fit") }}
+        {{ lists.th(view, "last_research", "Last researched") }}
+        {{ lists.th(view, "next_action_date", "Next action") }}
+        {{ lists.th(view, "created", "Added") }}
+        {{ lists.th(view, "updated", "Updated") }}
+        <th scope="col"><span class="sr-only">Actions</span></th>
+    </tr></thead>
+    <tbody>
     {% for d in leads %}
-    <tr>
+    {% set label = d.company_name or d.contact_name or d.name or d.email or ("Lead #" ~ d.id) %}
+    <tr data-record="{{ label }}">
         <td>
-            <a href="/crm/leads/{{ d.id }}">{{ d.company_name or d.contact_name or d.name or d.email or ("Lead #" ~ d.id) }}</a>
+            <a href="/crm/leads/{{ d.id }}">{{ label }}</a>
             {% set record = d %}{% include "admin/_record_badges.html" %}
             {% if d.tags %}
             <div>
@@ -65,7 +60,7 @@
         </td>
         <td>
             {{ d.contact_name or "" }}
-            {% if d.email %}<div class="muted">{{ d.email }}</div>{% endif %}
+            {% if d.email %}<div class="muted lead-email">{{ d.email }}</div>{% endif %}
             {% if d.phone %}<div class="muted">{{ d.phone }}</div>{% endif %}
         </td>
         <td class="score">{% if d.fit_score is not none %}{{ d.fit_score }}{% endif %}</td>
@@ -73,10 +68,16 @@
         <td>
             {{ d.next_action or "" }}{% if d.next_action_date %} ({{ d.next_action_date|day }}){% endif %}
         </td>
+        <td class="nowrap">{{ d.created_at|when }}</td>
+        <td class="nowrap">{{ d.updated_at|when }}</td>
         <td><a href="/crm/leads/{{ d.id }}">Open</a></td>
     </tr>
     {% else %}
-    <tr><td colspan="6" class="muted">{% if q or owner or source_prefix or current_tag or current_due or current_lost %}No leads match those filters.{% else %}No leads yet.{% endif %}</td></tr>
+    {{ lists.empty(view, 8, "leads", any_records, view.url(lost="1")) }}
     {% endfor %}
+    </tbody>
 </table>
+</div>
+{{ lists.pager(view) }}
+</div>
 {% endblock %}

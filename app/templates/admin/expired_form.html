@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 {# Any form sent with an old token (check_expired_form): what was typed, ready to send again. #}
-{% block title %}Not saved yet — crm{% endblock %}
+{% block title %}Not saved yet{% endblock %}
 {% block content %}
 <h1>Not saved yet</h1>
 <p class="error" role="alert">This page had expired, so nothing was saved. {{ "Check what you entered, then send it again." if typed else "Send it again if you still want to." }}</p>

@@ -1,0 +1,14 @@
+{% extends "base.html" %}
+{# An unknown address, or a record that isn't there (`noun`). Signed out, it says the same for every address. #}
+{% block title %}{{ noun | capitalize }} not found{% endblock %}
+{% block content %}
+{% set lists = {"deal": "/crm/deals", "lead": "/crm/leads", "partner": "/contacts/partners", "campaign": "/crm/campaigns"} %}
+<h1>{{ noun | capitalize }} not found</h1>
+{% if noun in lists %}
+<p>There is no {{ noun }} at this address. It may have been deleted.</p>
+<p><a class="btn" href="{{ lists[noun] }}">All {{ noun }}s</a></p>
+{% else %}
+<p>There is nothing at this address. Check it for a typing mistake.</p>
+<p><a class="btn" href="/">{{ "Start page" if user else "Log in" }}</a></p>
+{% endif %}
+{% endblock %}

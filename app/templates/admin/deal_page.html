@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% import "admin/_next_action_date.html" as next_action_date %}
 {% set name = deal.card_title or (partner.name if partner) or ("Deal #" ~ deal.id) %}
-{% block title %}{{ name }} — crm{% endblock %}
+{% block title %}{{ name }}{% endblock %}
 {% block content %}
 {# A stage move swaps #deal-head and #deal-history out of a fresh copy of this page. The forms between them are left alone, so nothing typed is lost. #}
 {% macro swap() %}hx-post="/crm/deals/{{ deal.id }}/stage" hx-target="#deal-head" hx-select="#deal-head" hx-select-oob="#deal-history" hx-swap="outerHTML"{% endmacro %}

@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% block title %}{{ "Edit campaign" if campaign else "New campaign" }} — crm{% endblock %}
+{% block title %}{{ "Edit campaign: " ~ campaign.name if campaign else "New campaign" }}{% endblock %}
 {% block content %}
 <h1>{{ "Edit campaign" if campaign else "New campaign" }}</h1>
 {% if error %}<p class="error" role="alert">{{ error }}</p>{% endif %}

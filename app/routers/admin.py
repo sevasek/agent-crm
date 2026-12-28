@@ -132,7 +132,7 @@ async def expired_form_page(request: Request, exc: ExpiredForm):
             (_words(name.removeprefix("cf_")), value)
             for name, value in fields
             if value.strip() and (name.startswith("cf_") or not (
-                name in ("was", "back", "next") or name.endswith(("_id", "_ids"))))
+                name in ("was", "back", "next", "confirm") or name.endswith(("_id", "_ids"))))
         ],
         "back": _back(request, "/"),
         "csrf_token": generate_csrf_token(get_session_cookie(request)),
@@ -393,6 +393,23 @@ def _go(request, location):
     if _is_htmx(request):
         return HTMLResponse("", headers={"HX-Redirect": location})
     return RedirectResponse(location, status_code=303)
+
+
+def not_found_page(request, user, noun="page", status_code=404, headers=None):
+    """A 404 with the navigation. `noun` is page, or the kind of record that isn't there."""
+    return templates.TemplateResponse(
+        request, "not_found.html", {"request": request, "user": user, "noun": noun},
+        status_code=status_code, headers=headers,
+    )
+
+
+def server_error_page(request):
+    """A 500 with the navigation. It must not read the database, which may be what
+    failed, so the user is the one the request had already looked up."""
+    return templates.TemplateResponse(
+        request, "server_error.html",
+        {"request": request, "user": getattr(request.state, "user", None)}, status_code=500,
+    )
 
 
 def _short(name, fallback="record"):
@@ -736,9 +753,9 @@ def _partner_detail_context(request, user, partner, *, metric_error=None, metric
 
 @router.get("/contacts/partners/{partner_id}", response_class=HTMLResponse)
 async def partner_detail(request: Request, partner_id: int, user=Depends(require_login)):
-    partner = get_partner(partner_id)
+    partner = get_partner(_safe_int(partner_id))
     if not partner:
-        return RedirectResponse("/contacts/partners", status_code=303)
+        return not_found_page(request, user, "partner")
     return templates.TemplateResponse(
         request, "admin/partner_detail.html",
         _partner_detail_context(request, user, partner),
@@ -781,9 +798,9 @@ async def record_partner_metric_submit(
 
 @router.get("/contacts/partners/{partner_id}/edit", response_class=HTMLResponse)
 async def edit_partner_page(request: Request, partner_id: int, user=Depends(require_login)):
-    partner = get_partner(partner_id)
+    partner = get_partner(_safe_int(partner_id))
     if not partner:
-        return RedirectResponse("/contacts/partners", status_code=303)
+        return not_found_page(request, user, "partner")
     return templates.TemplateResponse(request, "admin/partner_form.html", _partner_form_context(
         request, user, partner, generate_csrf_token(get_session_cookie(request)),
         form_tags=", ".join(tags_for_partner(partner_id)),
@@ -1228,9 +1245,9 @@ async def deal_call_view(request: Request, deal_id: int, user=Depends(require_lo
     """The phone-in-hand view: just what a rep needs mid-call — the number,
     the talk track (pain points/goals/next action), recent history, and the
     outcome buttons. Everything else on the full partner page is noise here."""
-    ctx = _call_view_context(request, user, deal_id)
+    ctx = _call_view_context(request, user, _safe_int(deal_id))
     if not ctx:
-        return RedirectResponse("/actions/calls", status_code=303)
+        return not_found_page(request, user, "deal")
     return templates.TemplateResponse(request, "admin/call_view.html", ctx)
 
 
@@ -1826,9 +1843,7 @@ def _deal_page(request, user, deal_id, *, posted=None, error=None, error_fields=
 
     deal = get_deal(_safe_int(deal_id))
     if not deal:
-        return templates.TemplateResponse(
-            request, "admin/deal_not_found.html", {"request": request, "user": user}, status_code=404,
-        )
+        return not_found_page(request, user, "deal")
     if deal["type"] == "lead":
         return RedirectResponse(f"/crm/leads/{deal_id}", status_code=303)
     deal = annotate_deals([deal])[0]
@@ -1960,9 +1975,9 @@ def _edit_form_back(request, deal_id, posted=None):
 
 @crm_router.get("/crm/deals/{deal_id}/edit", response_class=HTMLResponse)
 async def edit_deal_page(request: Request, deal_id: int, user=Depends(require_login)):
-    deal = get_deal(deal_id)
+    deal = get_deal(_safe_int(deal_id))
     if not deal:
-        return RedirectResponse("/crm/deals", status_code=303)
+        return not_found_page(request, user, "deal")
     if deal.get("type") == "lead":
         return RedirectResponse(f"/crm/leads/{deal_id}", status_code=303)
     partner = get_partner(deal["partner_id"])
@@ -3146,12 +3161,13 @@ async def new_lead_submit(
 
 @crm_router.get("/crm/leads/{lead_id}", response_class=HTMLResponse)
 async def lead_detail(request: Request, lead_id: int, user=Depends(require_login)):
+    lead_id = _safe_int(lead_id)
     lead = get_lead(lead_id)
     if not lead:
         record = get_deal(lead_id)
         if record and record.get("type") == "opportunity":
             return RedirectResponse(f"/crm/deals/{lead_id}", status_code=303)
-        return RedirectResponse("/crm/leads", status_code=303)
+        return not_found_page(request, user, "lead")
     return _lead_form_page(request, user, lead=lead)
 
 
@@ -3814,9 +3830,9 @@ async def campaign_detail(
         TARGET_LABELS, UNARCHIVED_STATUS, get_campaign, list_campaign_deals, untouched_open_deals,
     )
 
-    campaign = get_campaign(campaign_id)
+    campaign = get_campaign(_safe_int(campaign_id))
     if not campaign:
-        return RedirectResponse("/crm/campaigns", status_code=303)
+        return not_found_page(request, user, "campaign")
     grain = _campaign_period(period)
     archived = campaign["status"] == "archived"
     return templates.TemplateResponse(request, "admin/campaign_detail.html", {
@@ -3872,9 +3888,9 @@ async def unarchive_campaign_submit(
 async def edit_campaign_page(request: Request, campaign_id: int, user=Depends(require_login)):
     from app.services.campaigns import get_campaign
 
-    campaign = get_campaign(campaign_id)
+    campaign = get_campaign(_safe_int(campaign_id))
     if not campaign:
-        return RedirectResponse("/crm/campaigns", status_code=303)
+        return not_found_page(request, user, "campaign")
     return _campaign_form_page(request, user, campaign=campaign)
 
 

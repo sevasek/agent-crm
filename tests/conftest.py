@@ -1,4 +1,5 @@
 import os
+import tempfile
 
 os.environ.setdefault("SECRET_KEY", "test-secret-key")
 # Docs disable at create_app() import time. A sourced prod .env or CI env
@@ -24,6 +25,20 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app import database
+
+# Chromium puts a socket in the temp folder, and Linux caps a socket's path at 107 bytes.
+MAX_TEMP_PATH = 107 - len("/org.chromium.Chromium.XXXXXX/SingletonSocket")
+
+
+def pytest_collection_modifyitems(items):
+    """Stop now, not with an error or a silent skip for every browser test."""
+    folder = tempfile.gettempdir()
+    length = len(os.fsencode(folder))
+    if length > MAX_TEMP_PATH and any("page" in getattr(item, "fixturenames", ()) for item in items):
+        items.clear()  # or ci.sh, which shows the last lines, shows test names and not this
+        raise pytest.UsageError(
+            f"TMPDIR is too long for Chromium to start: {length} bytes, at most {MAX_TEMP_PATH} "
+            f"(scripts/ci.sh adds 20 to yours). Set a shorter one, such as TMPDIR=/tmp. Now: {folder}")
 
 
 @pytest.fixture()

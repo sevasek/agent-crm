@@ -175,6 +175,30 @@ def _cross_site_cookie_request(request: Request) -> bool:
     return False
 
 
+def _wants_page(request: Request) -> bool:
+    """True for a browser opening a page or sending a form, not the API, htmx or a script."""
+    return (
+        "text/html" in request.headers.get("accept", "")
+        and "hx-request" not in request.headers
+        and not request.url.path.startswith("/api")
+    )
+
+
+async def http_exception_handler(request: Request, exc: StarletteHTTPException):
+    """A browser gets the not-found page, also for an address that only takes forms (405)."""
+    if exc.status_code in (404, 405) and _wants_page(request):
+        return admin.not_found_page(
+            request, get_current_user(request), status_code=exc.status_code, headers=exc.headers)
+    return await api_http_exception_handler(request, exc)
+
+
+async def validation_handler(request: Request, exc: RequestValidationError):
+    """An id in the address that is not a number is an unknown page too."""
+    if _wants_page(request) and all(e["loc"][0] == "path" for e in exc.errors()):
+        return admin.not_found_page(request, get_current_user(request))
+    return await api_validation_handler(request, exc)
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     _check_secret_key()
@@ -187,7 +211,7 @@ async def lifespan(app: FastAPI):
 def create_app() -> FastAPI:
     disable_docs = _docs_disabled()
     application = FastAPI(
-        title="crm",
+        title="agent-crm",
         lifespan=lifespan,
         docs_url=None if disable_docs else "/docs",
         redoc_url=None if disable_docs else "/redoc",
@@ -210,9 +234,9 @@ def create_app() -> FastAPI:
     application.include_router(api_tasks.router)
     application.include_router(api_metrics.router)
     application.include_router(api_schema.router)
-    application.add_exception_handler(RequestValidationError, api_validation_handler)
+    application.add_exception_handler(RequestValidationError, validation_handler)
     application.add_exception_handler(admin.ExpiredForm, admin.expired_form_page)
-    application.add_exception_handler(StarletteHTTPException, api_http_exception_handler)
+    application.add_exception_handler(StarletteHTTPException, http_exception_handler)
 
     @application.middleware("http")
     async def track_actor(request: Request, call_next):
@@ -244,6 +268,11 @@ def create_app() -> FastAPI:
                     response = JSONResponse({"error": "server_error"}, status_code=500)
                 else:
                     response = Response("Internal Server Error", status_code=500)
+                    if _wants_page(request):
+                        try:
+                            response = admin.server_error_page(request)
+                        except Exception:  # a fault in base.html, say: keep the plain answer
+                            logger.exception("The server-error page failed too")
         deliver_message(request, response)
         response.headers["X-Content-Type-Options"] = "nosniff"
         response.headers["X-Frame-Options"] = "DENY"

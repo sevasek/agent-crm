@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% block title %}{% if search.query %}{{ search.query }} — {% endif %}Search — crm{% endblock %}
+{% block title %}{% if search.query %}{{ search.query }} — {% endif %}Search{% endblock %}
 {% block content %}
 <h1>Search{% if search.query %} for “{{ search.query }}”{% endif %}</h1>
 {# One place for each kind's address. #}

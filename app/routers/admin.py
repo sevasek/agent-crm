@@ -5,6 +5,8 @@ from urllib.parse import urlencode, urlsplit
 from fastapi import APIRouter, Request, Form, Depends, Query
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from fastapi.templating import Jinja2Templates
+from jinja2 import pass_context
+from markupsafe import Markup
 
 from app.routers.auth import get_session_cookie, require_login, safe_return_to, set_session_cookie
 from app.services.auth import (
@@ -66,6 +68,61 @@ actions_router = APIRouter(prefix="", tags=["admin"])
 templates = Jinja2Templates(directory="app/templates")
 templates.env.filters["tel_href"] = to_tel_href
 templates.env.tests["dialable"] = has_callable_phone
+
+
+def _date_input(value):
+    """A stored or posted date as YYYY-MM-DD. Unreadable text is left as it is."""
+    parsed = parse_action_date(value)
+    return parsed.isoformat() if parsed else (value or "")
+
+
+def _unreadable_date(value):
+    return bool(str(value or "").strip()) and parse_action_date(value) is None
+
+
+def _next_action_date_update(posted, saved=None):
+    """({"next_action_date": ...}, error) for a deal or lead form.
+
+    An unreadable date that was already stored and comes back unchanged is
+    left out of the update, so it can't block or be lost in another edit.
+    """
+    if not _unreadable_date(posted):
+        return {"next_action_date": _date_input((posted or "").strip()) or None}, None
+    if "".join(posted.split()) == "".join(str(saved or "").split()):
+        return {}, None
+    return {}, "Dates must be YYYY-MM-DD."
+
+
+@pass_context
+def _invalid_attrs(context, field_id):
+    """Ties the message in #form-error to the inputs named in `error_fields`."""
+    if field_id not in (context.get("error_fields") or ()):
+        return ""
+    return Markup(' aria-invalid="true" aria-describedby="form-error"')
+
+
+templates.env.filters["date_input"] = _date_input
+templates.env.tests["unreadable_date"] = _unreadable_date
+templates.env.globals["invalid_attrs"] = _invalid_attrs
+
+
+def _form_values(fields, saved=None, posted=None):
+    """{field: value} for a form: what was posted, else what is saved."""
+    values = {}
+    for field in fields:
+        source = posted if posted is not None and field in posted else (saved or {})
+        value = source.get(field)
+        values[field] = "" if value is None else value
+    return values
+
+
+def _with_posted(rows, posted_id, load):
+    """`rows`, plus the posted row if a select would otherwise drop it."""
+    row_id = _safe_int(posted_id) if posted_id else None
+    if row_id is None or any(row["id"] == row_id for row in rows):
+        return rows
+    row = load(row_id)
+    return rows + [dict(row)] if row else rows
 
 
 def _unwrap_figure(value):
@@ -375,8 +432,18 @@ async def dashboard(
     })
 
 
-def _partner_form_context(request, user, partner, csrf_token, error=None, form_tags=None):
+_PARTNER_FORM_FIELDS = (
+    "name", "is_company", "parent_id", "email", "phone", "website", "title",
+    "address", "preferred_channel", "industry", "team_size", "owner_key",
+    *(field for field, _label, _hosts in SOCIAL_PLATFORMS),
+)
+
+
+def _partner_form_context(request, user, partner, csrf_token, error=None, form_tags=None,
+                          posted=None, error_fields=()):
     return {
+        "form": _form_values(_PARTNER_FORM_FIELDS, partner, posted),
+        "error_fields": error_fields,
         "request": request, "user": user, "companies": list_companies(),
         "partner": partner, "csrf_token": csrf_token,
         "social_fields": [(field, label) for field, label, _hosts in SOCIAL_PLATFORMS],
@@ -385,14 +452,17 @@ def _partner_form_context(request, user, partner, csrf_token, error=None, form_t
     }
 
 
-def _partner_form_response(request, user, partner, error, status_code=400, form_tags=None):
+async def _partner_form_error(request, user, partner, error, field):
+    posted = await request.form()
     return templates.TemplateResponse(
         request, "admin/partner_form.html",
         _partner_form_context(
             request, user, partner, generate_csrf_token(get_session_cookie(request)),
-            error=error, form_tags=form_tags,
+            error=error, form_tags=str(posted.get("tags") or ""),
+            # An unticked checkbox is not posted at all.
+            posted={"is_company": "", **posted}, error_fields=(field,),
         ),
-        status_code=status_code,
+        status_code=400,
     )
 
 
@@ -448,10 +518,10 @@ async def new_partner_submit(
     if not validate_csrf_token(csrf_token, get_session_cookie(request)):
         return RedirectResponse("/contacts/partners/new", status_code=303)
     if not (name or "").strip():
-        return _partner_form_response(request, user, None, "Name is required.", form_tags=tags)
+        return await _partner_form_error(request, user, None, "Name is required.", "name")
     parsed_tags, tag_error = parse_partner_tag_list(tags)
     if tag_error:
-        return _partner_form_response(request, user, None, tag_error, form_tags=tags)
+        return await _partner_form_error(request, user, None, tag_error, "tags")
     partner_id = create_partner(**_partner_fields_from_form(
         name=name, is_company=is_company, parent_id=parent_id, email=email,
         phone=phone, website=website, title=title, address=address,
@@ -486,7 +556,14 @@ def _company_rollup(children):
     }
 
 
-def _partner_detail_context(request, user, partner, *, metric_error=None):
+_METRIC_ERROR_FIELDS = {
+    "invalid_metric_key": ("metric_key",), "invalid_source": ("source",),
+    "invalid_value": ("numeric_value",), "invalid_captured_at": ("captured_at",),
+}
+
+
+def _partner_detail_context(request, user, partner, *, metric_error=None, metric_form=None,
+                            next_action_form=None):
     from app.services.campaigns import campaign_links_for_tags
     from app.services.delegated_tasks import list_tasks
 
@@ -521,6 +598,9 @@ def _partner_detail_context(request, user, partner, *, metric_error=None):
         "metric_history": recent_snapshots(partner_id, limit=10),
         "company_latest_metrics": company_latest or [],
         "metric_error": METRIC_ERROR_MESSAGES.get(metric_error, metric_error) if metric_error else None,
+        "error_fields": _METRIC_ERROR_FIELDS.get(metric_error, ()),
+        "metric_form": metric_form or {},
+        "next_action_form": next_action_form or {},
         "csrf_token": generate_csrf_token(get_session_cookie(request)),
     }
 
@@ -561,7 +641,9 @@ async def record_partner_metric_submit(
     if error:
         return templates.TemplateResponse(
             request, "admin/partner_detail.html",
-            _partner_detail_context(request, user, partner, metric_error=error),
+            _partner_detail_context(
+                request, user, partner, metric_error=error, metric_form=await request.form(),
+            ),
             status_code=400,
         )
     return RedirectResponse(f"/contacts/partners/{partner_id}", status_code=303)
@@ -593,13 +675,13 @@ async def edit_partner_submit(
     if not validate_csrf_token(csrf_token, get_session_cookie(request)):
         return RedirectResponse(f"/contacts/partners/{partner_id}/edit", status_code=303)
     if not (name or "").strip():
-        return _partner_form_response(
-            request, user, get_partner(partner_id), "Name is required.", form_tags=tags,
+        return await _partner_form_error(
+            request, user, get_partner(partner_id), "Name is required.", "name",
         )
     parsed_tags, tag_error = parse_partner_tag_list(tags)
     if tag_error:
-        return _partner_form_response(
-            request, user, get_partner(partner_id), tag_error, form_tags=tags,
+        return await _partner_form_error(
+            request, user, get_partner(partner_id), tag_error, "tags",
         )
     fields = _partner_fields_from_form(
         name=name, is_company=is_company, parent_id=parent_id, email=email,
@@ -651,11 +733,24 @@ async def services_list(request: Request, user=Depends(require_login)):
     })
 
 
+_LIST_SLUG_ERROR = "List slug must be lowercase letters, numbers, and hyphens."
+
+
+def _service_form_page(request, user, service=None, posted=None, error=None, error_fields=(),
+                       status_code=200):
+    return templates.TemplateResponse(request, "admin/service_form.html", {
+        "request": request, "user": user, "service": service,
+        "form": _form_values(
+            ("name", "slug", "description", "nurture_list_slug", "active"), service, posted,
+        ),
+        "error": error, "error_fields": error_fields,
+        "csrf_token": generate_csrf_token(get_session_cookie(request)),
+    }, status_code=status_code)
+
+
 @crm_router.get("/definitions/services/new", response_class=HTMLResponse)
 async def new_service_page(request: Request, user=Depends(require_login)):
-    return templates.TemplateResponse(request, "admin/service_form.html", {
-        "request": request, "user": user, "service": None, "csrf_token": generate_csrf_token(get_session_cookie(request)),
-    })
+    return _service_form_page(request, user)
 
 
 @crm_router.post("/definitions/services/new")
@@ -664,24 +759,23 @@ async def new_service_submit(
     name: str = Form(""), slug: str = Form(""), description: str = Form(""),
     nurture_list_slug: str = Form(""), csrf_token: str = Form(...), user=Depends(require_login),
 ):
-    if not validate_csrf_token(csrf_token, get_session_cookie(request)) or not is_valid_slug(slug):
-        return templates.TemplateResponse(request, "admin/service_form.html", {
-            "request": request, "user": user, "service": None,
-            "error": "Invalid submission or slug (lowercase letters, numbers, hyphens only).",
-            "csrf_token": generate_csrf_token(get_session_cookie(request)),
-        }, status_code=400)
+    posted = await request.form()
+
+    def invalid(error, field):
+        return _service_form_page(
+            request, user, posted=posted, error=error, error_fields=(field,), status_code=400,
+        )
+
+    if not validate_csrf_token(csrf_token, get_session_cookie(request)):
+        return _service_form_page(
+            request, user, error="Invalid submission. Please try again.", status_code=400,
+        )
+    if not is_valid_slug(slug):
+        return invalid("Slug must be lowercase letters, numbers, and hyphens.", "slug")
     if not (name or "").strip():
-        return templates.TemplateResponse(request, "admin/service_form.html", {
-            "request": request, "user": user, "service": None,
-            "error": "Name is required.",
-            "csrf_token": generate_csrf_token(get_session_cookie(request)),
-        }, status_code=400)
+        return invalid("Name is required.", "name")
     if nurture_list_slug and not is_valid_slug(nurture_list_slug):
-        return templates.TemplateResponse(request, "admin/service_form.html", {
-            "request": request, "user": user, "service": None,
-            "error": "List slug must be lowercase letters, numbers, and hyphens.",
-            "csrf_token": generate_csrf_token(get_session_cookie(request)),
-        }, status_code=400)
+        return invalid(_LIST_SLUG_ERROR, "nurture_list_slug")
     create_service(name, slug, description, nurture_list_slug)
     return RedirectResponse("/definitions/services", status_code=303)
 
@@ -691,9 +785,7 @@ async def edit_service_page(request: Request, service_id: int, user=Depends(requ
     service = get_service(service_id)
     if not service:
         return RedirectResponse("/definitions/services", status_code=303)
-    return templates.TemplateResponse(request, "admin/service_form.html", {
-        "request": request, "user": user, "service": service, "csrf_token": generate_csrf_token(get_session_cookie(request)),
-    })
+    return _service_form_page(request, user, service)
 
 
 @crm_router.post("/definitions/services/{service_id}/edit")
@@ -705,18 +797,19 @@ async def edit_service_submit(
 ):
     if not validate_csrf_token(csrf_token, get_session_cookie(request)):
         return RedirectResponse("/definitions/services", status_code=303)
+    # An unticked checkbox is not posted at all.
+    posted = {"active": "", **await request.form()}
+
+    def invalid(error, field):
+        return _service_form_page(
+            request, user, get_service(service_id), posted=posted, error=error,
+            error_fields=(field,), status_code=400,
+        )
+
     if not (name or "").strip():
-        return templates.TemplateResponse(request, "admin/service_form.html", {
-            "request": request, "user": user, "service": get_service(service_id),
-            "error": "Name is required.",
-            "csrf_token": generate_csrf_token(get_session_cookie(request)),
-        }, status_code=400)
+        return invalid("Name is required.", "name")
     if nurture_list_slug and not is_valid_slug(nurture_list_slug):
-        return templates.TemplateResponse(request, "admin/service_form.html", {
-            "request": request, "user": user, "service": get_service(service_id),
-            "error": "List slug must be lowercase letters, numbers, and hyphens.",
-            "csrf_token": generate_csrf_token(get_session_cookie(request)),
-        }, status_code=400)
+        return invalid(_LIST_SLUG_ERROR, "nurture_list_slug")
     update_service(
         service_id, name=name, description=description,
         nurture_list_slug=nurture_list_slug, active=1 if active else 0,
@@ -1027,11 +1120,12 @@ def _group_parent_candidates(deals):
     return sorted(groups.values(), key=lambda g: (g["label"] or "").lower())
 
 
-def _deal_parent_context(deal=None, partner_id=0):
+def _deal_parent_context(deal=None, partner_id=0, posted_parent_id=None):
     if deal:
         return {
-            "parent_candidates": list_parent_candidates(
-                deal["partner_id"], exclude_deal_id=deal["id"],
+            "parent_candidates": _with_posted(
+                list_parent_candidates(deal["partner_id"], exclude_deal_id=deal["id"]),
+                posted_parent_id, get_deal,
             ),
             "parent_candidate_groups": None,
             "child_deals": list_deals(parent_deal_id=deal["id"]),
@@ -1042,7 +1136,7 @@ def _deal_parent_context(deal=None, partner_id=0):
             "parent_candidate_groups": None,
             "child_deals": [],
         }
-    candidates = list_deals()
+    candidates = _with_posted(list_deals(), posted_parent_id, get_deal)
     return {
         "parent_candidates": candidates,
         "parent_candidate_groups": _group_parent_candidates(candidates),
@@ -1079,19 +1173,54 @@ def _deal_field_inputs(service_id=None, *, all_services=False):
     return fields
 
 
-def _new_deal_form(request, user, partner_id=0, form_tags=None, form_parent_deal_id=None,
-                   error=None, status_code=200, form_custom=None):
+_DEAL_FORM_FIELDS = (
+    "partner_id", "service_id", "offer_id", "source", "value_estimate", "pain_points",
+    "goals", "next_action", "next_action_date", "owner_key", "external_ref",
+    "parent_deal_id", "tags",
+)
+
+
+def _deal_form_values(deal=None, posted=None):
+    saved = dict(deal or {})
+    saved["tags"] = ", ".join(saved.get("tags") or [])
+    if saved.get("value_estimate") is not None:
+        saved["value_estimate"] = int(saved["value_estimate"])
+    return _form_values(_DEAL_FORM_FIELDS, saved, posted)
+
+
+def _deal_custom_values(deal=None, posted=None):
+    return {
+        **((deal or {}).get("custom_fields") or {}),
+        **(_form_custom_fields(posted) if posted is not None else {}),
+    }
+
+
+def _custom_field_error(error):
+    """(message, input id) for a `code:key` error from validate_values."""
+    return deal_fields_service.error_message(error), f"cf_{error.partition(':')[2]}"
+
+
+def _new_deal_form(request, user, partner_id=0, posted=None, error=None, error_fields=(),
+                   status_code=200):
+    """The new-deal page. `posted` is a rejected submission to show again."""
+    form = _deal_form_values({"partner_id": partner_id or None}, posted)
     ctx = {
         "request": request, "user": user, "partners": list_partners(),
-        "services": list_services(active_only=True), "preselect_partner_id": partner_id,
+        "services": _with_posted(
+            list_services(active_only=True), form["service_id"], get_service,
+        ),
         "deal": None, "partner": None, "service": None,
         "csrf_token": generate_csrf_token(get_session_cookie(request)),
-        "form_tags": form_tags, "form_parent_deal_id": form_parent_deal_id,
-        "error": error, "lost_reasons": list_lost_reasons(active_only=True),
+        "form": form, "error": error, "error_fields": error_fields,
+        "lost_reasons": list_lost_reasons(active_only=True),
         "deal_field_inputs": _deal_field_inputs(all_services=True),
-        "custom_values": form_custom or {},
+        "custom_values": _deal_custom_values(posted=posted),
     }
-    ctx.update(_deal_parent_context(partner_id=partner_id))
+    ctx.update(_deal_parent_context(
+        # A resubmission may pair a parent with another partner: list them all.
+        partner_id=0 if posted is not None else partner_id,
+        posted_parent_id=form["parent_deal_id"],
+    ))
     return templates.TemplateResponse(request, "admin/deal_form.html", ctx, status_code=status_code)
 
 
@@ -1104,29 +1233,22 @@ def _lost_reason_choices(record):
     return reasons
 
 
-def _edit_service_choices(current_service, form_service_id=None):
+def _edit_service_choices(current_service, posted_service_id=None):
     """Active services, plus the deal's current service if it is inactive."""
     services = list_services(active_only=True)
-    seen = {row["id"] for row in services}
-    extras = []
-    if current_service and current_service["id"] not in seen:
-        extras.append(current_service)
-        seen.add(current_service["id"])
-    parsed = _safe_int(form_service_id) if form_service_id else None
-    if parsed and parsed not in seen:
-        other = get_service(parsed)
-        if other:
-            extras.append(other)
-    return extras + services
+    if current_service and not any(row["id"] == current_service["id"] for row in services):
+        services = [current_service] + services
+    return _with_posted(services, posted_service_id, get_service)
 
 
-def _edit_offer_choices(deal):
+def _edit_offer_choices(deal, posted_offer_id=None):
     offers = [dict(row) for row in offers_service.list_offers(active_only=True)]
     seen = {row["id"] for row in offers}
     if deal and deal.get("offer_id") and deal["offer_id"] not in seen:
         current = offers_service.get_offer(deal["offer_id"])
         if current:
             offers.insert(0, dict(current))
+    offers = _with_posted(offers, posted_offer_id, offers_service.get_offer)
     names = {row["id"]: row["name"] for row in list_services()}
     for offer in offers:
         bound = offer.get("service_id")
@@ -1143,9 +1265,9 @@ def _service_form_error(error, service=None, offer_id=None):
     return service_change_message(error, service=service, offer_id=offer_id)
 
 
-def _edit_deal_form(request, user, deal, partner, service, form_tags=None,
-                    form_parent_deal_id=None, form_service_id=None, form_offer_id=None,
-                    error=None, status_code=200, form_custom=None):
+def _edit_deal_form(request, user, deal, partner, service, posted=None, error=None,
+                    error_fields=(), status_code=200):
+    """The edit-deal page. `posted` is a rejected submission to show again."""
     if deal and deal.get("lost_reason_id") and not isinstance(deal.get("lost_reason"), dict):
         deal = dict(deal)
         deal["lost_reason"] = get_lost_reason(deal["lost_reason_id"])
@@ -1162,21 +1284,23 @@ def _edit_deal_form(request, user, deal, partner, service, form_tags=None,
             item["display_body"] = activity_display_body(item.get("body") or "")
         tasks = list_tasks(deal_id=deal["id"])
     company = get_partner(partner["parent_id"]) if partner and partner.get("parent_id") else None
+    form = _deal_form_values(deal, posted)
+    if not form["service_id"] and service:
+        form["service_id"] = service["id"]  # the select has no blank option
     ctx = {
         "request": request, "user": user, "deal": deal,
         "partner": partner, "company": company, "service": service,
         "activities": activities, "tasks": tasks,
-        "services": _edit_service_choices(service, form_service_id),
-        "offers": _edit_offer_choices(deal),
+        "services": _edit_service_choices(service, form["service_id"]),
+        "offers": _edit_offer_choices(deal, form["offer_id"]),
         "csrf_token": generate_csrf_token(get_session_cookie(request)),
-        "form_tags": form_tags, "form_parent_deal_id": form_parent_deal_id,
-        "form_service_id": form_service_id, "form_offer_id": form_offer_id,
-        "error": error, "lost_reasons": _lost_reason_choices(deal),
-        "campaign_links": _campaign_links(deal, form_tags),
+        "form": form, "error": error, "error_fields": error_fields,
+        "lost_reasons": _lost_reason_choices(deal),
+        "campaign_links": _campaign_links(deal, form["tags"]),
         "deal_field_inputs": _deal_field_inputs(service["id"] if service else None),
-        "custom_values": form_custom if form_custom is not None else (deal or {}).get("custom_fields") or {},
+        "custom_values": _deal_custom_values(deal, posted),
     }
-    ctx.update(_deal_parent_context(deal))
+    ctx.update(_deal_parent_context(deal, posted_parent_id=form["parent_deal_id"]))
     return templates.TemplateResponse(request, "admin/deal_form.html", ctx, status_code=status_code)
 
 
@@ -1256,40 +1380,41 @@ async def new_deal_submit(
         return RedirectResponse("/crm/deals/new", status_code=303)
     parsed_partner_id = _safe_int(partner_id) or 0
     parsed_service_id = _safe_int(service_id)
-    if not parsed_partner_id or not parsed_service_id:
+    raw_form = await request.form()
+
+    def invalid(error, *fields):
         return _new_deal_form(
-            request, user, partner_id=parsed_partner_id, form_tags=tags,
-            form_parent_deal_id=parent_deal_id,
-            error="Pick a partner and a service.", status_code=400,
+            request, user, partner_id=parsed_partner_id, posted=raw_form,
+            error=error, error_fields=fields, status_code=400,
         )
+
+    if not parsed_partner_id and not parsed_service_id:
+        return invalid("Pick a partner and a service.", "partner_id", "service_id")
+    if not parsed_partner_id:
+        return invalid("Pick a partner.", "partner_id")
+    if not parsed_service_id:
+        return invalid("Pick a service.", "service_id")
     parsed_tags, tag_error = parse_tag_list(tags)
     if tag_error:
-        return _new_deal_form(
-            request, user, partner_id=parsed_partner_id, form_tags=tags,
-            form_parent_deal_id=parent_deal_id, error=tag_error, status_code=400,
-        )
+        return invalid(tag_error, "tags")
     cleaned_parent, parent_error = validate_parent_link(
         None, parent_deal_id, parsed_partner_id,
     )
     if parent_error:
-        return _new_deal_form(
-            request, user, partner_id=parsed_partner_id, form_tags=tags,
-            form_parent_deal_id=parent_deal_id, error=_parent_form_error(parent_error),
-            status_code=400,
-        )
-    raw_custom = _form_custom_fields(await request.form())
-    custom_values, custom_error = deal_fields_service.validate_values(raw_custom, parsed_service_id)
+        return invalid(_parent_form_error(parent_error), "parent_deal_id")
+    custom_values, custom_error = deal_fields_service.validate_values(
+        _form_custom_fields(raw_form), parsed_service_id,
+    )
     if custom_error:
-        return _new_deal_form(
-            request, user, partner_id=parsed_partner_id, form_tags=tags,
-            form_parent_deal_id=parent_deal_id, form_custom=raw_custom,
-            error=deal_fields_service.error_message(custom_error), status_code=400,
-        )
+        return invalid(*_custom_field_error(custom_error))
+    date_update, date_error = _next_action_date_update(next_action_date)
+    if date_error:
+        return invalid(date_error, "next_action_date")
     create_deal(
         parsed_partner_id, parsed_service_id, source=source,
         value_estimate=float(value_estimate) if value_estimate else None,
         pain_points=pain_points, goals=goals,
-        next_action=next_action, next_action_date=next_action_date or None,
+        next_action=next_action, **date_update,
         owner_key=owner_key, external_ref=external_ref,
         parent_deal_id=cleaned_parent,
         tags=parsed_tags or None,
@@ -1336,21 +1461,28 @@ async def edit_deal_submit(
         return RedirectResponse("/crm/deals", status_code=303)
     if not validate_csrf_token(csrf_token, get_session_cookie(request)):
         return RedirectResponse(f"/crm/deals/{deal_id}/edit", status_code=303)
+    # Form(None) turns an empty select value into None, so "— none —"
+    # (offer_id=) is indistinguishable from an omitted field. The cached form
+    # still has the empty string when the field was posted.
+    raw_form = await request.form()
+
+    def invalid(error, field):
+        return _edit_deal_form(
+            request, user, deal, partner, service, posted=raw_form,
+            error=error, error_fields=(field,), status_code=400,
+        )
+
     parsed_tags, tag_error = parse_tag_list(tags)
     if tag_error:
-        return _edit_deal_form(
-            request, user, deal, partner, service, form_tags=tags,
-            form_parent_deal_id=parent_deal_id, error=tag_error, status_code=400,
-        )
+        return invalid(tag_error, "tags")
     cleaned_parent, parent_error = validate_parent_link(
         deal_id, parent_deal_id, deal["partner_id"],
     )
     if parent_error:
-        return _edit_deal_form(
-            request, user, deal, partner, service, form_tags=tags,
-            form_parent_deal_id=parent_deal_id, error=_parent_form_error(parent_error),
-            status_code=400,
-        )
+        return invalid(_parent_form_error(parent_error), "parent_deal_id")
+    date_update, date_error = _next_action_date_update(next_action_date, deal.get("next_action_date"))
+    if date_error:
+        return invalid(date_error, "next_action_date")
     raw_value = value_estimate.strip()
     if not raw_value:
         value = None
@@ -1365,15 +1497,11 @@ async def edit_deal_submit(
         "pain_points": pain_points,
         "goals": goals,
         "next_action": next_action,
-        "next_action_date": (next_action_date or "").strip()[:10] or None,
+        **date_update,
         "owner_key": owner_key,
         "external_ref": external_ref,
         "parent_deal_id": cleaned_parent,
     }
-    # Form(None) turns an empty select value into None, so "— none —"
-    # (offer_id=) is indistinguishable from an omitted field. The cached form
-    # still has the empty string when the field was posted.
-    raw_form = await request.form()
     if "service_id" in raw_form:
         service_id = str(raw_form.get("service_id") or "")
     if "offer_id" in raw_form:
@@ -1382,28 +1510,18 @@ async def edit_deal_submit(
     if service_id is not None and (
         not str(service_id).strip() or parsed_service_id is None or parsed_service_id < 1
     ):
-        return _edit_deal_form(
-            request, user, deal, partner, service, form_tags=tags,
-            form_parent_deal_id=parent_deal_id, form_service_id=service_id,
-            form_offer_id=offer_id, error="Pick a service.", status_code=400,
-        )
+        return invalid("Pick a service.", "service_id")
     current_service_id = deal.get("service_id")
     changing_service = (
         parsed_service_id is not None
         and (current_service_id is None or int(current_service_id) != int(parsed_service_id))
     )
-    raw_custom = _form_custom_fields(raw_form)
     custom_values, custom_error = deal_fields_service.validate_values(
-        raw_custom, parsed_service_id if changing_service else current_service_id,
+        _form_custom_fields(raw_form), parsed_service_id if changing_service else current_service_id,
         existing=deal.get("custom_fields"), check_required=False,
     )
     if custom_error:
-        return _edit_deal_form(
-            request, user, deal, partner, service, form_tags=tags,
-            form_parent_deal_id=parent_deal_id, form_service_id=service_id,
-            form_offer_id=offer_id, form_custom={**(deal.get("custom_fields") or {}), **raw_custom},
-            error=deal_fields_service.error_message(custom_error), status_code=400,
-        )
+        return invalid(*_custom_field_error(custom_error))
     if changing_service:
         if offer_id is None:
             offer_arg = UNSET
@@ -1412,25 +1530,14 @@ async def edit_deal_submit(
         else:
             offer_arg = _safe_int(offer_id)
             if offer_arg is None or offer_arg < 1:
-                return _edit_deal_form(
-                    request, user, deal, partner, service, form_tags=tags,
-                    form_parent_deal_id=parent_deal_id, form_service_id=service_id,
-                    form_offer_id=offer_id, error="That offer does not exist.",
-                    status_code=400,
-                )
+                return invalid("That offer does not exist.", "offer_id")
         _updated, service_error = set_deal_service(deal_id, parsed_service_id, offer_id=offer_arg)
         if service_error:
             target = get_service(parsed_service_id)
-            return _edit_deal_form(
-                request, user, deal, partner, service, form_tags=tags,
-                form_parent_deal_id=parent_deal_id, form_service_id=service_id,
-                form_offer_id=offer_id,
-                error=_service_form_error(
-                    service_error, service=target,
-                    offer_id=offer_arg if isinstance(offer_arg, int) else None,
-                ),
-                status_code=400,
-            )
+            return invalid(_service_form_error(
+                service_error, service=target,
+                offer_id=offer_arg if isinstance(offer_arg, int) else None,
+            ), "offer_id" if "offer" in service_error else "service_id")
     elif offer_id is not None:
         if not str(offer_id).strip():
             field_updates["offer_id"] = None
@@ -1441,12 +1548,9 @@ async def edit_deal_submit(
                 if parsed_offer is not None and parsed_offer >= 1 else "invalid_offer"
             )
             if offer_error:
-                return _edit_deal_form(
-                    request, user, deal, partner, service, form_tags=tags,
-                    form_parent_deal_id=parent_deal_id, form_service_id=service_id,
-                    form_offer_id=offer_id,
-                    error=_service_form_error(offer_error, service=service, offer_id=parsed_offer),
-                    status_code=400,
+                return invalid(
+                    _service_form_error(offer_error, service=service, offer_id=parsed_offer),
+                    "offer_id",
                 )
             field_updates["offer_id"] = parsed_offer
     update_deal_fields(deal_id, **field_updates)
@@ -1520,12 +1624,22 @@ async def save_deal_next_action(
 ):
     deal = get_deal(deal_id)
     if deal and validate_csrf_token(csrf_token, get_session_cookie(request)):
-        parsed = parse_action_date(next_action_date)
-        update_deal_fields(
-            deal_id,
-            next_action=next_action,
-            next_action_date=parsed.isoformat() if parsed else None,
-        )
+        partner = get_partner(deal["partner_id"]) if deal["partner_id"] else None
+        # No `saved`: this form edits only the next action, so an unreadable
+        # date is always an error here.
+        date_update, date_error = _next_action_date_update(next_action_date)
+        if date_error and partner:
+            return templates.TemplateResponse(
+                request, "admin/partner_detail.html",
+                _partner_detail_context(request, user, partner, next_action_form={
+                    "deal_id": deal_id, "next_action": next_action,
+                    "next_action_date": next_action_date,
+                    "error": f"{date_error} The next action was not saved.",
+                }),
+                status_code=400,
+            )
+        if not date_error:
+            update_deal_fields(deal_id, next_action=next_action, **date_update)
     if deal:
         return RedirectResponse(f"/contacts/partners/{deal['partner_id']}", status_code=303)
     return RedirectResponse("/crm/deals", status_code=303)
@@ -2262,7 +2376,7 @@ def _lead_fields_from_form(
         "service_slug": service_slug, "source": source,
         "pain_points": pain_points, "goals": goals,
         "next_action": next_action,
-        "next_action_date": (next_action_date or "").strip()[:10],
+        "next_action_date": next_action_date,
         "owner_key": owner_key,
     }
 
@@ -2274,19 +2388,31 @@ def _lead_service_slug(lead):
     return (service or {}).get("slug") or ""
 
 
+_LEAD_ERROR_FIELDS = {"invalid": ("company_name",), "invalid_service": ("service_slug",)}
+_CONVERT_ERROR_FIELDS = {
+    "missing_service": ("convert_service_slug",),
+    "partner_not_found": ("partner_id",),
+    "partner_ambiguous": ("partner_id",),
+}
+
+
 def _lead_form_page(request, user, lead=None, form=None, form_tags=None, error=None,
-                    convert_candidates=None, status_code=200):
+                    convert_candidates=None, status_code=200, error_fields=(),
+                    convert_form=None):
+    service_slug = _lead_service_slug(lead)
     return templates.TemplateResponse(request, "admin/lead_form.html", {
         "request": request, "user": user, "lead": lead,
-        "form": form or dict(_EMPTY_LEAD_FORM),
+        "form": _form_values(
+            _EMPTY_LEAD_FORM, {**(lead or {}), "service_slug": service_slug}, form,
+        ),
+        "convert_form": convert_form or {"service_slug": service_slug},
         "form_tags": form_tags,
-        "error": error,
+        "error": error, "error_fields": error_fields,
         "convert_candidates": convert_candidates or [],
         "services": list_services(active_only=True),
         "stages": pipeline_stages.list_stages(),
         "partners": list_partners(),
         "lost_reasons": _lost_reason_choices(lead),
-        "lead_service_slug": _lead_service_slug(lead),
         "campaign_links": _campaign_links(lead, form_tags),
         "csrf_token": generate_csrf_token(get_session_cookie(request)),
     }, status_code=status_code)
@@ -2360,13 +2486,21 @@ async def new_lead_submit(
     parsed_tags, tag_error = parse_tag_list(tags)
     if tag_error:
         return _lead_form_page(
-            request, user, form=fields, form_tags=tags, error=tag_error, status_code=400,
+            request, user, form=fields, form_tags=tags, error=tag_error,
+            error_fields=("tags",), status_code=400,
         )
-    lead, error = create_lead(**fields, tags=parsed_tags or None)
+    date_update, date_error = _next_action_date_update(next_action_date)
+    if date_error:
+        return _lead_form_page(
+            request, user, form=fields, form_tags=tags, error=date_error,
+            error_fields=("next_action_date",), status_code=400,
+        )
+    lead, error = create_lead(**{**fields, **date_update}, tags=parsed_tags or None)
     if error:
         return _lead_form_page(
             request, user, form=fields, form_tags=tags,
-            error=_LEAD_CREATE_ERRORS.get(error, error), status_code=400,
+            error=_LEAD_CREATE_ERRORS.get(error, error),
+            error_fields=_LEAD_ERROR_FIELDS.get(error, ()), status_code=400,
         )
     return RedirectResponse(f"/crm/leads/{lead['id']}", status_code=303)
 
@@ -2413,13 +2547,23 @@ async def edit_lead_submit(
     if tag_error:
         return _lead_form_page(
             request, user, lead=lead, form=fields, form_tags=tags,
-            error=tag_error, status_code=400,
+            error=tag_error, error_fields=("tags",), status_code=400,
         )
-    _updated, error = update_lead(lead_id, fill_empty_only=False, tags=parsed_tags or [], **fields)
+    date_update, date_error = _next_action_date_update(next_action_date, lead.get("next_action_date"))
+    if date_error:
+        return _lead_form_page(
+            request, user, lead=lead, form=fields, form_tags=tags,
+            error=date_error, error_fields=("next_action_date",), status_code=400,
+        )
+    updates = {k: v for k, v in fields.items() if k != "next_action_date"}
+    _updated, error = update_lead(
+        lead_id, fill_empty_only=False, tags=parsed_tags or [], **updates, **date_update,
+    )
     if error:
         return _lead_form_page(
             request, user, lead=get_lead(lead_id) or lead, form=fields, form_tags=tags,
-            error=_LEAD_UPDATE_ERRORS.get(error, error), status_code=400,
+            error=_LEAD_UPDATE_ERRORS.get(error, error),
+            error_fields=_LEAD_ERROR_FIELDS.get(error, ()), status_code=400,
         )
     return RedirectResponse(f"/crm/leads/{lead_id}", status_code=303)
 
@@ -2460,6 +2604,8 @@ async def convert_lead_submit(
         return _lead_form_page(
             request, user, lead=lead,
             error=_CONVERT_ERRORS["partner_ambiguous"],
+            error_fields=_CONVERT_ERROR_FIELDS["partner_ambiguous"],
+            convert_form=await request.form(),
             convert_candidates=candidates, status_code=400,
         )
     if error:
@@ -2469,6 +2615,8 @@ async def convert_lead_submit(
         return _lead_form_page(
             request, user, lead=lead,
             error=_CONVERT_ERRORS.get(error, error) + extra,
+            error_fields=_CONVERT_ERROR_FIELDS.get(error, ()),
+            convert_form=await request.form(),
             status_code=400,
         )
     opportunity = result["opportunity"]

@@ -14,7 +14,7 @@ from app.services.auth import generate_csrf_token
 from app.services.catalog import create_service
 from app.services.deals import create_deal, get_deal, mark_lost, set_deal_stage, update_deal_fields
 from app.services.delegated_tasks import complete_task, create_task
-from app.services.lead_records import create_lead
+from app.services.lead_records import convert_lead, create_lead, merge_leads
 from app.services.partners import create_partner
 
 BOT = Actor(AGENT, 1, "Bot")
@@ -239,6 +239,73 @@ def test_a_newer_next_action_is_never_overwritten(logged_in_client, service, fol
         assert "aria-invalid" not in text  # no field was wrong
     assert get_deal(deal) == before
     assert len(list_activities_for_deal(deal)) == logged
+
+
+def _lead(name, **fields):
+    return create_lead(company_name=name, email=f"{name.split()[0].lower()}@example.com", **fields)[0]["id"]
+
+
+@pytest.mark.parametrize("follow_up", ["done", "move"])
+@pytest.mark.parametrize("close", ["lost", "won"])
+def test_a_deal_closed_meanwhile_is_refused(logged_in_client, service, follow_up, close):
+    deal = _deal(service)
+    if close == "lost":
+        mark_lost(deal, lost_reason="Not now")
+    else:
+        set_deal_stage(deal, "won")
+    before, logged = get_deal(deal), len(list_activities_for_deal(deal))
+    resp = _post(logged_in_client, deal, follow_up, was=["Call back", _day(-2)], next_action_date=_day(9))
+    assert resp.status_code == 409
+    assert "was closed after you opened this page. Nothing was saved." in resp.text
+    assert get_deal(deal) == before and len(list_activities_for_deal(deal)) == logged
+
+
+def test_a_repeated_move_of_a_deal_closed_since_is_refused(logged_in_client, service):
+    deal = _deal(service)
+    _post(logged_in_client, deal, "move", next_action_date=_day(9))
+    mark_lost(deal, lost_reason="Not now")
+    assert _post(logged_in_client, deal, "move", was=["Call back", _day(-2)],
+                 next_action_date=_day(9)).status_code == 409
+
+
+@pytest.mark.parametrize("follow_up", ["done", "move"])
+def test_a_lead_merged_meanwhile_is_refused_with_a_link_to_the_other_one(logged_in_client, follow_up):
+    source = _lead("Old Co", next_action="Email", next_action_date=_day(-1))
+    target = _lead("New Co")
+    assert merge_leads(target, [source])[1] is None
+    resp = _post(logged_in_client, source, follow_up, was=["Email", _day(-1)], next_action_date=_day(9))
+    assert resp.status_code == 409
+    assert "Old Co was merged after you opened this page. Nothing was saved." in resp.text
+    assert f'<a href="/crm/deals/{target}">Open New Co</a>' in resp.text
+    for lead in (source, target):  # the merge copied the next action, and it is still due
+        assert get_deal(lead)["next_action_date"] == _day(-1)
+        assert not any("Follow-up done" in a["body"] for a in list_activities_for_deal(lead))
+
+
+def test_done_on_a_lead_converted_meanwhile_is_for_the_deal_it_became(logged_in_client, service):
+    lead = _lead("Lead Co", next_action="Email", next_action_date=_day(-1))
+    result, error = convert_lead(lead, service_slug="consulting")
+    assert error is None
+    assert _post(logged_in_client, lead, "done", was=["Email", _day(-1)]).status_code == 303
+    assert not get_deal(lead)["next_action"] and not get_deal(lead)["next_action_date"]
+    note = next(a for a in list_activities_for_deal(lead) if "Follow-up done" in a["body"])
+    assert note["partner_id"] == result["partner"]["id"]
+
+
+def test_done_does_not_clear_a_next_action_set_by_a_conversion(logged_in_client, service):
+    lead = _lead("Lead Co", next_action="Email", next_action_date=_day(-1))
+    convert_lead(lead, service_slug="consulting", next_action="Send proposal", next_action_date=_day(2))
+    assert _post(logged_in_client, lead, "done", was=["Email", _day(-1)]).status_code == 409
+    assert get_deal(lead)["next_action"] == "Send proposal"
+
+
+def test_the_picked_date_is_in_the_message_when_the_row_has_left_the_list(logged_in_client, service):
+    deal = _deal(service)
+    update_deal_fields(deal, next_action_date=_day(3))
+    resp = _post(logged_in_client, deal, "move", was=["Call back", _day(-2)], next_action_date="2031-05-09")
+    assert resp.status_code == 409 and "Nothing is due." in resp.text
+    message = re.search(r'<p class="error"[^>]*id="form-error".*?</p>', resp.text, re.S)[0]
+    assert "You picked <time" in message and "9 May 2031" in message
 
 
 def test_a_double_click_is_not_a_clash_and_logs_once(logged_in_client, service):

@@ -676,7 +676,7 @@ The Today page lists due leads as well as deals. There is no "completed" state:
 completing a follow-up there sets `next_action` and `next_action_date` to NULL and
 writes a `note` activity, `Follow-up done: <next action> (due <date>)`. Moving one
 changes only `next_action_date` and is not logged. Both are refused if either column
-is no longer what the page showed.
+is no longer what the page showed, or if the record is no longer open (lost, merged or won).
 
 ## Nurture hand-off
 

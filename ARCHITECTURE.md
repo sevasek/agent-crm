@@ -41,7 +41,7 @@ One process, one sqlite database. No queue, no second service.
 | `scripts/cd.sh` | Deploying, status and rollback of the live instance over SSH (`docs/DEPLOY.md`). Server address in `~/.secrets/`, rollback target in the server checkout's git config |
 | `app/services/*` | All business rules: partners, deals, leads, stages, campaigns, scoring |
 | `app/services/search.py`, `matching.py` | The bar's search (`/search`), and the one matching rule it shares with the partner and lead lists |
-| `app/services/staleness.py` | Follow-ups: what is due, and completing or moving one (`change_follow_up`, which refuses if the next action is not the one the person saw). "Today" in the installed timezone |
+| `app/services/staleness.py` | Follow-ups: what is due, and completing or moving one (`change_follow_up`, which refuses if the next action is not the one the person saw, or the record is no longer open). "Today" in the installed timezone |
 | `app/services/board.py` | The pipeline board: its filters, column totals, and where a card dropped on a filtered board goes |
 | `app/database.py` | Schema and numbered migrations (`PRAGMA user_version`) |
 

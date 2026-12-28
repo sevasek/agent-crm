@@ -4,16 +4,23 @@
 {% macro head(id, title, total, shown, what="") %}
 <h2 id="{{ id }}">{{ title }} <span class="muted">{{ total }}{{ what }}{% if shown < total %}, first {{ shown }} shown{% endif %}</span></h2>
 {% endmacro %}
+{# Why a follow-up was not changed: in its row, or on top if the row has left the list. #}
+{% macro refusal(listed) %}
+<p class="error" role="alert" id="form-error"{% if not listed or posted.next_action_date is none %} tabindex="-1" autofocus{% endif %}>{{ error }}
+    {%- if posted.merged_into %} <a href="/crm/deals/{{ posted.merged_into[0] }}">Open {{ posted.merged_into[1] }}</a>{% endif %}
+    {%- if not listed and posted.next_action_date %} You picked {{ posted.next_action_date|day }}.{% endif %}</p>
+{% endmacro %}
 {% block content %}
 <h1>Today</h1>
 <p class="muted">What needs doing now. <a href="{{ help_url('today') }}" target="_blank" rel="noopener">Learn more ↗</a></p>
 <div class="today-columns">
 <section aria-labelledby="follow-ups">
     {{ head("follow-ups", "Follow-ups", deals_due + leads_due, follow_ups|length, " due") }}
-    {% if error %}<p class="error" role="alert" id="form-error"{% if posted.deal_id not in follow_ups|map(attribute="id") %} tabindex="-1" autofocus{% endif %}>{{ error }}</p>{% endif %}
+    {% if error and posted.deal_id not in follow_ups|map(attribute="id") %}{{ refusal(listed=false) }}{% endif %}
     <ul class="today-list">
         {% for d in follow_ups %}
         {% set refused = posted.deal_id == d.id %}
+        {% set bad_date = refused and posted.next_action_date is not none %}
         <li>
             <div class="today-item">
                 <a href="/crm/{{ 'leads' if d.type == 'lead' else 'deals' }}/{{ d.id }}">{{ d.label }}</a>
@@ -29,16 +36,17 @@
                 <input type="hidden" name="was" value="{{ d.was }}">
                 <button type="submit" name="follow_up" value="done" class="btn-secondary" aria-label="Done: {{ d.label }}">Done</button>
             </form>
-            <form method="post" action="/today" autocomplete="off" data-warn-unsaved{% if refused %}="rejected"{% endif %}>
+            <form method="post" action="/today" autocomplete="off" data-warn-unsaved{% if bad_date %}="rejected"{% endif %}>
                 <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
                 <input type="hidden" name="deal_id" value="{{ d.id }}">
                 {# For the page that offers an expired form again. #}
                 <input type="hidden" name="for" value="{{ d.label }}">
                 <input type="hidden" name="was" value="{{ d.was }}">
                 <input type="date" name="next_action_date" required aria-label="New date for {{ d.label }}"
-                       {%- if refused %} value="{{ posted.next_action_date }}" aria-invalid="true" aria-describedby="form-error" autofocus{% endif %}>
+                       {%- if bad_date %} value="{{ posted.next_action_date }}" aria-invalid="true" aria-describedby="form-error" autofocus{% endif %}>
                 <button type="submit" name="follow_up" value="move" class="btn-secondary" aria-label="Move: {{ d.label }}">Move</button>
             </form>
+            {% if refused %}{{ refusal(listed=true) }}{% endif %}
         </li>
         {% else %}
         <li class="muted">Nothing is due. A deal or lead is listed here from the date of its next action.</li>

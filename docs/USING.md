@@ -46,7 +46,7 @@ A new install starts with seven stages: New, Contacted, Qualified, Nurture, Prop
 
 A deal can have a next step and a date. When that date is today or earlier, the deal shows as due. Once a day the CRM writes a note on the timeline for each one that is due. Lost deals are skipped. "Today" uses the timezone chosen when the CRM was installed.
 
-On the Today page, Done completes a follow-up: it clears the next step and its date, and adds a "Follow-up done" note to the timeline with what the step was and when it was due. Pick a date and press Move to put the follow-up off; the step stays the same, and nothing is added to the timeline. If the step or its date was changed after you opened the page, nothing is saved and the page shows the newer one. Done has no Undo: the note keeps the step and the date, so you can enter them again.
+On the Today page, Done completes a follow-up: it clears the next step and its date, and adds a "Follow-up done" note to the timeline with what the step was and when it was due. Pick a date and press Move to put the follow-up off; the step stays the same, and nothing is added to the timeline. If the step or its date was changed after you opened the page, nothing is saved and the page shows the newer one. The same goes for a deal or lead that was closed or merged in the meantime; after a merge, the message links to the record it was merged into. Done has no Undo: the note keeps the step and the date, so you can enter them again.
 
 ## Who did what
 

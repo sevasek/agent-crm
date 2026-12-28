@@ -1,5 +1,6 @@
 {# One activity `a` with a link to its record, from list_recent_activities. #}
 <div class="activity">
+    <div class="activity-text">
     <span class="pill">{{ a.type | words }}</span>
     {% if a.deal_type == "lead" %}
     <a href="/crm/leads/{{ a.deal_id }}">{{ a.lead_name or a.partner_name or "Lead #" ~ a.deal_id }}</a>:
@@ -9,6 +10,7 @@
     <a href="/contacts/partners/{{ a.partner_id }}">{{ a.partner_name }}</a>:
     {% endif %}
     {{ a|activity_text }}
-    {% if a.source_url %}<div><a href="{{ a.source_url }}" rel="noopener">{{ a.source_url }}</a></div>{% endif %}
+    </div>
+    {% if a.source_url %}<div class="activity-source"><a href="{{ a.source_url }}" rel="noopener">{{ a.source_url }}</a></div>{% endif %}
     {% include "admin/_activity_meta.html" %}
 </div>

@@ -27,6 +27,9 @@ from app.services import pipeline_stages
 DUE = "due"
 OVERDUE = "overdue"
 DUE_GATE_PREFIX = "due-gate:"
+# A deal or lead that can have a follow-up: not lost, merged or won.
+_IS_OPEN = """active = 1
+    AND IFNULL(stage, '') NOT IN (SELECT key FROM pipeline_stages WHERE is_won = 1)"""
 
 logger = logging.getLogger(__name__)
 
@@ -180,11 +183,10 @@ def next_follow_ups(limit: int, today=None):
     (rows, {"opportunity": n, "lead": n}). Same rule as `list_due_deals`, but it
     looks up names and details only for the rows it returns."""
     today = today or operator_today()
-    won = pipeline_stages.won_stage_keys()
     with get_db() as db:
         rows = db.execute(
-            """SELECT id, type, stage, active, next_action_date FROM deals
-               WHERE active = 1 AND next_action_date IS NOT NULL AND next_action_date != ''"""
+            f"""SELECT id, type, next_action_date FROM deals
+                WHERE {_IS_OPEN} AND next_action_date IS NOT NULL AND next_action_date != ''"""
         ).fetchall()
     # Many records share a date, and parsing is the slow part.
     dates = {text: parse_action_date(text) for text in {row["next_action_date"] for row in rows}}
@@ -192,7 +194,7 @@ def next_follow_ups(limit: int, today=None):
     due = []
     for row in rows:
         day = dates[row["next_action_date"]]
-        if day and deal_due_status(dict(row), today=today, action_date=day, won_stage_keys=won):
+        if day and day <= today:
             counts[row["type"]] += 1
             due.append((day, row["id"]))
     ids = [deal_id for _day, deal_id in sorted(due)[:limit]]
@@ -202,13 +204,14 @@ def next_follow_ups(limit: int, today=None):
     return [found[deal_id] for deal_id in ids if deal_id in found], counts
 
 
-def change_follow_up(deal_id: int, seen, move_to: str = None) -> bool:
+def change_follow_up(deal_id: int, seen, move_to: str = None):
     """Move the next action of a deal or lead to the date `move_to`, or complete
     it: clear it, and leave a note on the timeline saying what was done.
 
     `seen` is the (next_action, next_action_date) the person was looking at. The
-    change is refused (False) if either was changed since. A repeat, such as a
-    double-click, is fine and does not log a second note.
+    change is refused if either was changed since, or if the record is no longer
+    open: returns "changed", "closed" (won, lost or merged) or "not_found", else
+    None. A repeat, such as a double-click, is fine and logs no second note.
     """
     action, day = seen
     wanted = (action, move_to) if move_to else ("", "")
@@ -216,22 +219,28 @@ def change_follow_up(deal_id: int, seen, move_to: str = None) -> bool:
     with get_db() as db:
         # One statement checks and writes, so no other change can come between.
         changed = db.execute(
-            """UPDATE deals SET next_action = ?, next_action_date = ?, updated_at = ?
-               WHERE id = ? AND IFNULL(next_action, '') = ? AND IFNULL(next_action_date, '') = ?""",
+            f"""UPDATE deals SET next_action = ?, next_action_date = ?, updated_at = ?
+                WHERE id = ? AND IFNULL(next_action, '') = ? AND IFNULL(next_action_date, '') = ?
+                  AND {_IS_OPEN}""",
             (wanted[0] or None, wanted[1] or None, now, deal_id, action, day),
         ).rowcount
         deal = db.execute(
-            "SELECT partner_id, next_action, next_action_date FROM deals WHERE id = ?", (deal_id,),
+            f"SELECT partner_id, next_action, next_action_date, {_IS_OPEN} AS is_open FROM deals WHERE id = ?",
+            (deal_id,),
         ).fetchone()
-        if not deal or (not changed and wanted != (deal["next_action"] or "", deal["next_action_date"] or "")):
-            return False
+        if not deal:
+            return "not_found"
+        if not deal["is_open"]:
+            return "closed"
+        if not changed and wanted != (deal["next_action"] or "", deal["next_action_date"] or ""):
+            return "changed"
         if changed and not move_to and any(seen):
             insert_activity(db, deal["partner_id"], deal_id, "note", sanitize_text(
                 "Follow-up done" + (f": {action}" if action else "") + (f" (due {day})" if day else ""),
                 max_len=4000, allow_newlines=True,
             ))
         db.commit()
-    return True
+    return None
 
 
 def _already_logged(db, deal_id: int, action_date: date, status: str) -> bool:

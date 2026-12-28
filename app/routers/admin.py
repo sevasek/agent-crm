@@ -547,7 +547,8 @@ def _task_deal_names(tasks):
 
 
 def _today_page(request, user, *, error=None, posted=None, status_code=200):
-    """`posted` is a refused change of a follow-up: {"deal_id", "next_action_date"}."""
+    """`posted` is a refused change of a follow-up: {"deal_id", "next_action_date" (None
+    for Done), "merged_into": (id, name) of the record it was merged into, or None}."""
     from app.services.delegated_tasks import list_tasks
 
     today = operator_today()
@@ -593,10 +594,11 @@ async def follow_up_submit(
         return back
     name = _deal_name(deal)
 
-    def refuse(error, status_code):
+    def refuse(error, status_code, merged_into=None):
         return _today_page(request, user, error=error, status_code=status_code, posted={
-            "deal_id": deal["id"], "next_action_date": next_action_date,
-        } if follow_up == "move" else None)
+            "deal_id": deal["id"], "merged_into": merged_into,
+            "next_action_date": next_action_date if follow_up == "move" else None,
+        })
 
     move_to = None
     if follow_up == "move":
@@ -610,9 +612,21 @@ async def follow_up_submit(
         action, day = json.loads(was)
     except (ValueError, TypeError, RecursionError):
         action = day = None
-    if not (isinstance(action, str) and isinstance(day, str)
-            and change_follow_up(deal["id"], (action, day), move_to)):
-        now = get_deal(deal["id"]) or deal
+    if isinstance(action, str) and isinstance(day, str):
+        error = change_follow_up(deal["id"], (action, day), move_to)
+    else:
+        error = "changed"
+    now = get_deal(deal["id"])
+    if not now:
+        flash(request, f"{name} no longer exists. Nothing was saved.", "error")
+        return back
+    if error == "closed":
+        target = get_deal(now["merged_into_id"]) if now["merged_into_id"] else None
+        return refuse(
+            f"{name} was {'merged' if target else 'closed'} after you opened this page. Nothing was saved.",
+            409, merged_into=(target["id"], _deal_name(target)) if target else None,
+        )
+    if error:
         current = ", ".join(filter(None, (
             now["next_action"], format_day(now["next_action_date"]).striptags(),
         )))

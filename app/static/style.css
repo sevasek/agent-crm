@@ -434,7 +434,13 @@ a.pill-tag:hover, .pill-tag-on { background: var(--structure-strong); color: var
 }
 .today-item { flex: 1 1 14rem; min-width: 0; overflow-wrap: anywhere; }
 .today-item time { white-space: nowrap; }
-.today-page .activity { overflow-wrap: anywhere; }
+.today-list .error { flex: 1 0 100%; margin: 0; }
+/* An agent's note can be pages long. The whole text is on the record and on Activity. */
+.today-page .activity-text {
+    display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3;
+    overflow: hidden; overflow-wrap: anywhere;
+}
+.today-page .activity-source { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .today-list form { display: flex; gap: 0.4rem; margin: 0; }
 .today-list :is(input, button) { width: auto; margin: 0; }
 .today-more { display: flex; flex-wrap: wrap; gap: 0.25rem 1.25rem; margin: 0.6rem 0 0; }

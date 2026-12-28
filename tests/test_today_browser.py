@@ -1,10 +1,12 @@
 """The Today page in a real browser."""
 import pytest
 
-from app.services.deals import get_deal
+from app.services.activities import log_activity
+from app.services.actor import _acting_as
+from app.services.deals import get_deal, mark_lost, update_deal_fields
 from app.services.delegated_tasks import create_task
 from tests.test_button_layout_browser import base_url, page, playwright_sync  # noqa: F401  (fixtures)
-from tests.test_today import _day, _deal, service  # noqa: F401  (service is a fixture)
+from tests.test_today import BOT, _day, _deal, service  # noqa: F401  (service is a fixture)
 
 expect = playwright_sync.expect
 
@@ -50,3 +52,42 @@ def test_the_browser_asks_before_a_picked_date_is_lost(page, logged_in_client, s
     page.wait_for_timeout(300)
     assert asked == ["beforeunload"]
     assert get_deal(first)["next_action_date"] and page.get_by_label("New date for Bo Li").input_value() == _day(4)
+
+
+@pytest.mark.parametrize("button", ["Done", "Move"])
+@pytest.mark.parametrize("row", [0, 5, 9])
+def test_a_refused_change_shows_why_where_the_person_is_looking(page, logged_in_client, service, row, button):  # noqa: F811
+    deals = [_deal(service, f"Partner {n}", -20 + n) for n in range(10)]
+    page.set_viewport_size({"width": 390, "height": 844})
+    page.goto("/today")
+    page.get_by_label(f"New date for Partner {row}").fill(_day(4))
+    update_deal_fields(deals[row], next_action="Send contract")
+    page.on("dialog", lambda dialog: dialog.accept())
+    page.get_by_role("button", name=f"{button}: Partner {row}").click()
+    error = page.locator("#form-error")
+    expect(error).to_contain_text("It is now: Send contract")
+    expect(error).to_be_in_viewport(ratio=1)
+    expect(page.locator(".today-list li").nth(row)).to_contain_text("It is now: Send contract")
+
+
+def test_a_refused_change_of_a_closed_deal_shows_why(page, logged_in_client, service):  # noqa: F811
+    deals = [_deal(service, f"Partner {n}", -20 + n) for n in range(10)]
+    page.set_viewport_size({"width": 390, "height": 844})
+    page.goto("/today")
+    mark_lost(deals[9], lost_reason="Not now")
+    page.get_by_role("button", name="Done: Partner 9").click()
+    expect(page.locator("#form-error")).to_contain_text("was closed")
+    expect(page.locator("#form-error")).to_be_in_viewport(ratio=1)
+
+
+def test_long_agent_notes_are_cut(page, logged_in_client, service):  # noqa: F811
+    deal = _deal(service, offset=5)
+    with _acting_as(BOT):
+        for _ in range(5):
+            log_activity(get_deal(deal)["partner_id"], "research", "Long note. " * 350, deal_id=deal,
+                         source_url="https://example.com/" + "a" * 1500)
+    page.set_viewport_size({"width": 390, "height": 844})
+    page.goto("/today")
+    assert page.locator("section[aria-labelledby=agents]").bounding_box()["height"] < 900
+    page.goto("/activity")
+    assert page.locator(".activity").first.bounding_box()["height"] > 900

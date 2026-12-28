@@ -143,6 +143,14 @@ as `vX.Y.Z` and `latest`, as documented in the README.
 
 ### Changed
 
+- The partner page puts work first: contact details, open deals, the activity
+  box, the timeline and the people at a company, then Intel. On a wide screen
+  the activity box and timeline stand beside the deals. The form to record a
+  reading by hand is closed until you open it, and opens by itself after an
+  error. Won and lost deals are in a closed list under the open ones; lost deals
+  were not on the page before. A deal's pain points and goals are on the deal's
+  own page. Email is a link, and a phone number that can't be dialled is shown
+  as text (#287).
 - Saving the full deal form returns to the page it was opened from, not always
   the partner (#280).
 - The Partners and Leads searches, and `q` / `query` in

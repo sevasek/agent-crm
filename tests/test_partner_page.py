@@ -1,0 +1,139 @@
+"""The partner page: contact details, open deals, activity, people, then Intel (#287)."""
+import re
+
+import pytest
+
+from app.services.activities import log_activity
+from app.services.auth import generate_csrf_token
+from app.services.catalog import create_service
+from app.services.deals import create_deal, mark_lost, move_deal
+from app.services.partner_metrics import record_snapshot
+from app.services.partners import create_partner
+from tests.test_button_layout_browser import base_url, page, playwright_sync  # noqa: F401  (fixtures)
+
+expect = playwright_sync.expect
+
+
+@pytest.fixture()
+def company(db):
+    return create_partner("Acme", is_company=True, email="hello@example.com", phone="02 5550 1000")
+
+
+@pytest.fixture()
+def person(company):
+    return create_partner("Jane Doe", parent_id=company, email="jane@example.com",
+                          phone="0491 570 100", title="Owner")
+
+
+def _deals(partner, count, **fields):
+    service = create_service("Consulting", "consulting")
+    return [create_deal(partner, service, stage="qualified", next_action="Send the proposal",
+                        next_action_date="2026-01-05", value_estimate=4500, tags=["vip", "sydney"], **fields)
+            for _ in range(count)]
+
+
+def _html(client, partner):
+    return client.get(f"/contacts/partners/{partner}").text
+
+
+def test_sections_come_in_working_order(logged_in_client, company, person):
+    _deals(company, 1)
+    html = _html(logged_in_client, company)
+    parts = ['href="mailto:hello@example.com"', 'href="tel:', 'class="deal-card"', "Log activity</h2>",
+             "Timeline</h2>", "People in this", "Intel</h2>", 'id="metric_key"']
+    places = [html.index(part) for part in parts]
+    assert places == sorted(places)
+    assert 'href="mailto:jane@example.com"' in html
+
+
+def test_a_phone_that_cannot_be_dialled_is_still_shown(logged_in_client, db):
+    html = _html(logged_in_client, create_partner("Bo Li", phone="ask reception"))
+    assert "<li>ask reception</li>" in html and 'href="tel:' not in html
+
+
+def test_closed_deals_are_folded_away(logged_in_client, person):
+    open_deal, won, lost = _deals(person, 3)
+    _undo, error = move_deal(won, "won")
+    assert error is None
+    _deal, error = mark_lost(lost, lost_reason="Not a fit")
+    assert error is None
+    html = _html(logged_in_client, person)
+    cards, closed = html.split("Closed deals (2)</summary>")
+    assert cards.count('class="deal-card"') == 1 and f'href="/crm/deals/{open_deal}"' in cards
+    closed = closed[:closed.index("</details>")]
+    assert set(re.findall(r'href="/crm/deals/(\d+)"', closed)) == {str(won), str(lost)}
+    assert ">won</span>" in closed and ">lost</span>" in closed
+
+
+def test_no_open_deals(logged_in_client, person):
+    assert "No deals yet." in _html(logged_in_client, person)
+    mark_lost(_deals(person, 1)[0], lost_reason="Not a fit")
+    html = _html(logged_in_client, person)
+    assert "No open deals." in html and "Closed deals (1)" in html
+
+
+def test_a_rejected_next_action_shows_on_a_deal_that_has_closed(logged_in_client, person):
+    deal = _deals(person, 1)[0]
+    mark_lost(deal, lost_reason="Not a fit")
+    resp = logged_in_client.post(f"/crm/deals/{deal}/next-action", data={
+        "next_action": "Typed", "next_action_date": "soon",
+        "csrf_token": generate_csrf_token(logged_in_client.cookies.get("session")),
+    })
+    assert resp.status_code == 400
+    assert 'value="Typed"' in resp.text and "The next action was not saved." in resp.text
+
+
+@pytest.mark.parametrize("deals", [0, 1, 6])
+@pytest.mark.parametrize("who", ["person", "company"])
+def test_deal_and_activity_box_need_no_scrolling(page, company, person, who, deals):  # noqa: F811
+    partner = person if who == "person" else company
+    _deals(partner, deals)
+    for n in range(30):
+        log_activity(partner, "note", f"Entry {n}")
+    page.set_viewport_size({"width": 1440, "height": 900})
+    page.goto(f"/contacts/partners/{partner}")
+    if deals:
+        expect(page.locator(".deal-card").first).to_be_in_viewport(ratio=1)
+    expect(page.get_by_label("Activity note")).to_be_in_viewport(ratio=1)
+    expect(page.get_by_role("button", name="Add", exact=True)).to_be_in_viewport(ratio=1)
+    # A long timeline stands beside Intel; it does not push it away from the deals.
+    gap = page.evaluate("""() => document.querySelector('.partner-more').getBoundingClientRect().top
+                                 - document.querySelector('.partner-deals').getBoundingClientRect().bottom""")
+    assert gap < 40
+
+
+@pytest.mark.parametrize("width", [390, 1023, 1024])
+def test_page_does_not_scroll_sideways(page, company, person, width):  # noqa: F811
+    _deals(company, 2)
+    record_snapshot(company, "google-rating", "google-maps", numeric_value="4.8")
+    page.set_viewport_size({"width": width, "height": 844})
+    page.goto(f"/contacts/partners/{company}")
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+
+
+@pytest.mark.parametrize("javascript", [True, False])
+def test_intel_form_is_closed_and_a_rejected_one_opens_again(page, base_url, person, javascript):  # noqa: F811
+    for n in range(30):
+        log_activity(person, "note", f"Entry {n}")
+    context = page.context.browser.new_context(
+        base_url=base_url, java_script_enabled=javascript, viewport={"width": 390, "height": 844})
+    context.add_cookies(page.context.cookies())
+    tab = context.new_page()
+    tab.goto(f"/contacts/partners/{person}")
+    metric, number = tab.locator("#metric_key"), tab.locator("#numeric_value")
+    expect(metric).to_be_hidden()
+    tab.get_by_text("Record a reading by hand").click()
+    metric.fill("google-rating")
+    number.fill("lots")
+    tab.locator("#source").fill("google-maps")
+    tab.get_by_role("button", name="Record snapshot").click()
+    expect(number).to_have_value("lots")
+    expect(metric).to_have_value("google-rating")
+    expect(number).to_be_in_viewport()  # far down the page, so the page goes there
+    expect(number).to_be_focused()
+    number.fill("4.8")
+    tab.get_by_role("button", name="Record snapshot").click()
+    expect(number).to_be_hidden()
+    expect(tab.get_by_role("cell", name="4.8")).to_be_in_viewport()
+    expect(tab.get_by_role("link", name="Intel (1)")).to_have_count(1)
+    context.close()

@@ -82,7 +82,8 @@ def get_task(task_id: int):
         return dict(row) if row else None
 
 
-def list_tasks(owner=None, status=None, deal_id=None, due_only=False, today=None, partner_id=None):
+def list_tasks(owner=None, status=None, deal_id=None, due_only=False, today=None, partner_id=None,
+               open_only=False):
     query = "SELECT * FROM delegated_tasks WHERE 1=1"
     params = []
     owner_key = clean_task_owner(owner)
@@ -93,6 +94,9 @@ def list_tasks(owner=None, status=None, deal_id=None, due_only=False, today=None
     if status_key:
         query += " AND status = ?"
         params.append(status_key)
+    if open_only:
+        query += f" AND status IN ({','.join('?' * len(OPEN_STATUSES))})"
+        params += OPEN_STATUSES
     if deal_id:
         query += " AND deal_id = ?"
         params.append(deal_id)

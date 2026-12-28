@@ -1,5 +1,6 @@
 import json
 import math
+from datetime import datetime, time, timedelta, timezone
 
 from urllib.parse import urlencode, urlsplit
 
@@ -51,7 +52,7 @@ from app.services.deals import (
     validate_parent_link, CALL_OUTCOMES, STAGE_CHANGED_PREFIX, STAGE_CHANGED_SEP, UNDONE_PREFIX, UNDONE_SEP, UNSET, stage_changed_body, service_change_message, open_record_counts,
 )
 from app.services.lead_records import (
-    LIST_SORTS, convert_lead, create_lead, find_leads, get_lead, lead_details, update_lead,
+    LIST_SORTS, convert_lead, create_lead, find_leads, get_lead, lead_details, lead_label, update_lead,
 )
 from app.services.lost_reasons import (
     create_lost_reason, get_lost_reason, list_lost_reasons, update_lost_reason,
@@ -60,9 +61,13 @@ from app.services import pipeline_stages
 from app.services.call_queue import (
     list_todays_calls, score_deal, get_qualified_at, CALL_QUEUE_LIMIT, SCORE_MAX,
 )
-from app.services.staleness import annotate_deals, list_due_deals, parse_action_date, activity_display_body
+from app.services.staleness import (
+    activity_display_body, annotate_deals, change_follow_up, list_due_deals, next_follow_ups,
+    operator_today, operator_zone, parse_action_date,
+)
 from app.services.activities import (
-    log_activity, list_activities_for_deal, list_activities_for_partner, list_recent_activities,
+    count_recent_activities, log_activity, list_activities_for_deal, list_activities_for_partner,
+    list_recent_activities,
 )
 from app.services.actor import AGENT, SYSTEM, USER
 from app.services.phone import to_tel_href, has_callable_phone
@@ -537,6 +542,134 @@ templates.env.globals["org_words"] = org_words
 
 
 templates.env.globals["search_max"] = MAX_QUERY
+
+
+# ==================== Today: the landing page ====================
+_TODAY_FOLLOW_UPS = 10
+_TODAY_ROWS = 5
+
+
+def _record_name(deal):
+    """What a list calls a deal or lead, from a row of `list_deals`."""
+    if deal["type"] == "lead":
+        return lead_label(deal)
+    return deal.get("card_title") or deal["partner_name"] or f"Deal #{deal['id']}"
+
+
+def _task_deal_names(tasks):
+    ids = {t["deal_id"] for t in tasks}
+    return {d["id"]: _record_name(d)
+            for d in (list_deals(deal_ids=ids, type="all", include_lost=True) if ids else [])}
+
+
+def _today_page(request, user, *, error=None, posted=None, status_code=200):
+    """`posted` is a refused change of a follow-up: {"deal_id", "next_action_date" (None
+    for Done), "merged_into": (id, name) of the record it was merged into, or None}."""
+    from app.services.delegated_tasks import list_tasks
+
+    today = operator_today()
+    follow_ups, due = next_follow_ups(_TODAY_FOLLOW_UPS, today=today)
+    for deal in follow_ups:
+        deal["label"] = _record_name(deal)
+        deal["was"] = json.dumps([deal["next_action"] or "", deal["next_action_date"] or ""])
+    calls = list_todays_calls(limit=None)
+    tasks = list_tasks(open_only=True)
+    yesterday = datetime.combine(today - timedelta(days=1), time.min, operator_zone())
+    since = yesterday.astimezone(timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
+    return templates.TemplateResponse(request, "admin/today.html", {
+        "request": request, "user": user,
+        "follow_ups": follow_ups, "deals_due": due["opportunity"], "leads_due": due["lead"],
+        "calls": calls[:_TODAY_ROWS], "calls_total": len(calls),
+        "tasks": tasks[:_TODAY_ROWS], "tasks_total": len(tasks),
+        "deal_names": _task_deal_names(tasks[:_TODAY_ROWS]),
+        "activities": list_recent_activities(by=AGENT, since=since, limit=_TODAY_ROWS),
+        "activities_total": count_recent_activities(by=AGENT, since=since),
+        "error": error, "posted": posted or {},
+        "csrf_token": generate_csrf_token(get_session_cookie(request)),
+    }, status_code=status_code)
+
+
+@router.get("/today", response_class=HTMLResponse)
+async def today_page(request: Request, user=Depends(require_login)):
+    return _today_page(request, user)
+
+
+@router.post("/today")
+async def follow_up_submit(
+    request: Request, deal_id: str = Form(""), follow_up: str = Form(""), was: str = Form(""),
+    next_action_date: str = Form(""),
+    csrf_token: str = Form(...), user=Depends(require_login),
+):
+    """Complete a follow-up on the Today page, or move it to another date."""
+    back = RedirectResponse("/today", status_code=303)
+    if not validate_csrf_token(csrf_token, get_session_cookie(request)):
+        return back
+    deal = get_deal(_safe_int(deal_id))
+    if not deal:
+        flash(request, "That record no longer exists. Nothing was saved.", "error")
+        return back
+    name = _deal_name(deal)
+
+    def refuse(error, status_code, merged_into=None):
+        return _today_page(request, user, error=error, status_code=status_code, posted={
+            "deal_id": deal["id"], "merged_into": merged_into,
+            "next_action_date": next_action_date if follow_up == "move" else None,
+        })
+
+    move_to = None
+    if follow_up == "move":
+        update, error = _next_action_date_update(next_action_date)
+        move_to = update.get("next_action_date")
+        if not move_to:
+            return refuse(f"{name} was not moved. {error or 'Pick a date.'}", 400)
+    elif follow_up != "done":
+        return back
+    try:
+        action, day = json.loads(was)
+    except (ValueError, TypeError, RecursionError):
+        action = day = None
+    if isinstance(action, str) and isinstance(day, str):
+        error = change_follow_up(deal["id"], (action, day), move_to)
+    else:
+        error = "changed"
+    now = get_deal(deal["id"])
+    if not now:
+        flash(request, f"{name} no longer exists. Nothing was saved.", "error")
+        return back
+    if error == "closed":
+        target, step, seen = None, now, {now["id"]}
+        # A merged record's target may be merged too, and two may point at each other.
+        while step and step["merged_into_id"] and step["merged_into_id"] not in seen:
+            seen.add(step["merged_into_id"])
+            target = step = get_deal(step["merged_into_id"])
+        return refuse(
+            f"{name} was {'merged' if target else 'closed'} after you opened this page. Nothing was saved.",
+            409, merged_into=(target["id"], _deal_name(target)) if target else None,
+        )
+    if error:
+        current = ", ".join(filter(None, (
+            now["next_action"], format_day(now["next_action_date"]).striptags(),
+        )))
+        return refuse(
+            f"The next action of {name} was changed after you opened this page. Nothing was saved. "
+            + (f"It is now: {current}." if current else "It has none now."), 409,
+        )
+    flash(request, f"Moved the follow-up for {name} to {format_day(move_to).striptags()}."
+          if move_to else f"Completed the follow-up for {name}.")
+    return back
+
+
+@router.get("/today/tasks", response_class=HTMLResponse)
+async def open_tasks_page(request: Request, page: str = "", user=Depends(require_login)):
+    from app.services.delegated_tasks import list_tasks
+
+    view = ListPage("/today/tasks", {"due": False}, [], default="due", page=_safe_int(page) or 1)
+    tasks = view.show(list_tasks(open_only=True))
+    return templates.TemplateResponse(request, "admin/open_tasks.html", {
+        "request": request, "user": user, "view": view,
+        "tasks": tasks, "deal_names": _task_deal_names(tasks),
+        "csrf_token": generate_csrf_token(get_session_cookie(request)),
+    })
 
 
 # ==================== Search ====================

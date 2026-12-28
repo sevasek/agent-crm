@@ -18,6 +18,7 @@
     {%- endmacro %}
     {% if user %}
     <nav class="topnav app-nav" aria-label="Main">
+        {{- nav_link("/today", "Today") }}
         {{- nav_link("/actions/calls", "Calls", ("/actions/",)) }}
         {{- nav_link("/crm/leads", "Leads") }}
         {{- nav_link("/crm/pipeline", "Pipeline", ("/crm/deals",)) }}

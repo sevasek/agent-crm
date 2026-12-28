@@ -27,6 +27,13 @@ as `vX.Y.Z` and `latest`, as documented in the README.
 
 ### Added
 
+- A Today page, `/today`: due and overdue follow-ups for deals and leads, the top
+  calls, open delegated tasks, and what agents logged since yesterday. Each list
+  says how many there are and links to the full one, including a new list of all
+  open tasks, `/today/tasks`. Done clears a follow-up and notes it on the
+  timeline, and Move gives it another date; neither replaces a next action that
+  was changed after the page was opened, or touches a record closed or merged
+  since (#282).
 - Leads, Deals and Partners show how many there are and come in pages of 50, with
   links that keep the filters and the sort. Leads used to show the first 50 and
   not say so (#276).
@@ -160,6 +167,8 @@ as `vX.Y.Z` and `latest`, as documented in the README.
 
 ### Changed
 
+- Signing in, `/` and `/admin` open Today instead of Partners. `?next=` works as
+  before (#282).
 - The partner page puts work first: contact details, open deals, the activity
   box, the timeline and the people at a company, then Intel. On a wide screen
   the activity box and timeline stand beside the deals. The form to record a

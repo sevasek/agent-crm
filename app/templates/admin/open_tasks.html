@@ -1,0 +1,15 @@
+{% extends "base.html" %}
+{% import "admin/_list.html" as lists %}
+{% block title %}Delegated tasks{% endblock %}
+{% block main_class %}container container-wide today-page{% endblock %}
+{% block content %}
+<h1>Open delegated tasks</h1>
+<p class="muted">Work on a deal that is handed to a person or an agent. <a href="{{ help_url('tasks') }}" target="_blank" rel="noopener">Learn more ↗</a></p>
+{{ lists.summary(view, "task", "tasks") }}
+{% if tasks %}
+<div class="table-scroll">{% include "admin/_tasks_table.html" %}</div>
+{{ lists.pager(view) }}
+{% else %}
+<p class="muted">No open tasks. An agent or an automation can hand one over from a deal.</p>
+{% endif %}
+{% endblock %}

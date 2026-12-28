@@ -263,7 +263,9 @@ Seed names: "Not a fit", "No budget", "Not now" (`triggers_nurture = 1`),
 "No response", "Lost to competitor", "Duplicate", "Lost stage (migrated)",
 and "Disqualified" (`is_disqualification = 1`). The Disqualified row is
 inserted with `INSERT OR IGNORE` on its name, then the flag is set, so a
-reason already created by hand with that exact name is kept.
+reason already created by hand with that exact name is kept. Migration 21 sets
+"Lost stage (migrated)" to inactive, so people are not offered it; the app finds
+it by name either way. An operator can turn it back on.
 Managed at `/definitions/lost-reasons` (and `/admin/lost-reasons`) and via `/api/v1/lost-reasons`.
 
 `mark_lost` on a deal that is already lost, with a different reason, updates

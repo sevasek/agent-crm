@@ -64,7 +64,13 @@ Existing exceptions are tracked in #223: `services/deal_tags.py` imports from
 - **Operator action:** form POST → `admin.py` (session + CSRF check) →
   service → sqlite → redirect/re-render. Every route that changes something
   calls `flash()` with a message naming the record. A form refused for what was
-  typed comes back with it and its error, and does not flash.
+  typed comes back with it and its error, and does not flash. A form whose CSRF
+  token has expired gets a page that holds what was typed and can send it again
+  (`check_expired_form`). That page carries a new token, so it is shown only when
+  Origin or Referer names this host and no field is a secret (password, API key,
+  webhook address). Any other form gets a message, and its route refuses it.
+- **Definitions pages:** a list of plain rows, and one form page per record that
+  extends `admin/_definition_form.html` (`_definition_form()` in `admin.py`).
 - **Saving a deal in the web UI:** both deal forms post what they first showed
   (`was`, JSON). `_merge_changes` in `admin.py` keeps the current value of every
   field the person left alone, and a field that someone else changed too is a 409

@@ -1,0 +1,47 @@
+{% extends "admin/_definition_form.html" %}
+{% block fields %}
+    <div class="form-row">
+        <label for="label">Label</label>
+        <input type="text" id="label" name="label"{{ invalid_attrs("label") }} required maxlength="80" placeholder="e.g. Child's first name" value="{{ form.label }}">
+    </div>
+    <div class="form-row">
+        <label for="type">Type <span class="muted">(can't change once the field exists)</span></label>
+        {% if item %}
+        <input type="text" id="type" value="{{ item.type_label }}" disabled>
+        {% else %}
+        <select id="type" name="type"{{ invalid_attrs("type") }} required>
+            {% for key, label in types.items() %}<option value="{{ key }}"{% if form.type == key %} selected{% endif %}>{{ label }}</option>{% endfor %}
+        </select>
+        {% endif %}
+    </div>
+    {% if not item or item.type in choice_types %}
+    <div class="form-row">
+        <label for="choices">Choices <span class="muted">(choice types only, one per line)</span></label>
+        <textarea id="choices" name="choices"{{ invalid_attrs("choices") }} rows="4" placeholder="Neville&#10;Rosa">{{ form.choices }}</textarea>
+    </div>
+    {% endif %}
+    <fieldset class="form-row">
+        <legend>Applies to <span class="muted">(none ticked = all services)</span></legend>
+        {% for s in services %}
+        <label><input type="checkbox" name="service_ids"{{ invalid_attrs("service_ids") }} value="{{ s.id }}"{% if s.id in service_ids %} checked{% endif %}> {{ s.name }}</label>
+        {% endfor %}
+    </fieldset>
+    <div class="form-row">
+        <label><input type="checkbox" name="required"{% if form.required %} checked{% endif %}> Required</label>
+        <label><input type="checkbox" name="show_on_card"{% if form.show_on_card %} checked{% endif %}> Show on pipeline card</label>
+        <label><input type="checkbox" name="is_title"{{ invalid_attrs("is_title") }}{% if form.is_title %} checked{% endif %}> Card title (text fields only; replaces the current title field)</label>
+    </div>
+    <div class="form-row">
+        <label for="position">Order</label>
+        <input type="number" id="position" name="position"{{ invalid_attrs("position") }} step="1" value="{{ form.position }}">
+    </div>
+{% endblock %}
+{% block after %}
+<h2>{{ "Restore" if item.archived else "Archive" }} this field</h2>
+<p class="muted">Archiving a field hides it but keeps what was entered.</p>
+<form method="post" action="{{ item_url }}/archive">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <input type="hidden" name="archived" value="{{ '0' if item.archived else '1' }}">
+    <button type="submit" class="btn-secondary">{{ "Restore" if item.archived else "Archive" }}</button>
+</form>
+{% endblock %}

@@ -10,6 +10,7 @@ from app.services.catalog import create_service
 from app.services.deal_tags import apply_deal_tags, tags_for_deal
 from app.services.deals import create_deal, get_deal, list_deals, mark_lost
 from app.services.partners import create_partner
+from app.services.pipeline_stages import create_stage, list_stages
 from tests.test_button_layout_browser import base_url, page, playwright_sync  # noqa: F401  (fixtures)
 
 expect = playwright_sync.expect
@@ -571,3 +572,40 @@ def test_dragging_a_card_to_the_top_twice_sends_both(page, deal, other):
     assert all("stage=contacted" in body and "position=0" in body for body in sent)
     assert [d["id"] for d in list_deals(stage="contacted", order="board")] == [deal, other]
     expect(_column(page, "contacted").first).to_have_attribute("data-deal-id", str(deal))
+
+
+# ---- Definitions > Stages: drag to reorder
+
+def _stage_rows(page):
+    return page.locator("#stage-rows tr").evaluate_all("rows => rows.map(r => r.dataset.id)")
+
+
+def test_dragging_a_stage_saves_the_order(page, deal):
+    page.goto("/definitions/stages")
+    before = _stage_rows(page)
+    page.locator("tr[data-id=new] .drag-handle").drag_to(page.locator("tr[data-id=qualified]"))
+    expect(page.locator("#messages").get_by_role("status")).to_contain_text("Saved the stage order.")
+    after = _stage_rows(page)
+    assert after != before and sorted(after) == sorted(before) and after[0] != "new"
+    assert [s["key"] for s in list_stages()] == after
+    expect(page.get_by_label("Move New up")).to_be_enabled()
+
+
+@pytest.mark.parametrize("failure", [*FAILURES, "stale"])
+def test_a_failed_stage_drag_goes_back_and_says_so(page, deal, failure):
+    page.goto("/definitions/stages")
+    before = _stage_rows(page)
+    if failure == "stale":
+        create_stage("demo", "Demo")
+    else:
+        page.route(re.compile(r"/stages/order$"), FAILURES[failure])
+    for _ in range(2):  # and it can be tried again
+        page.locator("tr[data-id=new] .drag-handle").drag_to(page.locator("tr[data-id=qualified]"))
+        alert = page.get_by_role("alert").locator(".message")
+        expect(alert).to_contain_text(
+            "the order was not saved" if failure == "stale" else "the change to the stage order may not have been saved")
+        page.wait_for_function("want => [...document.querySelectorAll('#stage-rows tr')].map(r => r.dataset.id).join() === want",
+                               arg=",".join(before))
+        alert.get_by_label("Dismiss message").click()
+        page.wait_for_timeout(200)
+    assert [s["key"] for s in list_stages() if s["key"] != "demo"] == before

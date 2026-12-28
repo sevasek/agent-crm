@@ -36,7 +36,7 @@ from app.services.partner_metrics import (
     recent_snapshots,
     record_snapshot,
 )
-from app.services.catalog import create_service, get_service, update_service, list_services
+from app.services.catalog import create_service, get_service, get_service_by_slug, update_service, list_services
 from app.services import deal_fields as deal_fields_service
 from app.services.workspace import ORG_LABEL_PRESETS, org_label, set_org_label
 from app.services.deal_tags import (
@@ -72,22 +72,70 @@ from app.services import api_keys as api_keys_service
 from app.services.search import MAX_QUERY, search_all
 
 
-async def check_expired_form(request: Request, user=Depends(require_login)):
-    """Say so when a form's CSRF token is no longer valid.
+class ExpiredForm(Exception):
+    """A form arrived with a CSRF token that is no longer valid."""
 
-    Every route still checks the token itself and does nothing without it;
-    this runs first so none of them can fail silently. An htmx request stops
-    here, because its caller only looks at the status code.
+    def __init__(self, form, user):
+        self.form, self.user = form, user
+
+
+# A field whose name holds one of these is never written into a page. "token"
+# is the signed stamp on an Undo.
+_SECRET_FIELD_WORDS = ("password", "secret", "token", "webhook", "api_key", "apikey")
+
+
+def _sent_from_this_site(request: Request) -> bool:
+    """True only when the browser says the form was on a page of this host.
+
+    main.py refuses an Origin or Referer that names another host, but lets a
+    request through that has neither. That is not proof enough here.
+    """
+    source = request.headers.get("origin") or request.headers.get("referer")
+    return bool(source) and urlsplit(source).netloc == request.headers.get("host")
+
+
+async def check_expired_form(request: Request, user=Depends(require_login)):
+    """Answer a form whose CSRF token is no longer valid.
+
+    What was typed comes back on a page that can send it again, but only if
+    the form came from this site and holds no secret: that page carries a new
+    token, so another site must never be able to fill it in. Any other form
+    goes on to its route, which checks the token itself and saves nothing. An
+    htmx request gets only the message, because its page still holds what was
+    typed.
     """
     if request.method != "POST":
         return
-    token = (await request.form()).get("csrf_token")
+    form = await request.form()
+    token = form.get("csrf_token")
     if token is None or validate_csrf_token(str(token), get_session_cookie(request)):
         return
     if _is_htmx(request):
         flash(request, EXPIRED_IN_PAGE, "error")
         raise HTTPException(status_code=403, detail=EXPIRED_IN_PAGE)
+    names = {name.lower() for name in form} - {"csrf_token"}
+    has_secret = any(word in name for name in names for word in _SECRET_FIELD_WORDS)
+    if names and not has_secret and _sent_from_this_site(request):
+        raise ExpiredForm(form, user)
     flash(request, EXPIRED, "error")
+
+
+async def expired_form_page(request: Request, exc: ExpiredForm):
+    """The refused form again, with a new token. Nothing happens until the
+    person sends it. check_expired_form decides which forms may come here."""
+    fields = [(name, str(value)) for name, value in exc.form.multi_items() if name != "csrf_token"]
+    return templates.TemplateResponse(request, "admin/expired_form.html", {
+        "request": request, "user": exc.user, "fields": fields,
+        # What the person would recognise: not our own fields or ids, but every custom field.
+        "typed": [
+            (_words(name.removeprefix("cf_")), value)
+            for name, value in fields
+            if value.strip() and (name.startswith("cf_") or not (
+                name in ("was", "back", "next") or name.endswith(("_id", "_ids"))))
+        ],
+        "back": _back(request, "/"),
+        "csrf_token": generate_csrf_token(get_session_cookie(request)),
+    }, status_code=403)
 
 
 router = APIRouter(prefix="", tags=["admin"], dependencies=[Depends(check_expired_form)])
@@ -822,19 +870,43 @@ async def services_list(request: Request, user=Depends(require_login)):
     })
 
 
+# Each kind of definition has a list of plain rows (admin/<kind>s.html) and one
+# form page to add or edit a record (admin/<kind>_form.html).
+def _definition_form(request, user, kind, url, form, *, item=None, key=None, error=None,
+                     error_fields=(), **context):
+    return templates.TemplateResponse(request, f"admin/{kind}_form.html", {
+        "request": request, "user": user, "noun": _words(kind), "item": item, "form": form,
+        "list_url": url, "item_url": f"{url}/{key}" if item else None,
+        "error": error, "error_fields": error_fields,
+        "csrf_token": generate_csrf_token(get_session_cookie(request)),
+        **context,
+    }, status_code=400 if error else 200)
+
+
+async def _posted(request, *checkboxes):
+    """The submitted form. An unticked checkbox is not posted at all, so it is added as ""."""
+    form = await request.form()
+    return {**dict.fromkeys(checkboxes, ""), **{name: str(value) for name, value in form.items()}}
+
+
+def _done(request, url, text, level="success"):
+    flash(request, text, level)
+    return RedirectResponse(url, status_code=303)
+
+
+def _gone(request, url, noun):
+    return _done(request, url, f"That {noun} no longer exists. Nothing was changed.", "error")
+
+
 _LIST_SLUG_ERROR = "List slug must be lowercase letters, numbers, and hyphens."
 
 
-def _service_form_page(request, user, service=None, posted=None, error=None, error_fields=(),
-                       status_code=200):
-    return templates.TemplateResponse(request, "admin/service_form.html", {
-        "request": request, "user": user, "service": service,
-        "form": _form_values(
-            ("name", "slug", "description", "nurture_list_slug", "active"), service, posted,
-        ),
-        "error": error, "error_fields": error_fields,
-        "csrf_token": generate_csrf_token(get_session_cookie(request)),
-    }, status_code=status_code)
+def _service_form_page(request, user, service=None, posted=None, error=None, error_fields=()):
+    return _definition_form(
+        request, user, "service", "/definitions/services",
+        _form_values(("name", "slug", "description", "nurture_list_slug", "active"), service, posted),
+        item=service, key=service and service["id"], error=error, error_fields=error_fields,
+    )
 
 
 @crm_router.get("/definitions/services/new", response_class=HTMLResponse)
@@ -852,14 +924,15 @@ async def new_service_submit(
 
     def invalid(error, field):
         return _service_form_page(
-            request, user, posted=posted, error=error, error_fields=(field,), status_code=400,
+            request, user, posted=posted, error=error, error_fields=(field,),
         )
 
     if not validate_csrf_token(csrf_token, get_session_cookie(request)):
-        # check_expired_form has already said why. This page has a new token.
-        return _service_form_page(request, user, posted=posted, status_code=400)
+        return RedirectResponse("/definitions/services", status_code=303)
     if not is_valid_slug(slug):
         return invalid("Slug must be lowercase letters, numbers, and hyphens.", "slug")
+    if get_service_by_slug(slug):
+        return invalid("A service with that slug already exists.", "slug")
     if not (name or "").strip():
         return invalid("Name is required.", "name")
     if nurture_list_slug and not is_valid_slug(nurture_list_slug):
@@ -895,7 +968,7 @@ async def edit_service_submit(
     def invalid(error, field):
         return _service_form_page(
             request, user, get_service(service_id), posted=posted, error=error,
-            error_fields=(field,), status_code=400,
+            error_fields=(field,),
         )
 
     if not (name or "").strip():
@@ -1593,7 +1666,7 @@ def _edit_form_now(deal, service):
 
 
 def _edit_deal_form(request, user, deal, partner, service, posted=None, error=None,
-                    error_fields=(), conflicts=(), status_code=200):
+                    error_fields=(), conflicts=(), status_code=200, lost_form=None):
     """The edit-deal page. `posted` is a rejected submission to show again."""
     if deal and deal.get("lost_reason_id") and not isinstance(deal.get("lost_reason"), dict):
         deal = dict(deal)
@@ -1620,7 +1693,7 @@ def _edit_deal_form(request, user, deal, partner, service, posted=None, error=No
         "offers": _edit_offer_choices(deal, form["offer_id"]),
         "csrf_token": generate_csrf_token(get_session_cookie(request)),
         "form": form, "error": error, "error_fields": error_fields,
-        "lost_reasons": _lost_reason_choices(deal),
+        "lost_reasons": _lost_reason_choices(deal), "lost_form": lost_form,
         "campaign_links": _campaign_links(deal, form["tags"]),
         "back": _edit_form_back(request, deal["id"], posted),
         "was": json.dumps(_edit_form_now(deal, service)), "conflicts": conflicts,
@@ -2063,6 +2136,7 @@ async def mark_deal_lost_submit(
         return _edit_deal_form(
             request, user, deal, partner, service,
             error=_LOST_FORM_ERRORS.get(error, error), status_code=400,
+            error_fields=("lost_reason",), lost_form=await request.form(),
         )
     flash(request, f"Marked {_deal_name(deal)} as lost: {_short(lost_reason)}.")
     return RedirectResponse(f"/crm/deals/{deal_id}", status_code=303)
@@ -2234,16 +2308,29 @@ async def pipeline_board(
 
 
 # ==================== Pipeline stage settings ====================
+_STAGES = "/definitions/stages"
 _STAGE_ERROR_MESSAGES = {
     "invalid_key": "Key must be 2–50 lowercase letters, numbers, hyphens, or underscores.",
     "label_required": "Label is required.",
     "duplicate_key": "A stage with that key already exists.",
     "stage_in_use": "Can't delete a stage that deals are currently in — move them first.",
     "last_stage": "Can't delete the only remaining stage.",
-    "not_found": "Stage not found.",
     "won_lost_conflict": "A stage can't be both Won and Lost.",
     "invalid_stage_role": "The Lost stage role is deprecated. Mark a deal record lost instead of adding a Lost stage.",
 }
+_STAGE_ERROR_FIELDS = {
+    "invalid_key": ("key",), "duplicate_key": ("key",), "label_required": ("label",),
+    "won_lost_conflict": ("is_won", "is_lost"), "invalid_stage_role": ("is_lost",),
+}
+
+
+def _stage_form(request, user, stage=None, posted=None, error=None):
+    return _definition_form(
+        request, user, "stage", _STAGES,
+        _form_values(("key", "label", *pipeline_stages.ROLE_FLAGS), stage, posted),
+        item=stage, key=stage and stage["key"],
+        error=_STAGE_ERROR_MESSAGES.get(error, error), error_fields=_STAGE_ERROR_FIELDS.get(error, ()),
+    )
 
 
 @crm_router.get("/definitions/stages", response_class=HTMLResponse)
@@ -2255,56 +2342,67 @@ async def stages_settings(request: Request, user=Depends(require_login)):
     })
 
 
+@crm_router.get("/definitions/stages/new", response_class=HTMLResponse)
+async def new_stage_page(request: Request, user=Depends(require_login)):
+    return _stage_form(request, user)
+
+
 @crm_router.post("/definitions/stages/new")
 async def create_stage_submit(
-    request: Request,
-    key: str = Form(""), label: str = Form(""),
-    is_default: str = Form(""), is_qualified_pool: str = Form(""),
-    triggers_nurture: str = Form(""), is_won: str = Form(""), is_lost: str = Form(""),
-    csrf_token: str = Form(...), user=Depends(require_login),
+    request: Request, csrf_token: str = Form(...), user=Depends(require_login),
 ):
     if not validate_csrf_token(csrf_token, get_session_cookie(request)):
-        return RedirectResponse("/definitions/stages", status_code=303)
-    _, error = pipeline_stages.create_stage(
-        key, label,
-        is_default=bool(is_default), is_qualified_pool=bool(is_qualified_pool),
-        triggers_nurture=bool(triggers_nurture), is_won=bool(is_won), is_lost=bool(is_lost),
+        return RedirectResponse(_STAGES, status_code=303)
+    posted = await _posted(request, *pipeline_stages.ROLE_FLAGS)
+    stage, error = pipeline_stages.create_stage(
+        posted.get("key"), posted.get("label"),
+        **{flag: bool(posted[flag]) for flag in pipeline_stages.ROLE_FLAGS},
     )
     if error:
-        return templates.TemplateResponse(request, "admin/stages.html", {
-            "request": request, "user": user,
-            "stages": pipeline_stages.list_stages(),
-            "csrf_token": generate_csrf_token(get_session_cookie(request)),
-            "error": _STAGE_ERROR_MESSAGES.get(error, error),
-        }, status_code=400)
-    flash(request, f"Created the stage {_short(label)}.")
-    return RedirectResponse("/definitions/stages", status_code=303)
+        return _stage_form(request, user, posted=posted, error=error)
+    return _done(request, _STAGES, f"Created the stage {_short(stage['label'])}.")
+
+
+@crm_router.get("/definitions/stages/{key}/edit", response_class=HTMLResponse)
+async def edit_stage_page(request: Request, key: str, user=Depends(require_login)):
+    stage = pipeline_stages.get_stage(key)
+    return _stage_form(request, user, stage) if stage else _gone(request, _STAGES, "stage")
 
 
 @crm_router.post("/definitions/stages/{key}/edit")
 async def edit_stage_submit(
-    request: Request, key: str,
-    label: str = Form(""),
-    is_default: str = Form(""), is_qualified_pool: str = Form(""),
-    triggers_nurture: str = Form(""), is_won: str = Form(""), is_lost: str = Form(""),
-    csrf_token: str = Form(...), user=Depends(require_login),
+    request: Request, key: str, csrf_token: str = Form(...), user=Depends(require_login),
 ):
     if not validate_csrf_token(csrf_token, get_session_cookie(request)):
-        return RedirectResponse("/definitions/stages", status_code=303)
-    _, error = pipeline_stages.update_stage(
-        key, label=label,
-        is_default=bool(is_default), is_qualified_pool=bool(is_qualified_pool),
-        triggers_nurture=bool(triggers_nurture), is_won=bool(is_won), is_lost=bool(is_lost),
+        return RedirectResponse(_STAGES, status_code=303)
+    stage = pipeline_stages.get_stage(key)
+    if not stage:
+        return _gone(request, _STAGES, "stage")
+    posted = await _posted(request, *pipeline_stages.ROLE_FLAGS)
+    saved, error = pipeline_stages.update_stage(
+        key, label=posted.get("label", ""),
+        **{flag: bool(posted[flag]) for flag in pipeline_stages.ROLE_FLAGS},
     )
     if error:
-        return templates.TemplateResponse(request, "admin/stages.html", {
-            "request": request, "user": user,
-            "stages": pipeline_stages.list_stages(),
-            "csrf_token": generate_csrf_token(get_session_cookie(request)),
-            "error": _STAGE_ERROR_MESSAGES.get(error, error),
-        }, status_code=400)
-    flash(request, f"Saved the stage {_short(label)}.")
-    return RedirectResponse("/definitions/stages", status_code=303)
+        return _stage_form(request, user, stage, posted, error)
+    return _done(request, _STAGES, f"Saved the stage {_short(saved['label'])}.")
+
+
+@crm_router.post("/definitions/stages/order")
+async def order_stages_submit(
+    request: Request, order: str = Form(""), csrf_token: str = Form(...), user=Depends(require_login),
+):
+    """The whole order, after a row was dragged (app.js). The arrows post to /move."""
+    if validate_csrf_token(csrf_token, get_session_cookie(request)):
+        ordered, _error = pipeline_stages.reorder_stages(order.split(","))
+        if ordered:
+            flash(request, "Saved the stage order.")
+        else:
+            flash(request, "The stages changed after this page was opened, so the order was not saved. "
+                           "Reload the page and try again.", "error")
+            if _is_htmx(request):
+                return Response(status_code=409)
+    return _go(request, _STAGES)
 
 
 @crm_router.post("/definitions/stages/{key}/move")
@@ -2318,7 +2416,7 @@ async def move_stage_submit(
             flash(request, f"Moved the stage {_stage_name(key)} {direction}.")
         else:
             flash(request, "That stage could not be moved.", "error")
-    return RedirectResponse("/definitions/stages", status_code=303)
+    return RedirectResponse(_STAGES, status_code=303)
 
 
 @crm_router.post("/definitions/stages/{key}/delete")
@@ -2327,44 +2425,57 @@ async def delete_stage_submit(
     csrf_token: str = Form(...), user=Depends(require_login),
 ):
     if not validate_csrf_token(csrf_token, get_session_cookie(request)):
-        return RedirectResponse("/definitions/stages", status_code=303)
-    label = _stage_name(key)
+        return RedirectResponse(_STAGES, status_code=303)
+    stage = pipeline_stages.get_stage(key)
+    if not stage:
+        return _gone(request, _STAGES, "stage")
     _, error = pipeline_stages.delete_stage(key)
     if error:
-        return templates.TemplateResponse(request, "admin/stages.html", {
-            "request": request, "user": user,
-            "stages": pipeline_stages.list_stages(),
-            "csrf_token": generate_csrf_token(get_session_cookie(request)),
-            "error": _STAGE_ERROR_MESSAGES.get(error, error),
-        }, status_code=400)
-    flash(request, f"Deleted the stage {label}.")
-    return RedirectResponse("/definitions/stages", status_code=303)
+        return _stage_form(request, user, stage, error=error)
+    return _done(request, _STAGES, f"Deleted the stage {_short(stage['label'])}.")
 
 
 # ==================== Offers ====================
+_OFFERS = "/definitions/offers"
 _OFFER_ERROR_MESSAGES = {
     "name_required": "Name is required.",
-    "not_found": "Offer not found.",
+    "duplicate_offer": "An offer with that name already exists. Edit that one, or use another name.",
     "offer_in_use": "Can't delete an offer that deals are currently using — reassign them first.",
     "invalid_service": "Unknown service.",
+    "invalid_price": "Price must be a number, 0 or more.",
+}
+_OFFER_ERROR_FIELDS = {
+    "name_required": ("name",), "duplicate_offer": ("name",),
+    "invalid_service": ("service_id",), "invalid_price": ("price",),
 }
 
 
-def _offer_form_service_id(service_id: str):
-    if not (service_id or "").strip():
-        return None
-    parsed = _safe_int(service_id)
-    return parsed
+def _offer_fields(posted):
+    """(create_offer / update_offer arguments, error) from the posted form."""
+    price = None
+    if posted.get("price", "").strip():
+        try:
+            price = float(posted["price"])
+        except ValueError:
+            price = -1
+        if not 0 <= price < math.inf:
+            return None, "invalid_price"
+    return {
+        **{name: posted.get(name, "") for name in ("name", "pitch", "proof_point", "price_anchor", "description")},
+        "is_default": bool(posted["is_default"]), "active": bool(posted["active"]),
+        "service_id": _safe_int(posted.get("service_id")), "price": price,
+    }, None
 
 
-def _offer_form_price(price: str):
-    text = (price or "").strip()
-    if not text:
-        return None
-    try:
-        return float(text)
-    except ValueError:
-        return None
+def _offer_form(request, user, offer=None, posted=None, error=None):
+    new = {"active": True, "currency": user["currency"]}
+    return _definition_form(
+        request, user, "offer", _OFFERS,
+        _form_values(("name", "service_id", "price", "currency", "description", "pitch",
+                      "proof_point", "price_anchor", "is_default", "active"), offer or new, posted),
+        item=offer, key=offer and offer["id"], services=list_services(),
+        error=_OFFER_ERROR_MESSAGES.get(error, error), error_fields=_OFFER_ERROR_FIELDS.get(error, ()),
+    )
 
 
 @crm_router.get("/definitions/offers", response_class=HTMLResponse)
@@ -2372,74 +2483,62 @@ async def offers_settings(request: Request, user=Depends(require_login)):
     return templates.TemplateResponse(request, "admin/offers.html", {
         "request": request, "user": user,
         "offers": offers_service.list_offers(),
-        "services": list_services(),
+        "service_names": {s["id"]: s["name"] for s in list_services()},
+        "format_money": offers_service.format_money,
         **_definition_usage("offer_id"),
         "csrf_token": generate_csrf_token(get_session_cookie(request)),
     })
 
 
+@crm_router.get("/definitions/offers/new", response_class=HTMLResponse)
+async def new_offer_page(request: Request, user=Depends(require_login)):
+    return _offer_form(request, user)
+
+
 @crm_router.post("/definitions/offers/new")
 async def create_offer_submit(
-    request: Request,
-    name: str = Form(""), pitch: str = Form(""), proof_point: str = Form(""),
-    price_anchor: str = Form(""), is_default: str = Form(""), active: str = Form(""),
-    service_id: str = Form(""), price: str = Form(""), currency: str = Form(""),
-    description: str = Form(""),
-    csrf_token: str = Form(...), user=Depends(require_login),
+    request: Request, csrf_token: str = Form(...), user=Depends(require_login),
 ):
     if not validate_csrf_token(csrf_token, get_session_cookie(request)):
-        return RedirectResponse("/definitions/offers", status_code=303)
-    _, error = offers_service.create_offer(
-        name, pitch=pitch, proof_point=proof_point, price_anchor=price_anchor,
-        is_default=bool(is_default), active=bool(active),
-        service_id=_offer_form_service_id(service_id),
-        price=_offer_form_price(price),
-        currency=currency or user["currency"],
-        description=description,
-    )
+        return RedirectResponse(_OFFERS, status_code=303)
+    posted = await _posted(request, "is_default", "active")
+    fields, error = _offer_fields(posted)
+    # create_offer would hand back the existing one, without what was typed.
+    if not error and offers_service.find_offer(fields["name"], fields["service_id"]):
+        error = "duplicate_offer"
+    if not error:
+        offer, error = offers_service.create_offer(
+            **fields, currency=posted.get("currency") or user["currency"],
+        )
     if error:
-        return templates.TemplateResponse(request, "admin/offers.html", {
-            "request": request, "user": user,
-            "offers": offers_service.list_offers(),
-            "services": list_services(),
-            **_definition_usage("offer_id"),
-            "csrf_token": generate_csrf_token(get_session_cookie(request)),
-            "error": _OFFER_ERROR_MESSAGES.get(error, error),
-        }, status_code=400)
-    flash(request, f"Created the offer {_short(name)}.")
-    return RedirectResponse("/definitions/offers", status_code=303)
+        return _offer_form(request, user, posted=posted, error=error)
+    return _done(request, _OFFERS, f"Created the offer {_short(offer['name'])}.")
+
+
+@crm_router.get("/definitions/offers/{offer_id}/edit", response_class=HTMLResponse)
+async def edit_offer_page(request: Request, offer_id: int, user=Depends(require_login)):
+    offer = offers_service.get_offer(_safe_int(offer_id))
+    return _offer_form(request, user, offer) if offer else _gone(request, _OFFERS, "offer")
 
 
 @crm_router.post("/definitions/offers/{offer_id}/edit")
 async def edit_offer_submit(
-    request: Request, offer_id: int,
-    name: str = Form(""), pitch: str = Form(""), proof_point: str = Form(""),
-    price_anchor: str = Form(""), is_default: str = Form(""), active: str = Form(""),
-    service_id: str = Form(""), price: str = Form(""), currency: str = Form("USD"),
-    description: str = Form(""),
-    csrf_token: str = Form(...), user=Depends(require_login),
+    request: Request, offer_id: int, csrf_token: str = Form(...), user=Depends(require_login),
 ):
     if not validate_csrf_token(csrf_token, get_session_cookie(request)):
-        return RedirectResponse("/definitions/offers", status_code=303)
-    _, error = offers_service.update_offer(
-        offer_id, name=name, pitch=pitch, proof_point=proof_point, price_anchor=price_anchor,
-        is_default=bool(is_default), active=bool(active),
-        service_id=_offer_form_service_id(service_id),
-        price=_offer_form_price(price),
-        currency=currency or "USD",
-        description=description,
-    )
+        return RedirectResponse(_OFFERS, status_code=303)
+    offer = offers_service.get_offer(_safe_int(offer_id))
+    if not offer:
+        return _gone(request, _OFFERS, "offer")
+    posted = await _posted(request, "is_default", "active")
+    fields, error = _offer_fields(posted)
+    if not error:
+        saved, error = offers_service.update_offer(
+            offer_id, **fields, currency=posted.get("currency") or offer["currency"],
+        )
     if error:
-        return templates.TemplateResponse(request, "admin/offers.html", {
-            "request": request, "user": user,
-            "offers": offers_service.list_offers(),
-            "services": list_services(),
-            **_definition_usage("offer_id"),
-            "csrf_token": generate_csrf_token(get_session_cookie(request)),
-            "error": _OFFER_ERROR_MESSAGES.get(error, error),
-        }, status_code=400)
-    flash(request, f"Saved the offer {_short(name)}.")
-    return RedirectResponse("/definitions/offers", status_code=303)
+        return _offer_form(request, user, offer, posted, error)
+    return _done(request, _OFFERS, f"Saved the offer {_short(saved['name'])}.")
 
 
 @crm_router.post("/definitions/offers/{offer_id}/delete")
@@ -2448,23 +2547,18 @@ async def delete_offer_submit(
     csrf_token: str = Form(...), user=Depends(require_login),
 ):
     if not validate_csrf_token(csrf_token, get_session_cookie(request)):
-        return RedirectResponse("/definitions/offers", status_code=303)
-    offer = offers_service.get_offer(offer_id)
+        return RedirectResponse(_OFFERS, status_code=303)
+    offer = offers_service.get_offer(_safe_int(offer_id))
+    if not offer:
+        return _gone(request, _OFFERS, "offer")
     _, error = offers_service.delete_offer(offer_id)
     if error:
-        return templates.TemplateResponse(request, "admin/offers.html", {
-            "request": request, "user": user,
-            "offers": offers_service.list_offers(),
-            "services": list_services(),
-            **_definition_usage("offer_id"),
-            "csrf_token": generate_csrf_token(get_session_cookie(request)),
-            "error": _OFFER_ERROR_MESSAGES.get(error, error),
-        }, status_code=400)
-    flash(request, f"Deleted the offer {_short(offer['name'])}.")
-    return RedirectResponse("/definitions/offers", status_code=303)
+        return _offer_form(request, user, offer, error=error)
+    return _done(request, _OFFERS, f"Deleted the offer {_short(offer['name'])}.")
 
 
 # ==================== ICP fit criteria ====================
+_ICP = "/definitions/icp"
 # The API's messages name its codes; the form names what is on the form.
 _ICP_ERROR_MESSAGES = {
     **icp_service.ERROR_MESSAGES,
@@ -2475,6 +2569,32 @@ _ICP_ERROR_MESSAGES = {
     "metric_operator": "Company metric needs one of the number operators.",
     "metric_fields": "Metric and Period apply only to a Company metric rule.",
 }
+_ICP_ERROR_FIELDS = {
+    "invalid_field": ("field",), "invalid_operator": ("operator",), "invalid_value": ("value",),
+    "tag_operator": ("field", "operator"), "metric_operator": ("operator",),
+    "metric_fields": ("metric_key", "period_days"), "invalid_metric_key": ("metric_key",),
+    "invalid_period": ("period_days",), "invalid_weight": ("weight",),
+}
+_ICP_TEXT_FIELDS = ("label", "field", "operator", "value", "metric_key", "period_days")
+
+
+def _icp_fields(posted):
+    """(create_criterion / update_criterion arguments, error) from the posted form."""
+    weight = _safe_int(posted.get("weight", "1"))
+    if weight is None:
+        return None, "invalid_weight"
+    fields = {name: posted.get(name, "") for name in _ICP_TEXT_FIELDS}
+    return {**fields, "weight": weight, "active": bool(posted["active"])}, None
+
+
+def _icp_form(request, user, criterion=None, posted=None, error=None):
+    return _definition_form(
+        request, user, "fit_rule", _ICP,
+        _form_values((*_ICP_TEXT_FIELDS, "weight", "active"), criterion or {"weight": 1, "active": True}, posted),
+        item=criterion, key=criterion and criterion["id"],
+        fields=icp_service.MATCHABLE_FIELDS, operators=icp_service.OPERATORS,
+        error=_ICP_ERROR_MESSAGES.get(error, error), error_fields=_ICP_ERROR_FIELDS.get(error, ()),
+    )
 
 
 @crm_router.get("/definitions/icp", response_class=HTMLResponse)
@@ -2488,79 +2608,48 @@ async def icp_settings(request: Request, user=Depends(require_login)):
     })
 
 
+@crm_router.get("/definitions/icp/new", response_class=HTMLResponse)
+async def new_icp_criterion_page(request: Request, user=Depends(require_login)):
+    return _icp_form(request, user)
+
+
 @crm_router.post("/definitions/icp/new")
 async def create_icp_criterion_submit(
-    request: Request,
-    label: str = Form(""), field: str = Form(""), operator: str = Form(""),
-    value: str = Form(""), weight: str = Form("1"), active: str = Form(""),
-    metric_key: str = Form(""), period_days: str = Form(""),
-    csrf_token: str = Form(...), user=Depends(require_login),
+    request: Request, csrf_token: str = Form(...), user=Depends(require_login),
 ):
     if not validate_csrf_token(csrf_token, get_session_cookie(request)):
-        return RedirectResponse("/definitions/icp", status_code=303)
-    weight_int = _safe_int(weight)
-    if weight_int is None:
-        return templates.TemplateResponse(request, "admin/icp.html", {
-            "request": request, "user": user,
-            "criteria": icp_service.list_criteria(),
-            "fields": icp_service.MATCHABLE_FIELDS,
-            "operators": icp_service.OPERATORS,
-            "csrf_token": generate_csrf_token(get_session_cookie(request)),
-            "error": _ICP_ERROR_MESSAGES.get("invalid_weight"),
-        }, status_code=400)
-    criterion, error = icp_service.create_criterion(
-        field, operator, value, weight=weight_int, label=label, active=bool(active),
-        metric_key=metric_key, period_days=period_days,
-    )
+        return RedirectResponse(_ICP, status_code=303)
+    posted = await _posted(request, "active")
+    fields, error = _icp_fields(posted)
+    if not error:
+        criterion, error = icp_service.create_criterion(**fields)
     if error:
-        return templates.TemplateResponse(request, "admin/icp.html", {
-            "request": request, "user": user,
-            "criteria": icp_service.list_criteria(),
-            "fields": icp_service.MATCHABLE_FIELDS,
-            "operators": icp_service.OPERATORS,
-            "csrf_token": generate_csrf_token(get_session_cookie(request)),
-            "error": _ICP_ERROR_MESSAGES.get(error, error),
-        }, status_code=400)
-    flash(request, f"Added the fit rule {_short(icp_service.criterion_display(criterion))}.")
-    return RedirectResponse("/definitions/icp", status_code=303)
+        return _icp_form(request, user, posted=posted, error=error)
+    return _done(request, _ICP, f"Added the fit rule {_short(icp_service.criterion_display(criterion))}.")
+
+
+@crm_router.get("/definitions/icp/{criterion_id}/edit", response_class=HTMLResponse)
+async def edit_icp_criterion_page(request: Request, criterion_id: int, user=Depends(require_login)):
+    criterion = icp_service.get_criterion(_safe_int(criterion_id))
+    return _icp_form(request, user, criterion) if criterion else _gone(request, _ICP, "fit rule")
 
 
 @crm_router.post("/definitions/icp/{criterion_id}/edit")
 async def edit_icp_criterion_submit(
-    request: Request, criterion_id: int,
-    label: str = Form(""), field: str = Form(""), operator: str = Form(""),
-    value: str = Form(""), weight: str = Form("1"), active: str = Form(""),
-    metric_key: str = Form(""), period_days: str = Form(""),
-    csrf_token: str = Form(...), user=Depends(require_login),
+    request: Request, criterion_id: int, csrf_token: str = Form(...), user=Depends(require_login),
 ):
     if not validate_csrf_token(csrf_token, get_session_cookie(request)):
-        return RedirectResponse("/definitions/icp", status_code=303)
-    weight_int = _safe_int(weight)
-    if weight_int is None:
-        return templates.TemplateResponse(request, "admin/icp.html", {
-            "request": request, "user": user,
-            "criteria": icp_service.list_criteria(),
-            "fields": icp_service.MATCHABLE_FIELDS,
-            "operators": icp_service.OPERATORS,
-            "csrf_token": generate_csrf_token(get_session_cookie(request)),
-            "error": _ICP_ERROR_MESSAGES.get("invalid_weight"),
-        }, status_code=400)
-    criterion, error = icp_service.update_criterion(
-        criterion_id, label=label, field=field, operator=operator,
-        value=value, weight=weight_int, active=bool(active),
-        metric_key=metric_key, period_days=period_days,
-    )
+        return RedirectResponse(_ICP, status_code=303)
+    criterion = icp_service.get_criterion(_safe_int(criterion_id))
+    if not criterion:
+        return _gone(request, _ICP, "fit rule")
+    posted = await _posted(request, "active")
+    fields, error = _icp_fields(posted)
+    if not error:
+        saved, error = icp_service.update_criterion(criterion_id, **fields)
     if error:
-        return templates.TemplateResponse(request, "admin/icp.html", {
-            "request": request, "user": user,
-            "criteria": icp_service.list_criteria(),
-            "fields": icp_service.MATCHABLE_FIELDS,
-            "operators": icp_service.OPERATORS,
-            "csrf_token": generate_csrf_token(get_session_cookie(request)),
-            "error": _ICP_ERROR_MESSAGES.get(error, error),
-        }, status_code=400)
-    flash(request, f"Saved the fit rule {_short(icp_service.criterion_display(criterion))}.")
-    return RedirectResponse("/definitions/icp", status_code=303)
+        return _icp_form(request, user, criterion, posted, error)
+    return _done(request, _ICP, f"Saved the fit rule {_short(icp_service.criterion_display(saved))}.")
 
 
 @crm_router.post("/definitions/icp/{criterion_id}/delete")
@@ -2568,14 +2657,13 @@ async def delete_icp_criterion_submit(
     request: Request, criterion_id: int,
     csrf_token: str = Form(...), user=Depends(require_login),
 ):
-    if validate_csrf_token(csrf_token, get_session_cookie(request)):
-        criterion = icp_service.get_criterion(criterion_id)
-        deleted, _error = icp_service.delete_criterion(criterion_id)
-        if deleted:
-            flash(request, f"Deleted the fit rule {_short(icp_service.criterion_display(criterion))}.")
-        else:
-            flash(request, "That fit rule no longer exists.", "error")
-    return RedirectResponse("/definitions/icp", status_code=303)
+    if not validate_csrf_token(csrf_token, get_session_cookie(request)):
+        return RedirectResponse(_ICP, status_code=303)
+    criterion = icp_service.get_criterion(_safe_int(criterion_id))
+    if not criterion:
+        return _gone(request, _ICP, "fit rule")
+    icp_service.delete_criterion(criterion_id)
+    return _done(request, _ICP, f"Deleted the fit rule {_short(icp_service.criterion_display(criterion))}.")
 
 
 # ==================== Recent activity ====================
@@ -2597,15 +2685,23 @@ async def recent_activity(request: Request, by: str = "", page: str = "", user=D
 
 
 # ==================== Account settings / API keys ====================
-@router.get("/settings", response_class=HTMLResponse)
-async def account_settings(request: Request, user=Depends(require_login)):
+def _settings_page(request, user, status_code=200, workspace_form=None, **context):
+    label = org_label()
+    saved = {"org_label_singular": label["singular"], "org_label_plural": label["plural"]}
     return templates.TemplateResponse(request, "admin/settings.html", {
         "request": request, "user": user,
         "api_keys": api_keys_service.list_api_keys(user["id"]),
         "csrf_token": generate_csrf_token(get_session_cookie(request)),
         "currency_choices": offers_service.CURRENCY_CHOICES,
         "org_label_presets": ORG_LABEL_PRESETS,
-    })
+        "workspace": _form_values(saved, saved, workspace_form),
+        **context,
+    }, status_code=status_code)
+
+
+@router.get("/settings", response_class=HTMLResponse)
+async def account_settings(request: Request, user=Depends(require_login)):
+    return _settings_page(request, user)
 
 
 @router.post("/settings/workspace")
@@ -2625,14 +2721,11 @@ async def workspace_settings_submit(
         plural = dict(ORG_LABEL_PRESETS).get(singular.capitalize(), "")
     label, error = set_org_label(singular, plural)
     if error:
-        return templates.TemplateResponse(request, "admin/settings.html", {
-            "request": request, "user": user,
-            "api_keys": api_keys_service.list_api_keys(user["id"]),
-            "csrf_token": generate_csrf_token(get_session_cookie(request)),
-            "currency_choices": offers_service.CURRENCY_CHOICES,
-            "org_label_presets": ORG_LABEL_PRESETS,
-            "workspace_error": "Enter a label, such as Company or Family.",
-        }, status_code=400)
+        return _settings_page(
+            request, user, status_code=400, workspace_form=await request.form(),
+            workspace_error="Enter a label, such as Company or Family.",
+            error_fields=("org_label_singular",),
+        )
     flash(request, f"Saved. A contact that groups people is now called {_short(label['singular'])}.")
     return RedirectResponse("/settings#workspace", status_code=303)
 
@@ -2646,25 +2739,15 @@ async def create_api_key_submit(
     if not validate_csrf_token(csrf_token, get_session_cookie(request)):
         return RedirectResponse("/settings", status_code=303)
     if scope not in api_keys_service.SCOPES:
-        return templates.TemplateResponse(request, "admin/settings.html", {
-            "request": request, "user": user,
-            "api_keys": api_keys_service.list_api_keys(user["id"]),
-            "csrf_token": generate_csrf_token(get_session_cookie(request)),
-            "currency_choices": offers_service.CURRENCY_CHOICES,
-            "api_key_error": "Unknown scope. Choose read, write or admin.",
-        }, status_code=400)
+        return _settings_page(
+            request, user, status_code=400, api_key_error="Unknown scope. Choose read, write or admin.",
+        )
     _, new_key = api_keys_service.create_api_key(user["id"], label, scope)
     flash(request, f"Created the API key {_short(label, 'without a label')}. Copy it now: it is shown once.")
     # Rendered directly (not redirected) so the plaintext key can be shown
     # once — it's never recoverable after this response, since only its hash
     # is stored.
-    return templates.TemplateResponse(request, "admin/settings.html", {
-        "request": request, "user": user,
-        "api_keys": api_keys_service.list_api_keys(user["id"]),
-        "csrf_token": generate_csrf_token(get_session_cookie(request)),
-        "currency_choices": offers_service.CURRENCY_CHOICES,
-        "new_key": new_key,
-    })
+    return _settings_page(request, user, new_key=new_key)
 
 
 @router.post("/settings/api-keys/{key_id}/delete")
@@ -2691,13 +2774,7 @@ async def change_password_submit(
         return RedirectResponse("/settings", status_code=303)
     ok, error = change_password(user["id"], current_password, new_password)
     if not ok:
-        return templates.TemplateResponse(request, "admin/settings.html", {
-            "request": request, "user": user,
-            "api_keys": api_keys_service.list_api_keys(user["id"]),
-            "csrf_token": generate_csrf_token(get_session_cookie(request)),
-            "currency_choices": offers_service.CURRENCY_CHOICES,
-            "password_error": error,
-        }, status_code=400)
+        return _settings_page(request, user, status_code=400, password_error=error)
     # Redirect, so the next page's forms get CSRF tokens for the new session (#212).
     response = RedirectResponse("/settings", status_code=303)
     flash(request, "Password changed. Other devices' sessions are now logged out.")
@@ -2736,6 +2813,7 @@ async def regional_settings_submit(
     return RedirectResponse("/settings", status_code=303)
 
 
+_AUTOMATIONS = "/definitions/automations"
 _AUTOMATION_ERROR_MESSAGES = {
     "name_required": "Name is required.",
     "name_taken": "An automation with that name already exists.",
@@ -2749,28 +2827,34 @@ _AUTOMATION_ERROR_MESSAGES = {
     "title_required": "A task needs a title.",
     "invalid_owner": "Task owner must be letters, digits, and hyphens.",
     "invalid_due": "Due in days must be a whole number from 0 to 3650, or left blank.",
-    "not_found": "That automation no longer exists.",
+}
+_AUTOMATION_ERROR_FIELDS = {
+    "name_required": ("name",), "name_taken": ("name",), "invalid_stage": ("stage_key",),
+    "service_not_found": ("service_id",), "offer_not_found": ("offer_id",),
+    "actions_required": ("task_title",), "invalid_owner": ("task_owner",),
+    "invalid_due": ("task_due_in_days",),
 }
 
 
-def _automation_error_message(error):
-    if isinstance(error, str) and error.startswith("unknown_service:"):
-        slug = error.split(":", 1)[1] or "that service"
-        return f"No service named {slug}."
-    return _AUTOMATION_ERROR_MESSAGES.get(error, "Could not save that automation.")
-
-
-def _automation_page(request, user, error=None, status_code=200):
-    return templates.TemplateResponse(request, "admin/automations.html", {
-        "request": request,
-        "user": user,
-        "automations": stage_automations.list_automations(),
-        "stages": pipeline_stages.list_stages(),
-        "services": list_services(),
-        "offers": offers_service.list_offers(),
-        "csrf_token": generate_csrf_token(get_session_cookie(request)),
-        "error": error,
-    }, status_code=status_code)
+def _automation_form(request, user, automation=None, posted=None, error=None):
+    saved, children = {"enabled": True, **(automation or {})}, []
+    for action in saved.get("actions", ()):
+        if action["type"] == stage_automations.ACTION_CHILDREN:
+            children = action["service_ids"]
+        else:
+            saved.update({f"task_{name}": value for name, value in action.items()})
+    if posted is not None:
+        children = [_safe_int(value) for value in posted.getlist("child_service_ids")]
+        posted = {"enabled": "", **posted}  # an unticked checkbox is not posted
+    return _definition_form(
+        request, user, "automation", _AUTOMATIONS,
+        _form_values(("name", "stage_key", "service_id", "offer_id", "enabled", "task_title",
+                      "task_owner", "task_brief", "task_due_in_days"), saved, posted),
+        item=automation, key=automation and automation["id"], child_service_ids=children,
+        stages=pipeline_stages.list_stages(), services=list_services(), offers=offers_service.list_offers(),
+        error=error and _AUTOMATION_ERROR_MESSAGES.get(error, "Could not save that automation."),
+        error_fields=_AUTOMATION_ERROR_FIELDS.get(error, ()),
+    )
 
 
 def _actions_from_form(form):
@@ -2800,88 +2884,99 @@ def _scope_id(form, field):
     return None if text == "" else text
 
 
+def _automation_fields(form):
+    """create_automation / update_automation arguments from the posted form."""
+    return {
+        "name": form.get("name") or "", "stage_key": form.get("stage_key") or "",
+        "service_id": _scope_id(form, "service_id"), "offer_id": _scope_id(form, "offer_id"),
+        "enabled": form.get("enabled") is not None, "actions": _actions_from_form(form),
+    }
+
+
 @crm_router.get("/definitions/automations", response_class=HTMLResponse)
 async def automations_settings(request: Request, user=Depends(require_login)):
-    return _automation_page(request, user)
+    return templates.TemplateResponse(request, "admin/automations.html", {
+        "request": request, "user": user,
+        "automations": stage_automations.list_automations(),
+        "service_names": {s["id"]: s["name"] for s in list_services()},
+        "offer_names": {o["id"]: o["name"] for o in offers_service.list_offers()},
+        "csrf_token": generate_csrf_token(get_session_cookie(request)),
+    })
+
+
+@crm_router.get("/definitions/automations/new", response_class=HTMLResponse)
+async def new_automation_page(request: Request, user=Depends(require_login)):
+    return _automation_form(request, user)
 
 
 @crm_router.post("/definitions/automations/new")
-async def create_automation_submit(request: Request, user=Depends(require_login)):
+async def create_automation_submit(
+    request: Request, csrf_token: str = Form(...), user=Depends(require_login),
+):
+    if not validate_csrf_token(csrf_token, get_session_cookie(request)):
+        return RedirectResponse(_AUTOMATIONS, status_code=303)
     form = await request.form()
-    if not validate_csrf_token(str(form.get("csrf_token") or ""), get_session_cookie(request)):
-        return RedirectResponse("/definitions/automations", status_code=303)
-    automation, error = stage_automations.create_automation(
-        form.get("name") or "",
-        form.get("stage_key") or "",
-        service_id=_scope_id(form, "service_id"),
-        offer_id=_scope_id(form, "offer_id"),
-        enabled=form.get("enabled") is not None,
-        actions=_actions_from_form(form),
-    )
-    if error or not automation:
-        return _automation_page(
-            request, user, error=_automation_error_message(error), status_code=400,
-        )
-    flash(request, f"Created the automation {_short(automation['name'])}.")
-    return RedirectResponse("/definitions/automations", status_code=303)
+    automation, error = stage_automations.create_automation(**_automation_fields(form))
+    if error:
+        return _automation_form(request, user, posted=form, error=error)
+    return _done(request, _AUTOMATIONS, f"Created the automation {_short(automation['name'])}.")
+
+
+@crm_router.get("/definitions/automations/{automation_id}/edit", response_class=HTMLResponse)
+async def edit_automation_page(request: Request, automation_id: int, user=Depends(require_login)):
+    automation = stage_automations.get_automation(_safe_int(automation_id))
+    if not automation:
+        return _gone(request, _AUTOMATIONS, "automation")
+    return _automation_form(request, user, automation)
 
 
 @crm_router.post("/definitions/automations/{automation_id}/edit")
-async def edit_automation_submit(automation_id: int, request: Request, user=Depends(require_login)):
-    if automation_id < 1 or automation_id > _SQLITE_INT_MAX:
-        return _automation_page(request, user, error="That automation no longer exists.", status_code=400)
+async def edit_automation_submit(
+    request: Request, automation_id: int, csrf_token: str = Form(...), user=Depends(require_login),
+):
+    if not validate_csrf_token(csrf_token, get_session_cookie(request)):
+        return RedirectResponse(_AUTOMATIONS, status_code=303)
+    automation = stage_automations.get_automation(_safe_int(automation_id))
+    if not automation:
+        return _gone(request, _AUTOMATIONS, "automation")
     form = await request.form()
-    if not validate_csrf_token(str(form.get("csrf_token") or ""), get_session_cookie(request)):
-        return RedirectResponse("/definitions/automations", status_code=303)
-    automation, error = stage_automations.update_automation(
-        automation_id,
-        name=form.get("name") or "",
-        stage_key=form.get("stage_key") or "",
-        service_id=_scope_id(form, "service_id"),
-        offer_id=_scope_id(form, "offer_id"),
-        enabled=form.get("enabled") is not None,
-        actions=_actions_from_form(form),
-    )
-    if error or not automation:
-        return _automation_page(
-            request, user, error=_automation_error_message(error), status_code=400,
-        )
-    flash(request, f"Saved the automation {_short(automation['name'])}.")
-    return RedirectResponse("/definitions/automations", status_code=303)
+    saved, error = stage_automations.update_automation(automation_id, **_automation_fields(form))
+    if error:
+        return _automation_form(request, user, automation, form, error)
+    return _done(request, _AUTOMATIONS, f"Saved the automation {_short(saved['name'])}.")
 
 
 @crm_router.post("/definitions/automations/{automation_id}/enabled")
-async def toggle_automation_submit(automation_id: int, request: Request, user=Depends(require_login)):
-    if automation_id < 1 or automation_id > _SQLITE_INT_MAX:
-        return _automation_page(request, user, error="That automation no longer exists.", status_code=400)
-    form = await request.form()
-    if not validate_csrf_token(str(form.get("csrf_token") or ""), get_session_cookie(request)):
-        return RedirectResponse("/definitions/automations", status_code=303)
-    enabled = str(form.get("enabled") or "").strip() in {"1", "true", "on", "yes"}
-    automation, error = stage_automations.update_automation(automation_id, enabled=enabled)
+async def toggle_automation_submit(
+    request: Request, automation_id: int,
+    enabled: str = Form(""), csrf_token: str = Form(...), user=Depends(require_login),
+):
+    if not validate_csrf_token(csrf_token, get_session_cookie(request)):
+        return RedirectResponse(_AUTOMATIONS, status_code=303)
+    automation = stage_automations.get_automation(_safe_int(automation_id))
+    if not automation:
+        return _gone(request, _AUTOMATIONS, "automation")
+    turn_on = enabled.strip() in {"1", "true", "on", "yes"}
+    _saved, error = stage_automations.update_automation(automation_id, enabled=turn_on)
     if error:
-        return _automation_page(
-            request, user, error=_automation_error_message(error), status_code=400,
-        )
-    flash(request, f"{'Enabled' if enabled else 'Disabled'} the automation {_short(automation['name'])}.")
-    return RedirectResponse("/definitions/automations", status_code=303)
+        return _automation_form(request, user, automation, error=error)
+    return _done(
+        request, _AUTOMATIONS,
+        f"{'Enabled' if turn_on else 'Disabled'} the automation {_short(automation['name'])}.",
+    )
 
 
 @crm_router.post("/definitions/automations/{automation_id}/delete")
-async def delete_automation_submit(automation_id: int, request: Request, user=Depends(require_login)):
-    if automation_id < 1 or automation_id > _SQLITE_INT_MAX:
-        return _automation_page(request, user, error="That automation no longer exists.", status_code=400)
-    form = await request.form()
-    if not validate_csrf_token(str(form.get("csrf_token") or ""), get_session_cookie(request)):
-        return RedirectResponse("/definitions/automations", status_code=303)
-    automation = stage_automations.get_automation(automation_id)
-    _deleted, error = stage_automations.delete_automation(automation_id)
-    if error:
-        return _automation_page(
-            request, user, error=_automation_error_message(error), status_code=400,
-        )
-    flash(request, f"Deleted the automation {_short(automation['name'])}.")
-    return RedirectResponse("/definitions/automations", status_code=303)
+async def delete_automation_submit(
+    request: Request, automation_id: int, csrf_token: str = Form(...), user=Depends(require_login),
+):
+    if not validate_csrf_token(csrf_token, get_session_cookie(request)):
+        return RedirectResponse(_AUTOMATIONS, status_code=303)
+    automation = stage_automations.get_automation(_safe_int(automation_id))
+    if not automation:
+        return _gone(request, _AUTOMATIONS, "automation")
+    stage_automations.delete_automation(automation_id)
+    return _done(request, _AUTOMATIONS, f"Deleted the automation {_short(automation['name'])}.")
 
 
 # ==================== Leads ====================
@@ -2920,7 +3015,6 @@ _CONVERT_ERRORS = {
 _LOST_REASON_ERRORS = {
     "name_required": "Name is required.",
     "duplicate_name": "A lost reason with that name already exists.",
-    "not_found": "That lost reason was not found.",
 }
 
 
@@ -2960,7 +3054,7 @@ _CONVERT_ERROR_FIELDS = {
 
 def _lead_form_page(request, user, lead=None, form=None, form_tags=None, error=None,
                     convert_candidates=None, status_code=200, error_fields=(),
-                    convert_form=None, note_form=None):
+                    convert_form=None, note_form=None, lost_form=None):
     service_slug = _lead_service_slug(lead)
     return templates.TemplateResponse(request, "admin/lead_form.html", {
         "request": request, "user": user, "lead": lead,
@@ -2975,7 +3069,7 @@ def _lead_form_page(request, user, lead=None, form=None, form_tags=None, error=N
         "services": list_services(active_only=True),
         "stages": pipeline_stages.list_stages(),
         "partners": list_partners(),
-        "lost_reasons": _lost_reason_choices(lead),
+        "lost_reasons": _lost_reason_choices(lead), "lost_form": lost_form,
         "campaign_links": _campaign_links(lead, form_tags),
         "csrf_token": generate_csrf_token(get_session_cookie(request)),
     }, status_code=status_code)
@@ -3217,6 +3311,7 @@ async def mark_lead_lost_submit(
         return _lead_form_page(
             request, user, lead=lead,
             error=_LOST_FORM_ERRORS.get(error, error), status_code=400,
+            error_fields=("lost_reason",), lost_form=await request.form(),
         )
     flash(request, f"Marked the lead {_deal_name(lead)} as lost: {_short(lost_reason)}.")
     return RedirectResponse(f"/crm/leads/{lead_id}", status_code=303)
@@ -3262,155 +3357,199 @@ async def add_lead_activity(
 
 
 # ==================== Lost reasons ====================
-def _lost_reasons_page(request, user, error=None, status_code=200):
-    return templates.TemplateResponse(request, "admin/lost_reasons.html", {
-        "request": request, "user": user,
-        "reasons": list_lost_reasons(),
-        "csrf_token": generate_csrf_token(get_session_cookie(request)),
-        "error": error,
-    }, status_code=status_code)
+_LOST_REASONS = "/definitions/lost-reasons"
+_LOST_REASON_FLAGS = ("triggers_nurture", "is_disqualification", "active")
+
+
+def _lost_reason_form(request, user, reason=None, posted=None, error=None):
+    return _definition_form(
+        request, user, "lost_reason", _LOST_REASONS,
+        _form_values(("name", *_LOST_REASON_FLAGS), reason or {"active": True}, posted),
+        item=reason, key=reason and reason["id"],
+        error=_LOST_REASON_ERRORS.get(error, error), error_fields=("name",) if error else (),
+    )
 
 
 @crm_router.get("/definitions/lost-reasons", response_class=HTMLResponse)
 async def lost_reasons_list(request: Request, user=Depends(require_login)):
-    return _lost_reasons_page(request, user)
+    return templates.TemplateResponse(request, "admin/lost_reasons.html", {
+        "request": request, "user": user, "reasons": list_lost_reasons(),
+        "csrf_token": generate_csrf_token(get_session_cookie(request)),
+    })
+
+
+@crm_router.get("/definitions/lost-reasons/new", response_class=HTMLResponse)
+async def new_lost_reason_page(request: Request, user=Depends(require_login)):
+    return _lost_reason_form(request, user)
 
 
 @crm_router.post("/definitions/lost-reasons/new")
 async def new_lost_reason_submit(
-    request: Request,
-    name: str = Form(""), triggers_nurture: str = Form(""), active: str = Form(""),
-    is_disqualification: str = Form(""),
-    csrf_token: str = Form(...), user=Depends(require_login),
+    request: Request, csrf_token: str = Form(...), user=Depends(require_login),
 ):
     if not validate_csrf_token(csrf_token, get_session_cookie(request)):
-        return RedirectResponse("/definitions/lost-reasons", status_code=303)
-    if not (name or "").strip():
-        return _lost_reasons_page(request, user, error="Name is required.", status_code=400)
-    _created, error = create_lost_reason(
-        name,
-        triggers_nurture=bool(triggers_nurture),
-        active=bool(active),
-        is_disqualification=bool(is_disqualification),
+        return RedirectResponse(_LOST_REASONS, status_code=303)
+    posted = await _posted(request, *_LOST_REASON_FLAGS)
+    reason, error = create_lost_reason(
+        posted.get("name", ""), **{flag: bool(posted[flag]) for flag in _LOST_REASON_FLAGS},
     )
     if error:
-        return _lost_reasons_page(
-            request, user, error=_LOST_REASON_ERRORS.get(error, error), status_code=400,
-        )
-    flash(request, f"Created the lost reason {_short(name)}.")
-    return RedirectResponse("/definitions/lost-reasons", status_code=303)
+        return _lost_reason_form(request, user, posted=posted, error=error)
+    return _done(request, _LOST_REASONS, f"Created the lost reason {_short(reason['name'])}.")
+
+
+@crm_router.get("/definitions/lost-reasons/{reason_id}/edit", response_class=HTMLResponse)
+async def edit_lost_reason_page(request: Request, reason_id: int, user=Depends(require_login)):
+    reason = get_lost_reason(_safe_int(reason_id))
+    return _lost_reason_form(request, user, reason) if reason else _gone(request, _LOST_REASONS, "lost reason")
 
 
 @crm_router.post("/definitions/lost-reasons/{reason_id}/edit")
 async def edit_lost_reason_submit(
-    request: Request, reason_id: int,
-    name: str = Form(""), triggers_nurture: str = Form(""), active: str = Form(""),
-    is_disqualification: str = Form(""),
-    csrf_token: str = Form(...), user=Depends(require_login),
+    request: Request, reason_id: int, csrf_token: str = Form(...), user=Depends(require_login),
 ):
     if not validate_csrf_token(csrf_token, get_session_cookie(request)):
-        return RedirectResponse("/definitions/lost-reasons", status_code=303)
-    if not (name or "").strip():
-        return _lost_reasons_page(request, user, error="Name is required.", status_code=400)
-    _updated, error = update_lost_reason(
-        reason_id,
-        name=name,
-        triggers_nurture=bool(triggers_nurture),
-        active=bool(active),
-        is_disqualification=bool(is_disqualification),
+        return RedirectResponse(_LOST_REASONS, status_code=303)
+    reason = get_lost_reason(_safe_int(reason_id))
+    if not reason:
+        return _gone(request, _LOST_REASONS, "lost reason")
+    posted = await _posted(request, *_LOST_REASON_FLAGS)
+    saved, error = update_lost_reason(
+        reason_id, name=posted.get("name", ""),
+        **{flag: bool(posted[flag]) for flag in _LOST_REASON_FLAGS},
     )
     if error:
-        return _lost_reasons_page(
-            request, user, error=_LOST_REASON_ERRORS.get(error, error), status_code=400,
-        )
-    flash(request, f"Saved the lost reason {_short(name)}.")
-    return RedirectResponse("/definitions/lost-reasons", status_code=303)
+        return _lost_reason_form(request, user, reason, posted, error)
+    return _done(request, _LOST_REASONS, f"Saved the lost reason {_short(saved['name'])}.")
 
 
 # ==================== Tags ====================
+_TAGS = "/definitions/tags"
 _TAG_ERRORS = {
     "invalid_tag": "Not a valid tag. Use lowercase letters, digits, hyphens and colons.",
     "invalid_color": "Pick a colour from the list.",
-    "not_found": "That tag no longer exists.",
+    "exists": "That tag is already defined. Edit it from the list instead.",
     "campaign_tag": "campaign: tags are campaign membership. Rename or remove the campaign on the Campaigns page instead.",
 }
 
 
-def _tags_page(request, user, error=None, merge=None, status_code=200):
-    return templates.TemplateResponse(request, "admin/tags.html", {
-        "request": request, "user": user,
-        "tags": list_tag_definitions(),
-        "colors": list(TAG_PILL_COLORS),
-        "csrf_token": generate_csrf_token(get_session_cookie(request)),
-        "error": error, "merge": merge,
-    }, status_code=status_code)
+def _get_tag(tag):
+    slug = normalize_tag(tag)
+    return next((t for t in list_tag_definitions() if t["tag"] == slug), None)
+
+
+def _tag_form(request, user, tag=None, posted=None, error=None, error_fields=(), merge=None):
+    return _definition_form(
+        request, user, "tag", _TAGS,
+        _form_values(("tag", "description", "color", "new_tag"), tag, posted),
+        item=tag, key=tag and tag["tag"], colors=list(TAG_PILL_COLORS), merge=merge,
+        error=_TAG_ERRORS.get(error, error), error_fields=error_fields,
+    )
 
 
 @crm_router.get("/definitions/tags", response_class=HTMLResponse)
 async def tags_list(request: Request, user=Depends(require_login)):
-    return _tags_page(request, user)
+    return templates.TemplateResponse(request, "admin/tags.html", {
+        "request": request, "user": user, "tags": list_tag_definitions(),
+        "csrf_token": generate_csrf_token(get_session_cookie(request)),
+    })
 
 
-@crm_router.post("/definitions/tags/save")
-async def save_tag_submit(
+@crm_router.get("/definitions/tags/new", response_class=HTMLResponse)
+async def new_tag_page(request: Request, user=Depends(require_login)):
+    return _tag_form(request, user)
+
+
+@crm_router.post("/definitions/tags/new")
+async def create_tag_submit(
     request: Request,
     tag: str = Form(""), description: str = Form(""), color: str = Form(""),
     csrf_token: str = Form(...), user=Depends(require_login),
 ):
-    """Create a tag, or update its description and colour."""
     if not validate_csrf_token(csrf_token, get_session_cookie(request)):
-        return RedirectResponse("/definitions/tags", status_code=303)
-    _tag, error = define_tag(tag, description=description, color=color, set_color=True)
+        return RedirectResponse(_TAGS, status_code=303)
+    created, error = None, "exists"  # define_tag would overwrite its description
+    if not _get_tag(tag):
+        created, error = define_tag(tag, description=description, color=color, set_color=True)
     if error:
-        return _tags_page(request, user, error=_TAG_ERRORS.get(error, error), status_code=400)
-    flash(request, f"Saved the tag {_short(normalize_tag(tag))}.")
-    return RedirectResponse("/definitions/tags", status_code=303)
+        return _tag_form(
+            request, user, posted=await request.form(), error=error,
+            error_fields=("color",) if error == "invalid_color" else ("tag",),
+        )
+    return _done(request, _TAGS, f"Created the tag {_short(created['tag'])}.")
 
 
-@crm_router.post("/definitions/tags/rename")
+@crm_router.get("/definitions/tags/{tag}/edit", response_class=HTMLResponse)
+async def edit_tag_page(request: Request, tag: str, user=Depends(require_login)):
+    definition = _get_tag(tag)
+    return _tag_form(request, user, definition) if definition else _gone(request, _TAGS, "tag")
+
+
+@crm_router.post("/definitions/tags/{tag}/edit")
+async def edit_tag_submit(
+    request: Request, tag: str,
+    description: str = Form(""), color: str = Form(""),
+    csrf_token: str = Form(...), user=Depends(require_login),
+):
+    if not validate_csrf_token(csrf_token, get_session_cookie(request)):
+        return RedirectResponse(_TAGS, status_code=303)
+    definition = _get_tag(tag)
+    if not definition:
+        return _gone(request, _TAGS, "tag")
+    _saved, error = define_tag(tag, description=description, color=color, set_color=True)
+    if error:
+        return _tag_form(
+            request, user, definition, await request.form(), error, error_fields=("color",),
+        )
+    return _done(request, _TAGS, f"Saved the tag {_short(definition['tag'])}.")
+
+
+@crm_router.post("/definitions/tags/{tag}/rename")
 async def rename_tag_submit(
-    request: Request,
-    tag: str = Form(""), new_tag: str = Form(""), merge: str = Form(""),
+    request: Request, tag: str,
+    new_tag: str = Form(""), merge: str = Form(""),
     csrf_token: str = Form(...), user=Depends(require_login),
 ):
     """Rename a tag on every deal. Renaming onto an existing tag is a merge
     and asks first (the page comes back with a confirm panel)."""
     if not validate_csrf_token(csrf_token, get_session_cookie(request)):
-        return RedirectResponse("/definitions/tags", status_code=303)
+        return RedirectResponse(_TAGS, status_code=303)
+    definition = _get_tag(tag)
+    if not definition:
+        return _gone(request, _TAGS, "tag")
     _merged, error = rename_tag(tag, new_tag, merge=bool(merge))
     if error == "exists":
-        counts = {t["tag"]: t["total"] for t in list_tag_definitions()}
-        old, new = normalize_tag(tag), normalize_tag(new_tag)
-        return _tags_page(request, user, merge={
-            "old": old, "new": new, "old_count": counts.get(old, 0), "new_count": counts.get(new, 0),
-        })
+        return _tag_form(request, user, definition, await request.form(), merge=_get_tag(new_tag))
     if error:
-        return _tags_page(request, user, error=_TAG_ERRORS.get(error, error), status_code=400)
-    flash(request, f"Renamed the tag {_short(normalize_tag(tag))} to {_short(normalize_tag(new_tag))}.")
-    return RedirectResponse("/definitions/tags", status_code=303)
+        return _tag_form(
+            request, user, definition, await request.form(), error, error_fields=("new_tag",),
+        )
+    return _done(request, _TAGS, f"Renamed the tag {_short(definition['tag'])} to {_short(normalize_tag(new_tag))}.")
 
 
-@crm_router.post("/definitions/tags/delete")
+@crm_router.post("/definitions/tags/{tag}/delete")
 async def delete_tag_submit(
-    request: Request, tag: str = Form(""),
+    request: Request, tag: str,
     csrf_token: str = Form(...), user=Depends(require_login),
 ):
-    if validate_csrf_token(csrf_token, get_session_cookie(request)):
-        _removed, error = delete_tag(tag)
-        if error:
-            return _tags_page(request, user, error=_TAG_ERRORS.get(error, error), status_code=400)
-        flash(request, f"Deleted the tag {_short(normalize_tag(tag) or tag)}.")
-    return RedirectResponse("/definitions/tags", status_code=303)
+    if not validate_csrf_token(csrf_token, get_session_cookie(request)):
+        return RedirectResponse(_TAGS, status_code=303)
+    definition = _get_tag(tag)
+    if not definition:
+        return _gone(request, _TAGS, "tag")
+    _removed, error = delete_tag(tag)
+    if error:
+        return _tag_form(request, user, definition, error=error)
+    return _done(request, _TAGS, f"Deleted the tag {_short(definition['tag'])}.")
 
 
 # ==================== Deal fields ====================
-
+_DEAL_FIELDS = "/definitions/deal-fields"
 _DEAL_FIELD_FORM_ERRORS = {
     "label_required": "Give the field a label.",
     "invalid_key": "The label needs to start with a letter.",
     "duplicate_field": "There is already a field with that name. Edit it, or restore it if it is archived.",
     "invalid_type": "Pick a field type.",
-    "type_locked": "A field's type can't change once it exists. Archive it and add a new field.",
     "choices_required": "Choice fields need at least one choice.",
     "invalid_choices": "Enter one choice per line.",
     "too_many_choices": f"At most {deal_fields_service.MAX_CHOICES} choices.",
@@ -3418,69 +3557,97 @@ _DEAL_FIELD_FORM_ERRORS = {
     "title_must_be_text": "Only a text field can be the card title.",
     "title_archived": "An archived field can't be the card title. Restore it first.",
     "invalid_position": "Order must be a whole number.",
-    "not_found": "That field no longer exists.",
 }
+_DEAL_FIELD_ERROR_FIELDS = {
+    "label_required": ("label",), "invalid_key": ("label",), "duplicate_field": ("label",),
+    "invalid_type": ("type",), "choices_required": ("choices",), "invalid_choices": ("choices",),
+    "too_many_choices": ("choices",), "invalid_service": ("service_ids",),
+    "title_must_be_text": ("is_title",), "title_archived": ("is_title",), "invalid_position": ("position",),
+}
+_DEAL_FIELD_FLAGS = ("required", "show_on_card", "is_title")
 
 
-def _deal_fields_page(request, user, error=None, editing=None, form=None,
-                      form_service_ids=None, status_code=200):
-    services = list_services()
-    names = {s["id"]: s["name"] for s in services}
-    fields = deal_fields_service.list_fields(include_archived=True)
-    for field in fields:
-        field["service_names"] = [names.get(i, f"#{i}") for i in (field["service_ids"] or [])]
-    return templates.TemplateResponse(request, "admin/deal_fields.html", {
-        "request": request, "user": user,
-        "fields": fields, "types": deal_fields_service.FIELD_TYPES,
-        "services": services, "editing": editing, "form": form or {},
-        "chosen_services": (
-            form_service_ids if form is not None
-            else ((editing or {}).get("service_ids") or [])
-        ),
-        "csrf_token": generate_csrf_token(get_session_cookie(request)),
-        "error": error,
-    }, status_code=status_code)
+def _deal_field_form(request, user, field=None, posted=None, error=None):
+    saved = {**field, "choices": "\n".join(field["choices"])} if field else {}
+    service_ids = saved.get("service_ids") or []
+    if posted is not None:
+        service_ids = [_safe_int(value) for value in posted.getlist("service_ids")]
+        posted = {**dict.fromkeys(_DEAL_FIELD_FLAGS, ""), **posted}  # unticked checkboxes are not posted
+    return _definition_form(
+        request, user, "deal_field", _DEAL_FIELDS,
+        _form_values(("label", "type", "choices", "position", *_DEAL_FIELD_FLAGS), saved, posted),
+        item=field, key=field and field["key"],
+        types=deal_fields_service.FIELD_TYPES, choice_types=deal_fields_service.CHOICE_TYPES,
+        services=list_services(), service_ids=service_ids,
+        error=_DEAL_FIELD_FORM_ERRORS.get(error, error), error_fields=_DEAL_FIELD_ERROR_FIELDS.get(error, ()),
+    )
+
+
+def _define_field_from_form(form, key=None, **fields):
+    """Create a field (no key) or update one from the posted form."""
+    return deal_fields_service.define_field(
+        key, label=str(form.get("label") or ""),
+        service_ids=[v for v in form.getlist("service_ids") if v], set_service_ids=True,
+        position=str(form.get("position") or "").strip() or None,
+        **{flag: flag in form for flag in _DEAL_FIELD_FLAGS}, **fields,
+    )
 
 
 @crm_router.get("/definitions/deal-fields", response_class=HTMLResponse)
-async def deal_fields_list(request: Request, edit: str = "", user=Depends(require_login)):
-    editing = deal_fields_service.get_field(edit) if edit else None
-    return _deal_fields_page(request, user, editing=editing)
+async def deal_fields_list(request: Request, user=Depends(require_login)):
+    return templates.TemplateResponse(request, "admin/deal_fields.html", {
+        "request": request, "user": user,
+        "fields": deal_fields_service.list_fields(include_archived=True),
+        "service_names": {s["id"]: s["name"] for s in list_services()},
+        "csrf_token": generate_csrf_token(get_session_cookie(request)),
+    })
 
 
-@crm_router.post("/definitions/deal-fields/save")
-async def save_deal_field_submit(request: Request, user=Depends(require_login)):
-    """Create a field (no key) or update one (key). Checkboxes absent = off."""
+@crm_router.get("/definitions/deal-fields/new", response_class=HTMLResponse)
+async def new_deal_field_page(request: Request, user=Depends(require_login)):
+    return _deal_field_form(request, user)
+
+
+@crm_router.post("/definitions/deal-fields/new")
+async def create_deal_field_submit(
+    request: Request, csrf_token: str = Form(...), user=Depends(require_login),
+):
+    if not validate_csrf_token(csrf_token, get_session_cookie(request)):
+        return RedirectResponse(_DEAL_FIELDS, status_code=303)
     form = await request.form()
-    if not validate_csrf_token(str(form.get("csrf_token") or ""), get_session_cookie(request)):
-        return RedirectResponse("/definitions/deal-fields", status_code=303)
-    key = str(form.get("key") or "").strip() or None
-    existing = deal_fields_service.get_field(key) if key else None
-    if key and not existing:
-        return _deal_fields_page(request, user, error=_DEAL_FIELD_FORM_ERRORS["not_found"], status_code=400)
     field_type = str(form.get("type") or "").strip() or None
-    is_choice = (existing["type"] if existing else field_type) in deal_fields_service.CHOICE_TYPES
-    field, error = deal_fields_service.define_field(
-        key,
-        label=str(form.get("label") or ""),
-        type=None if existing else field_type,
-        choices=str(form.get("choices") or "") if is_choice else None,
-        service_ids=[v for v in form.getlist("service_ids") if v],
-        set_service_ids=True,
-        required="required" in form,
-        show_on_card="show_on_card" in form,
-        is_title="is_title" in form,
-        position=str(form.get("position") or "").strip() or None,
+    is_choice = field_type in deal_fields_service.CHOICE_TYPES
+    field, error = _define_field_from_form(
+        form, type=field_type, choices=str(form.get("choices") or "") if is_choice else None,
     )
     if error:
-        return _deal_fields_page(
-            request, user, error=_DEAL_FIELD_FORM_ERRORS.get(error, error),
-            editing=existing, form=dict(form),
-            form_service_ids=[_safe_int(v) for v in form.getlist("service_ids") if _safe_int(v)],
-            status_code=400,
-        )
-    flash(request, f"Saved the field {_short(field['label'])}.")
-    return RedirectResponse("/definitions/deal-fields", status_code=303)
+        return _deal_field_form(request, user, posted=form, error=error)
+    return _done(request, _DEAL_FIELDS, f"Created the field {_short(field['label'])}.")
+
+
+@crm_router.get("/definitions/deal-fields/{key}/edit", response_class=HTMLResponse)
+async def edit_deal_field_page(request: Request, key: str, user=Depends(require_login)):
+    field = deal_fields_service.get_field(key)
+    return _deal_field_form(request, user, field) if field else _gone(request, _DEAL_FIELDS, "field")
+
+
+@crm_router.post("/definitions/deal-fields/{key}/edit")
+async def edit_deal_field_submit(
+    request: Request, key: str, csrf_token: str = Form(...), user=Depends(require_login),
+):
+    if not validate_csrf_token(csrf_token, get_session_cookie(request)):
+        return RedirectResponse(_DEAL_FIELDS, status_code=303)
+    field = deal_fields_service.get_field(key)
+    if not field:
+        return _gone(request, _DEAL_FIELDS, "field")
+    form = await request.form()
+    is_choice = field["type"] in deal_fields_service.CHOICE_TYPES
+    saved, error = _define_field_from_form(
+        form, key, choices=str(form.get("choices") or "") if is_choice else None,
+    )
+    if error:
+        return _deal_field_form(request, user, field, form, error)
+    return _done(request, _DEAL_FIELDS, f"Saved the field {_short(saved['label'])}.")
 
 
 @crm_router.post("/definitions/deal-fields/{key}/archive")
@@ -3488,13 +3655,16 @@ async def archive_deal_field_submit(
     request: Request, key: str, archived: str = Form("1"),
     csrf_token: str = Form(...), user=Depends(require_login),
 ):
-    if validate_csrf_token(csrf_token, get_session_cookie(request)):
-        field = deal_fields_service.get_field(key)
-        if not field:
-            return _deal_fields_page(request, user, error=_DEAL_FIELD_FORM_ERRORS["not_found"], status_code=400)
-        deal_fields_service.define_field(key, archived=archived == "1")
-        flash(request, f"{'Archived' if archived == '1' else 'Restored'} the field {_short(field['label'])}.")
-    return RedirectResponse("/definitions/deal-fields", status_code=303)
+    if not validate_csrf_token(csrf_token, get_session_cookie(request)):
+        return RedirectResponse(_DEAL_FIELDS, status_code=303)
+    field = deal_fields_service.get_field(key)
+    if not field:
+        return _gone(request, _DEAL_FIELDS, "field")
+    deal_fields_service.define_field(key, archived=archived == "1")
+    return _done(
+        request, _DEAL_FIELDS,
+        f"{'Archived' if archived == '1' else 'Restored'} the field {_short(field['label'])}.",
+    )
 
 
 # ==================== Campaigns ====================

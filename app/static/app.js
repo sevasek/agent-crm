@@ -476,6 +476,35 @@ document.addEventListener("keydown", function (event) {
     document.body.addEventListener("htmx:afterSwap", bindLists);
 })();
 
+// Definitions > Stages: drag a row by its handle to reorder. The hidden
+// #stage-order form saves the whole order. One save at a time: a second drag
+// waits for the answer, so a failed one can go back to an order that was saved.
+(function () {
+    var rows = document.getElementById("stage-rows");
+    var form = document.getElementById("stage-order");
+    if (!rows || typeof Sortable === "undefined" || !window.htmx) return;
+    var saved;
+    var list = Sortable.create(rows, {
+        handle: ".drag-handle",
+        animation: 150,
+        ghostClass: "sortable-ghost",
+        onEnd: function () {
+            var order = list.toArray();
+            if (order.join() === saved.join()) return;
+            list.option("disabled", true);
+            form.elements.order.value = order.join();
+            window.htmx.trigger(form, "submit");  // on success the page reloads
+        }
+    });
+    saved = list.toArray();
+    document.addEventListener("crm:put-back", function (event) {
+        if (event.detail.elt !== form) return;
+        list.sort(saved);
+        list.option("disabled", false);
+    });
+    rows.querySelectorAll(".drag-handle").forEach(function (handle) { handle.hidden = false; });
+})();
+
 // The search box in the bar (_search_box.html): htmx puts the results page's
 // list in the panel; this opens and closes it and handles the keys.
 (function () {

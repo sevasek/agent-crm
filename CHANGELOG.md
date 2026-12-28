@@ -152,6 +152,14 @@ as `vX.Y.Z` and `latest`, as documented in the README.
 
 ### Changed
 
+- The Definitions pages list plain rows, with full offer names and pitches, and
+  an Edit link to a form for that one record, as Services did. Editing one can
+  no longer lose edits to another. Delete, archive, rename and merge are on the
+  edit page (#290).
+- Stages reorder by dragging a row. The arrows still work, also without
+  JavaScript. An order that can't be saved goes back and says so (#290).
+- "Lost stage (migrated)" is no longer offered as a lost reason (migration 21).
+  `/api/v1` still records it; tick Active on it to offer it again (#309).
 - Leads, Deals and Partners: the search or filters are one line above the table
   and apply as soon as one changes. Old links with filters still work. On Deals,
   stage and tag are lists, and there is one Lost filter: every lost deal, and any
@@ -210,6 +218,12 @@ as `vX.Y.Z` and `latest`, as documented in the README.
 
 ### Fixed
 
+- The Definitions forms, Mark lost, Change lost reason and the workspace label
+  keep what was typed when they are refused, and mark the field. A new offer,
+  tag or service whose name or slug is taken is refused instead of dropping
+  what was typed, and an offer price that is not a number is an error (#301).
+- A form sent after its page expired shows what was typed and can be sent again.
+  Forms holding a secret, such as a password, get only a message (#301).
 - The leads list, on the page and in `GET /api/v1/leads`, looks up tags, fit and
   notes for the rows it returns, not for every lead: about 0.3 seconds instead
   of 27 with 35,000 leads. Results and order are the same (#276).

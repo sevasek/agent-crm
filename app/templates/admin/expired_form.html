@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+{# Any form sent with an old token (check_expired_form): what was typed, ready to send again. #}
+{% block title %}Not saved yet — crm{% endblock %}
+{% block content %}
+<h1>Not saved yet</h1>
+<p class="error" role="alert">This page had expired, so nothing was saved. {{ "Check what you entered, then send it again." if typed else "Send it again if you still want to." }}</p>
+{% if typed %}
+<dl class="expired-values">
+    {% for name, value in typed %}
+    <dt>{{ name | capitalize }}</dt><dd>{{ value }}</dd>
+    {% endfor %}
+</dl>
+{% endif %}
+<form method="post" action="{{ request.url.path }}{{ '?' ~ request.url.query if request.url.query }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    {% for name, value in fields %}
+    <input type="hidden" name="{{ name }}" value="{{ value }}">
+    {% endfor %}
+    <button type="submit">Send again</button>
+    <a class="btn btn-secondary" href="{{ back }}">Discard and go back</a>
+</form>
+{% endblock %}

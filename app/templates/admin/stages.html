@@ -5,64 +5,32 @@
 <h1>Pipeline stages</h1>
 <p class="muted">A stage is one column on the pipeline board, marking where a deal is in your process. <a href="{{ help_url('stages') }}" target="_blank" rel="noopener">Learn more ↗</a></p>
 <p class="muted">The ordered stages a deal moves through, top to bottom, until a Won or Lost stage closes it.</p>
-{% if error %}<p class="error">{{ error }}</p>{% endif %}
+<a class="btn" href="/definitions/stages/new">+ New stage</a>
+<form id="stage-order" hidden data-record="the stage order" hx-post="/definitions/stages/order">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <input type="hidden" name="order">
+</form>
+<div class="table-scroll">
 <table>
-    <tr>
-        <th>Order</th><th>Key</th><th>Label</th><th>Default</th><th>Qualified pool</th>
-        <th>Triggers nurture</th><th>Won</th><th>Lost</th><th></th>
-    </tr>
+    <thead><tr><th>Order</th><th>Label</th><th>Key</th><th>Used for</th><th></th></tr></thead>
+    <tbody id="stage-rows">
     {% for s in stages %}
-    <form id="stage-edit-{{ s.key }}" method="post" action="/definitions/stages/{{ s.key }}/edit"></form>
-    <tr>
-        <td>
+    <tr data-id="{{ s.key }}">
+        <td class="nowrap">
+            <span class="drag-handle" title="Drag to reorder" aria-hidden="true" hidden>&#x2807;</span>
             <form method="post" action="/definitions/stages/{{ s.key }}/move" class="stage-move-form">
                 <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-                <button type="submit" name="direction" value="up" class="btn-secondary" aria-label="Move stage up" {% if loop.first %}disabled{% endif %}>&uarr;</button>
-                <button type="submit" name="direction" value="down" class="btn-secondary" aria-label="Move stage down" {% if loop.last %}disabled{% endif %}>&darr;</button>
+                <button type="submit" name="direction" value="up" class="btn-secondary" aria-label="Move {{ s.label }} up" {% if loop.first %}disabled{% endif %}>&uarr;</button>
+                <button type="submit" name="direction" value="down" class="btn-secondary" aria-label="Move {{ s.label }} down" {% if loop.last %}disabled{% endif %}>&darr;</button>
             </form>
         </td>
+        <td>{{ s.label }}</td>
         <td><code>{{ s.key }}</code></td>
-        <td><input type="text" name="label" value="{{ s.label }}" form="stage-edit-{{ s.key }}" aria-label="Label"></td>
-        <td><input type="checkbox" name="is_default" form="stage-edit-{{ s.key }}" aria-label="Default" {% if s.is_default %}checked{% endif %}></td>
-        <td><input type="checkbox" name="is_qualified_pool" form="stage-edit-{{ s.key }}" aria-label="Qualified pool" {% if s.is_qualified_pool %}checked{% endif %}></td>
-        <td><input type="checkbox" name="triggers_nurture" form="stage-edit-{{ s.key }}" aria-label="Triggers nurture" {% if s.triggers_nurture %}checked{% endif %}></td>
-        <td><input type="checkbox" name="is_won" form="stage-edit-{{ s.key }}" aria-label="Won" {% if s.is_won %}checked{% endif %}></td>
-        <td><input type="checkbox" name="is_lost" form="stage-edit-{{ s.key }}" aria-label="Lost" {% if s.is_lost %}checked{% endif %}></td>
-        <td>
-            <input type="hidden" name="csrf_token" value="{{ csrf_token }}" form="stage-edit-{{ s.key }}">
-            <button type="submit" form="stage-edit-{{ s.key }}">Save</button>
-        </td>
+        <td>{% for flag, text in (("is_default", "Default for new deals"), ("is_qualified_pool", "Call queue"), ("triggers_nurture", "Nurture"), ("is_won", "Won"), ("is_lost", "Lost")) if s[flag] %}{{ text }}{% if not loop.last %}, {% endif %}{% else %}<span class="muted">—</span>{% endfor %}</td>
+        <td><a href="/definitions/stages/{{ s.key }}/edit" aria-label="Edit {{ s.label }}">Edit</a></td>
     </tr>
     {% endfor %}
+    </tbody>
 </table>
-
-<h2>Add a stage</h2>
-<form method="post" action="/definitions/stages/new">
-    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-    <div class="form-row">
-        <label for="key">Key</label>
-        <input type="text" id="key" name="key" placeholder="e.g. in_review" required>
-    </div>
-    <div class="form-row">
-        <label for="label">Label</label>
-        <input type="text" id="label" name="label" placeholder="e.g. Demo scheduled" required>
-    </div>
-    <div class="form-row">
-        <label><input type="checkbox" name="is_default"> Default for new deals</label>
-        <label><input type="checkbox" name="is_qualified_pool"> Qualified pool (call queue)</label>
-        <label><input type="checkbox" name="triggers_nurture"> Triggers nurture enrollment</label>
-        <label><input type="checkbox" name="is_won"> Won (closes the deal)</label>
-        <label><input type="checkbox" name="is_lost"> Lost (closes the deal)</label>
-    </div>
-    <button type="submit">Add stage</button>
-</form>
-
-<h2>Delete a stage</h2>
-<p class="muted">Only a stage with no deals currently in it can be deleted.</p>
-{% for s in stages %}
-<form method="post" action="/definitions/stages/{{ s.key }}/delete" style="display:inline;">
-    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-    <button type="submit" class="btn-secondary" data-confirm="Delete this stage?">Delete {{ s.label }}</button>
-</form>
-{% endfor %}
+</div>
 {% endblock %}

@@ -1,0 +1,53 @@
+{% extends "admin/_definition_form.html" %}
+{% block before %}
+<p class="muted">For a tag, choose <strong>Company has tag</strong> or <strong>Lead or deal has tag</strong>, operator <strong>has this tag</strong>, and the tag slug (for example <code>google-ads</code> or <code>campaign:spring</code>). Company means the linked company partner, or the parent company when the linked partner is a person. One rule per tag; the weights add up with every other matching rule.</p>
+<p class="muted">For a company metric, choose <strong>Company metric</strong>, a numeric operator, the metric slug (for example <code>google-rating</code> or <code>google-review-count</code>), and the number to compare. Leave Period blank to test the latest snapshot. Set Period to a number of days to test the change over that window (latest value minus the reading from the start of the window). The same company link is used: a person scores on the parent company's snapshots.</p>
+{% endblock %}
+{% block fields %}
+    <div class="form-row">
+        <label for="label">Label</label>
+        <input type="text" id="label" name="label" value="{{ form.label }}" placeholder="e.g. Has an email on file">
+    </div>
+    <div class="form-row">
+        <label for="field">Field</label>
+        <select id="field" name="field"{{ invalid_attrs("field") }}>
+            {% for key, name in fields.items() %}
+            <option value="{{ key }}"{% if form.field == key %} selected{% endif %}>{{ name }}</option>
+            {% endfor %}
+        </select>
+    </div>
+    <div class="form-row">
+        <label for="operator">Operator</label>
+        <select id="operator" name="operator"{{ invalid_attrs("operator") }}>
+            {% for key, name in operators.items() %}
+            <option value="{{ key }}"{% if form.operator == key %} selected{% endif %}>{{ name }}</option>
+            {% endfor %}
+        </select>
+    </div>
+    <div class="form-row">
+        <label for="value">Value</label>
+        <input type="text" id="value" name="value"{{ invalid_attrs("value") }} value="{{ form.value }}" placeholder="e.g. google-ads, 4.5, 20, true, or retail">
+    </div>
+    <div class="form-row">
+        <label for="metric_key">Metric key <span class="muted">(company metric only)</span></label>
+        <input type="text" id="metric_key" name="metric_key"{{ invalid_attrs("metric_key") }} value="{{ form.metric_key }}" placeholder="google-rating">
+    </div>
+    <div class="form-row">
+        <label for="period_days">Period in days <span class="muted">(company metric only)</span></label>
+        <input type="number" id="period_days" name="period_days"{{ invalid_attrs("period_days") }} value="{{ form.period_days }}" min="1" placeholder="90">
+    </div>
+    <div class="form-row">
+        <label for="weight">Weight</label>
+        <input type="number" id="weight" name="weight"{{ invalid_attrs("weight") }} value="{{ form.weight }}">
+    </div>
+    <div class="form-row">
+        <label><input type="checkbox" name="active" {% if form.active %}checked{% endif %}> Active</label>
+    </div>
+{% endblock %}
+{% block after %}
+<h2>Delete this fit rule</h2>
+<form method="post" action="{{ item_url }}/delete">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <button type="submit" class="btn-secondary" data-confirm="Delete the fit rule {{ item|icp_label }}?">Delete</button>
+</form>
+{% endblock %}

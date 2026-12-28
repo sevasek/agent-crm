@@ -173,11 +173,11 @@ def score_deal(deal, now=None):
     }
 
 
-def list_todays_calls(limit: int = CALL_QUEUE_LIMIT, now=None, *,
+def list_todays_calls(limit: int | None = CALL_QUEUE_LIMIT, now=None, *,
                       stage: str = None, service_slug: str = None,
                       source_prefix: str = None, include_new: bool = False,
                       owner_key: str = None, campaign_slug: str = None):
-    """Top `limit` callable deals, highest score first (default pool).
+    """Top `limit` callable deals (None: all), highest score first (default pool).
 
     Hard filters, not scored away: the partner must have an actually dialable
     phone (has_callable_phone — SQL only checks non-blank, so a phone like

@@ -14,7 +14,7 @@ See docs/DATA_MODEL.md → Follow-ups.
 
 import logging
 import os
-from datetime import date, datetime
+from datetime import date, datetime, timezone
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from app.database import get_db
@@ -173,6 +173,65 @@ def list_due_deals(today=None, stage=None, owner_key=None, service_slug=None, ta
         d["id"],
     ))
     return due
+
+
+def next_follow_ups(limit: int, today=None):
+    """The `limit` oldest due follow-ups of deals and leads, and how many are due:
+    (rows, {"opportunity": n, "lead": n}). Same rule as `list_due_deals`, but it
+    looks up names and details only for the rows it returns."""
+    today = today or operator_today()
+    won = pipeline_stages.won_stage_keys()
+    with get_db() as db:
+        rows = db.execute(
+            """SELECT id, type, stage, active, next_action_date FROM deals
+               WHERE active = 1 AND next_action_date IS NOT NULL AND next_action_date != ''"""
+        ).fetchall()
+    # Many records share a date, and parsing is the slow part.
+    dates = {text: parse_action_date(text) for text in {row["next_action_date"] for row in rows}}
+    counts = {"opportunity": 0, "lead": 0}
+    due = []
+    for row in rows:
+        day = dates[row["next_action_date"]]
+        if day and deal_due_status(dict(row), today=today, action_date=day, won_stage_keys=won):
+            counts[row["type"]] += 1
+            due.append((day, row["id"]))
+    ids = [deal_id for _day, deal_id in sorted(due)[:limit]]
+    if not ids:  # list_deals reads an empty list as "any deal"
+        return [], counts
+    found = {d["id"]: d for d in annotate_deals(list_deals(deal_ids=ids, type="all"), today=today)}
+    return [found[deal_id] for deal_id in ids if deal_id in found], counts
+
+
+def change_follow_up(deal_id: int, seen, move_to: str = None) -> bool:
+    """Move the next action of a deal or lead to the date `move_to`, or complete
+    it: clear it, and leave a note on the timeline saying what was done.
+
+    `seen` is the (next_action, next_action_date) the person was looking at. The
+    change is refused (False) if either was changed since. A repeat, such as a
+    double-click, is fine and does not log a second note.
+    """
+    action, day = seen
+    wanted = (action, move_to) if move_to else ("", "")
+    now = datetime.now(timezone.utc).replace(tzinfo=None).isoformat()
+    with get_db() as db:
+        # One statement checks and writes, so no other change can come between.
+        changed = db.execute(
+            """UPDATE deals SET next_action = ?, next_action_date = ?, updated_at = ?
+               WHERE id = ? AND IFNULL(next_action, '') = ? AND IFNULL(next_action_date, '') = ?""",
+            (wanted[0] or None, wanted[1] or None, now, deal_id, action, day),
+        ).rowcount
+        deal = db.execute(
+            "SELECT partner_id, next_action, next_action_date FROM deals WHERE id = ?", (deal_id,),
+        ).fetchone()
+        if not deal or (not changed and wanted != (deal["next_action"] or "", deal["next_action_date"] or "")):
+            return False
+        if changed and not move_to and any(seen):
+            insert_activity(db, deal["partner_id"], deal_id, "note", sanitize_text(
+                "Follow-up done" + (f": {action}" if action else "") + (f" (due {day})" if day else ""),
+                max_len=4000, allow_newlines=True,
+            ))
+        db.commit()
+    return True
 
 
 def _already_logged(db, deal_id: int, action_date: date, status: str) -> bool:

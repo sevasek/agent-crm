@@ -1,0 +1,98 @@
+{% extends "base.html" %}
+{% block title %}Today — crm{% endblock %}
+{% block main_class %}container container-wide today-page{% endblock %}
+{% macro head(id, title, total, shown, what="") %}
+<h2 id="{{ id }}">{{ title }} <span class="muted">{{ total }}{{ what }}{% if shown < total %}, first {{ shown }} shown{% endif %}</span></h2>
+{% endmacro %}
+{% block content %}
+<h1>Today</h1>
+<p class="muted">What needs doing now. <a href="{{ help_url('today') }}" target="_blank" rel="noopener">Learn more ↗</a></p>
+<div class="today-columns">
+<section aria-labelledby="follow-ups">
+    {{ head("follow-ups", "Follow-ups", deals_due + leads_due, follow_ups|length, " due") }}
+    {% if error %}<p class="error" role="alert" id="form-error"{% if posted.deal_id not in follow_ups|map(attribute="id") %} tabindex="-1" autofocus{% endif %}>{{ error }}</p>{% endif %}
+    <ul class="today-list">
+        {% for d in follow_ups %}
+        {% set refused = posted.deal_id == d.id %}
+        <li>
+            <div class="today-item">
+                <a href="/crm/{{ 'leads' if d.type == 'lead' else 'deals' }}/{{ d.id }}">{{ d.label }}</a>
+                {% if d.type == "lead" %}<span class="pill pill-lead">lead</span>{% endif %}
+                {% if d.due_status == "overdue" %}<span class="pill pill-overdue">overdue {{ d.days_overdue }}d</span>{% else %}<span class="pill pill-due">due today</span>{% endif %}
+                <div>{{ d.next_action or "Follow up" }} <span class="muted">({{ d.next_action_date|day }})</span></div>
+            </div>
+            <form method="post" action="/today" autocomplete="off">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                <input type="hidden" name="deal_id" value="{{ d.id }}">
+                {# For the page that offers an expired form again. #}
+                <input type="hidden" name="for" value="{{ d.label }}">
+                <input type="hidden" name="was" value="{{ d.was }}">
+                <button type="submit" name="follow_up" value="done" class="btn-secondary" aria-label="Done: {{ d.label }}">Done</button>
+            </form>
+            <form method="post" action="/today" autocomplete="off" data-warn-unsaved{% if refused %}="rejected"{% endif %}>
+                <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                <input type="hidden" name="deal_id" value="{{ d.id }}">
+                {# For the page that offers an expired form again. #}
+                <input type="hidden" name="for" value="{{ d.label }}">
+                <input type="hidden" name="was" value="{{ d.was }}">
+                <input type="date" name="next_action_date" required aria-label="New date for {{ d.label }}"
+                       {%- if refused %} value="{{ posted.next_action_date }}" aria-invalid="true" aria-describedby="form-error" autofocus{% endif %}>
+                <button type="submit" name="follow_up" value="move" class="btn-secondary" aria-label="Move: {{ d.label }}">Move</button>
+            </form>
+        </li>
+        {% else %}
+        <li class="muted">Nothing is due. A deal or lead is listed here from the date of its next action.</li>
+        {% endfor %}
+    </ul>
+    <p class="today-more">
+        <a href="/crm/deals?due=1">All deals due ({{ deals_due }})</a>
+        <a href="/crm/leads?due=1">All leads due ({{ leads_due }})</a>
+    </p>
+</section>
+<div>
+<section aria-labelledby="calls">
+    {{ head("calls", "Calls", calls_total, calls|length) }}
+    <ul class="today-list">
+        {% for d in calls %}
+        <li>
+            <div class="today-item">
+                <a href="/actions/deals/{{ d.id }}/call">{{ d.partner_name }}</a>
+                <div class="muted">{{ d.service_name }}{% if d.value_estimate %} · {{ d.value_estimate|money }}{% endif %} · score {{ d.score }}</div>
+            </div>
+            <a href="{{ d.partner_phone|tel_href }}" class="btn-tel"
+               data-call-tap="/actions/deals/{{ d.id }}/call-tel" data-csrf="{{ csrf_token }}">{{ d.partner_phone }}</a>
+        </li>
+        {% else %}
+        <li class="muted">No one to call. Deals in a stage that is ready to call, with a phone number, are listed here.</li>
+        {% endfor %}
+    </ul>
+    <p class="today-more"><a href="/actions/calls">Call list</a></p>
+</section>
+<section aria-labelledby="tasks">
+    {{ head("tasks", "Delegated tasks", tasks_total, tasks|length, " open") }}
+    <ul class="today-list">
+        {% for t in tasks %}
+        <li>
+            <div class="today-item">
+                <a href="/crm/deals/{{ t.deal_id }}">{{ t.title }}</a>
+                <div class="muted">{{ deal_names.get(t.deal_id) or "Deal #" ~ t.deal_id }} · {{ t.owner }} · {{ t.status }}{% if t.due_date %} · due {{ t.due_date|day }}{% endif %}</div>
+            </div>
+        </li>
+        {% else %}
+        <li class="muted">No open tasks. An agent or an automation can hand one over from a deal.</li>
+        {% endfor %}
+    </ul>
+    <p class="today-more"><a href="/today/tasks">All open tasks</a></p>
+</section>
+<section aria-labelledby="agents">
+    {{ head("agents", "Agents since yesterday", activities_total, activities|length) }}
+    {% for a in activities %}
+    {% include "admin/_activity_entry.html" %}
+    {% else %}
+    <p class="muted">No agent has logged anything since the start of yesterday.</p>
+    {% endfor %}
+    <p class="today-more"><a href="/activity?by=agent">All agent activity</a></p>
+</section>
+</div>
+</div>
+{% endblock %}

@@ -78,14 +78,14 @@ def test_logout_is_post_only(logged_in_client):
     assert logged_in_client.get("/auth/logout", follow_redirects=False).status_code == 405
     missing = logged_in_client.post("/auth/logout", follow_redirects=False)
     assert missing.status_code == 303
-    assert missing.headers["location"] == "/contacts/partners"
+    assert missing.headers["location"] == "/today"
     assert logged_in_client.get("/contacts/partners").status_code == 200
 
     forged = logged_in_client.post(
         "/auth/logout", data={"csrf_token": "not-a-token"}, follow_redirects=False,
     )
     assert forged.status_code == 303
-    assert forged.headers["location"] == "/contacts/partners"
+    assert forged.headers["location"] == "/today"
     assert logged_in_client.get("/contacts/partners").status_code == 200
 
     page = logged_in_client.get("/contacts/partners")

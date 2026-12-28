@@ -672,6 +672,12 @@ stay out of the staleness gate.
 activity per due date (idempotent on re-run). "Today" uses `TZ`. The
 `staleness-cron` service runs the gate on start and daily at 08:00.
 
+The Today page lists due leads as well as deals. There is no "completed" state:
+completing a follow-up there sets `next_action` and `next_action_date` to NULL and
+writes a `note` activity, `Follow-up done: <next action> (due <date>)`. Moving one
+changes only `next_action_date` and is not logged. Both are refused if either column
+is no longer what the page showed.
+
 ## Nurture hand-off
 
 When `set_deal_stage` moves a deal **into** a stage with `triggers_nurture`,

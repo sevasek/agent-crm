@@ -9,19 +9,7 @@
     {% endfor %}
 </nav>
 {% for a in activities %}
-<div class="activity">
-    <span class="pill">{{ a.type | words }}</span>
-    {% if a.deal_type == "lead" %}
-    <a href="/crm/leads/{{ a.deal_id }}">{{ a.lead_name or a.partner_name or "Lead #" ~ a.deal_id }}</a>:
-    {% elif a.deal_type %}
-    <a href="/crm/deals/{{ a.deal_id }}">{{ [a.card_title, a.partner_name, a.service_name] | select | join(" · ") or "Deal #" ~ a.deal_id }}</a>:
-    {% elif a.partner_name %}
-    <a href="/contacts/partners/{{ a.partner_id }}">{{ a.partner_name }}</a>:
-    {% endif %}
-    {{ a|activity_text }}
-    {% if a.source_url %}<div><a href="{{ a.source_url }}" rel="noopener">{{ a.source_url }}</a></div>{% endif %}
-    {% include "admin/_activity_meta.html" %}
-</div>
+{% include "admin/_activity_entry.html" %}
 {% else %}
 <p class="muted">{% if page > 1 %}No older activity.{% elif by %}None yet.{% else %}No activity yet.{% endif %}</p>
 {% endfor %}

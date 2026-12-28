@@ -93,14 +93,8 @@ def list_activities_for_deal(deal_id: int, *, research_first: bool = False):
         return [dict(r) for r in rows]
 
 
-def list_recent_activities(*, by=None, user_id=None, since=None, limit=50, offset=0):
-    """Activity on every record, newest first, each with what a link to its record needs.
-
-    `by` is "agent" (any API key), "system", or "you" (the user `user_id`).
-    `since` is a UTC timestamp, "YYYY-MM-DD HH:MM:SS".
-    """
-    from app.services.deal_fields import attach_custom_fields
-
+def _recent_where(by, user_id, since):
+    """(SQL, params) for the filters of `list_recent_activities`."""
     where, params = [], []
     if by == "you":
         where.append("a.actor_type = ? AND a.actor_id = ?")
@@ -111,6 +105,25 @@ def list_recent_activities(*, by=None, user_id=None, since=None, limit=50, offse
     if since:
         where.append("a.occurred_at >= ?")
         params.append(since)
+    return ("WHERE " + " AND ".join(where) if where else ""), params
+
+
+def count_recent_activities(*, by=None, user_id=None, since=None) -> int:
+    """How many `list_recent_activities` would find without a limit."""
+    where, params = _recent_where(by, user_id, since)
+    with get_db() as db:
+        return db.execute(f"SELECT COUNT(*) FROM activities a {where}", params).fetchone()[0]
+
+
+def list_recent_activities(*, by=None, user_id=None, since=None, limit=50, offset=0):
+    """Activity on every record, newest first, each with what a link to its record needs.
+
+    `by` is "agent" (any API key), "system", or "you" (the user `user_id`).
+    `since` is a UTC timestamp, "YYYY-MM-DD HH:MM:SS".
+    """
+    from app.services.deal_fields import attach_custom_fields
+
+    where, params = _recent_where(by, user_id, since)
     with get_db() as db:
         rows = [dict(r) for r in db.execute(
             f"""SELECT a.*, p.name AS partner_name, d.type AS deal_type, d.custom_fields,
@@ -121,7 +134,7 @@ def list_recent_activities(*, by=None, user_id=None, since=None, limit=50, offse
                 LEFT JOIN deals d ON d.id = a.deal_id
                 LEFT JOIN partners p ON p.id = a.partner_id
                 LEFT JOIN services s ON s.id = d.service_id
-                {"WHERE " + " AND ".join(where) if where else ""}
+                {where}
                 ORDER BY a.occurred_at DESC, a.id DESC LIMIT ? OFFSET ?""",
             (*params, limit, offset),
         ).fetchall()]

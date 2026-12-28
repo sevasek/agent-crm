@@ -265,7 +265,7 @@
             {% if deal.type == 'lead' %}
             <a href="/crm/leads/{{ deal.id }}">{{ deal.display_name }}</a>
             {% else %}
-            <a href="/crm/deals/{{ deal.id }}/edit">{{ deal.display_name }}</a>
+            <a href="/crm/deals/{{ deal.id }}">{{ deal.display_name }}</a>
             {% endif %}
         </td>
         <td>{% set record = deal %}{% include "admin/_record_badges.html" %}</td>

@@ -73,7 +73,7 @@ def test_screens_say_deal_and_show_no_codes(logged_in_client):
     lead, _ = create_lead(company_name="Acme", email="jane@acme.example", linkedin_url="https://linkedin.com/in/jane")
     icp.create_criterion("team_size", "is_not_null", "", weight=1)
     for path in ("/crm/pipeline", "/crm/deals", "/crm/deals?lost=1", "/crm/deals/new",
-                 f"/crm/deals/{deal}/edit", "/crm/leads", f"/crm/leads/{lead['id']}",
+                 f"/crm/deals/{deal}", f"/crm/deals/{deal}/edit", "/crm/leads", f"/crm/leads/{lead['id']}",
                  "/actions/calls", "/definitions/lost-reasons", "/definitions/icp",
                  "/definitions/automations"):
         html = logged_in_client.get(path).text
@@ -96,7 +96,7 @@ def test_activity_notes_show_no_codes(logged_in_client):
     result, error = convert_lead(lead["id"], service_slug="consulting")
     assert error is None
     mark_lost(lead["id"], lost_reason="Not now")
-    for path in (f"/crm/deals/{lead['id']}/edit", f"/contacts/partners/{result['partner']['id']}"):
+    for path in (f"/crm/deals/{lead['id']}", f"/crm/deals/{lead['id']}/edit", f"/contacts/partners/{result['partner']['id']}"):
         text = re.sub(r"<[^>]+>", " ", logged_in_client.get(path).text)
         assert "Lead turned into a deal. Fit 3/3 matched: Lead or deal has tag referral, Team size." in text
         assert "has no nurture list set" in text

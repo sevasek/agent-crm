@@ -57,6 +57,7 @@ def test_every_form_control_has_a_label(logged_in_client):
     pages += [
         "/auth/login",
         f"/contacts/partners/{person}", f"/contacts/partners/{person}/edit",
+        f"/crm/deals/{deal}", f"/crm/deals/{lost_deal}",
         f"/crm/deals/{deal}/edit", f"/crm/deals/{lost_deal}/edit",
         f"/crm/leads/{lead['id']}", f"/actions/deals/{deal}/call",
         f"/crm/campaigns/{campaign['id']}", f"/crm/campaigns/{campaign['id']}/edit",

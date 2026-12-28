@@ -64,6 +64,10 @@ Existing exceptions are tracked in #223: `services/deal_tags.py` imports from
   service → sqlite → redirect/re-render. Every route that changes something
   calls `flash()` with a message naming the record. A form refused for what was
   typed comes back with it and its error, and does not flash.
+- **Saving a deal in the web UI:** both deal forms post what they first showed
+  (`was`, JSON). `_merge_changes` in `admin.py` keeps the current value of every
+  field the person left alone, and a field that someone else changed too is a 409
+  with the form again. A new field on a deal form must be in `_shown_values`.
 - **Moving a deal in the web UI:** a move to Won or Lost without an answer gets
   409 and the question (`admin/_confirm_move.html`), which `app.js` opens in a
   `<dialog>` and a plain form post shows as a page. A new control that sets a

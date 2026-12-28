@@ -1,0 +1,136 @@
+{% extends "base.html" %}
+{% import "admin/_next_action_date.html" as next_action_date %}
+{% set name = deal.card_title or (partner.name if partner) or ("Deal #" ~ deal.id) %}
+{% block title %}{{ name }} — crm{% endblock %}
+{% block content %}
+{# A stage move swaps #deal-head and #deal-history out of a fresh copy of this page. The forms between them are left alone, so nothing typed is lost. #}
+{% macro swap() %}hx-post="/crm/deals/{{ deal.id }}/stage" hx-target="#deal-head" hx-select="#deal-head" hx-select-oob="#deal-history" hx-swap="outerHTML"{% endmacro %}
+<div id="deal-head" data-record="{{ name }}">
+    <h1>{{ name }} {% set record = deal %}{% include "admin/_record_badges.html" %}
+        {% if deal.due_status == "overdue" %}<span class="pill pill-overdue">overdue{% if deal.days_overdue %} {{ deal.days_overdue }}d{% endif %}</span>
+        {% elif deal.due_status == "due" %}<span class="pill pill-due">due today</span>{% endif %}</h1>
+    <p class="muted">{% if partner %}<a href="/contacts/partners/{{ partner.id }}">{{ partner.name }}</a>{% if company %} at <a href="/contacts/partners/{{ company.id }}">{{ company.name }}</a>{% endif %}{% else %}No partner{% endif %}{% if service %} · {{ service.name }}{% endif %}</p>
+    {% if not deal.active %}
+    <p>This deal is {{ deal.outcome }}{% if lost_reason %} ({{ lost_reason.name }}){% endif %}.{% if deal.lost_note %} {{ deal.lost_note }}{% endif %}
+        {% if deal.merged_into_id %}Merged into <a href="/crm/deals/{{ deal.merged_into_id }}">#{{ deal.merged_into_id }}</a>.{% endif %}</p>
+    {% endif %}
+    <div class="deal-actions">
+        {% if deal.active %}
+        <form method="post" action="/crm/deals/{{ deal.id }}/stage">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+            <input type="hidden" name="next" value="deal">
+            <label for="deal-stage">Stage</label>
+            <select id="deal-stage" autocomplete="off" name="stage" {{ swap() }} hx-include="closest form" hx-trigger="change" data-autosubmit>
+                {% for s in stages %}
+                <option value="{{ s.key }}"{% if deal.stage == s.key %} selected{% endif %}>{{ s.label }}</option>
+                {% endfor %}
+            </select>
+            <noscript><button type="submit">Move</button></noscript>
+        </form>
+        {% for label, key, style in [("Won", won_stage, "won"), ("Lost", lost_stage, "not_interested")] if key and key != deal.stage and not (label == "Won" and deal.outcome == "won") %}
+        <form method="post" action="/crm/deals/{{ deal.id }}/stage" {{ swap() }}>
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+            <input type="hidden" name="next" value="deal">
+            <input type="hidden" name="stage" value="{{ key }}">
+            <button type="submit" class="btn-outcome btn-outcome-{{ style }}">{{ label }}</button>
+        </form>
+        {% endfor %}
+        {% if not lost_stage %}<a class="btn btn-secondary" href="/crm/deals/{{ deal.id }}/edit#lost_reason">Lost</a>{% endif %}
+        {% elif not deal.merged_into_id %}
+        <form method="post" action="/crm/deals/{{ deal.id }}/restore">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+            <button type="submit">Restore</button>
+        </form>
+        {% endif %}
+        <a class="btn btn-secondary" href="/crm/deals/{{ deal.id }}/edit">Edit all fields</a>
+    </div>
+</div>
+
+{% include "admin/_deal_form_error.html" %}
+{# autocomplete off: on a reload Firefox refills the fields but not `was`, so old values would pass as edits. #}
+<form class="deal-fields" method="post" autocomplete="off" action="/crm/deals/{{ deal.id }}" data-warn-unsaved{% if error %}="rejected"{% endif %}>
+    <input type="hidden" name="was" value="{{ was }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    {% if title_field %}
+    {% set title_id = "cf_" ~ title_field.key %}
+    <div class="form-row">
+        <label for="{{ title_id }}">{{ title_field.label }}{% if title_field.required %} *{% endif %}</label>
+        <input type="text" id="{{ title_id }}" name="{{ title_id }}"{{ invalid_attrs(title_id) }} value="{{ title_value if title_value is not none else '' }}">
+    </div>
+    {% endif %}
+    {% if partner and not partner.is_company %}
+    <div class="form-row">
+        <label for="company_id">{{ org_words(request).singular }}</label>
+        <select id="company_id" name="company_id"{% if 'company_id' in error_fields %} aria-invalid="true"{% endif %} aria-describedby="company-hint{{ ' form-error' if 'company_id' in error_fields }}">
+            <option value="">— none —</option>
+            {% for c in companies %}
+            <option value="{{ c.id }}"{% if form.company_id|string == c.id|string %} selected{% endif %}>{{ c.name }}</option>
+            {% endfor %}
+        </select>
+        <small class="muted" id="company-hint">Changes on every deal of {{ partner.name }}.</small>
+    </div>
+    {% endif %}
+    <div class="form-row">
+        <label for="value_estimate">Estimated value ({{ user.currency }})</label>
+        <input type="number" id="value_estimate" name="value_estimate"{{ invalid_attrs("value_estimate") }} step="any" value="{{ form.value_estimate }}">
+    </div>
+    <div class="form-row">
+        <label for="next_action">Next action</label>
+        <input type="text" id="next_action" name="next_action"{{ invalid_attrs("next_action") }} value="{{ form.next_action }}">
+    </div>
+    <div class="form-row">
+        <label for="next_action_date">Next action date</label>
+        {{ next_action_date.field(form.next_action_date, "next_action_date", error_id="form-error" if "next_action_date" in error_fields else none) }}
+        {{ next_action_date.hint(form.next_action_date, "next_action_date") }}
+    </div>
+    <button type="submit">Save</button>
+</form>
+
+<dl class="deal-details">
+    {% for f in custom_details %}
+    <div><dt>{{ f.label }}</dt><dd class="as-typed">{{ (f.value|day if f.type == "date" else f.value) or "—" }}</dd></div>
+    {% endfor %}
+    {% for label, value in [("Offer", offer.name if offer), ("Source", deal.source), ("Pain points", deal.pain_points), ("Goals", deal.goals)] if value %}
+    <div><dt>{{ label }}</dt><dd class="as-typed">{{ value }}</dd></div>
+    {% endfor %}
+    {% if deal.tags %}
+    <div><dt>Tags</dt><dd>{% for tag in deal.tags %}{% set tag_deal_id = deal.id %}{% set tag_href = "/crm/deals?tag=" ~ tag %}{% include "admin/_deal_tag.html" %}{% endfor %}</dd></div>
+    {% endif %}
+</dl>
+{% include "admin/_campaign_links.html" %}
+<details>
+    <summary>Owner, external ref and parent deal</summary>
+    <dl class="deal-details">
+        <div><dt>Owner</dt><dd>{{ deal.owner_key or "—" }}</dd></div>
+        <div><dt>External ref</dt><dd>{{ deal.external_ref or "—" }}</dd></div>
+        <div><dt>Parent deal</dt><dd>{% if parent %}<a href="/crm/deals/{{ parent.id }}">Deal #{{ parent.id }}</a>{% else %}—{% endif %}</dd></div>
+    </dl>
+</details>
+
+<h2>Log activity</h2>
+{% set activity_action = "/crm/deals/" ~ deal.id ~ "/activities" %}{% include "admin/_activity_form.html" %}
+<div id="deal-history">
+    {% if child_deals %}
+    <h2>Follow-on deals</h2>
+    <ul>
+        {% for c in child_deals %}
+        <li><a href="/crm/deals/{{ c.id }}">#{{ c.id }} — {{ c.service_name }}</a> <span class="pill pill-stage">{{ c.stage|stage_label }}</span></li>
+        {% endfor %}
+    </ul>
+    {% endif %}
+    {% if tasks %}
+    <h2>Delegated tasks</h2>
+    <div class="table-scroll">{% include "admin/_tasks_table.html" %}</div>
+    {% endif %}
+    <h2>Timeline</h2>
+    {% for a in activities %}
+    <div class="activity">
+        <span class="pill">{{ a.type | words }}</span> {{ a|activity_text }}
+        {% if a.source_url %}<div><a href="{{ a.source_url }}" rel="noopener">{{ a.source_url }}</a></div>{% endif %}
+        {% include "admin/_activity_meta.html" %}
+    </div>
+    {% else %}
+    <p class="muted">No activity yet.</p>
+    {% endfor %}
+</div>
+{% endblock %}

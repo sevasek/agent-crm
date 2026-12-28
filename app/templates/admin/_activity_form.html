@@ -1,0 +1,17 @@
+{# The box to log a note, call, email or meeting. Set `activity_action` (where it posts) before including. `note_form` is a rejected submission. #}
+<form method="post" action="{{ activity_action }}" style="margin-bottom:1rem;" data-warn-unsaved>
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <div class="form-row">
+        <select name="type" style="width:auto;" aria-label="Activity type">
+            <option value="note">Note</option>
+            <option value="call"{% if note_form and note_form.type == "call" %} selected{% endif %}>Call</option>
+            <option value="email"{% if note_form and note_form.type == "email" %} selected{% endif %}>Email</option>
+            <option value="meeting"{% if note_form and note_form.type == "meeting" %} selected{% endif %}>Meeting</option>
+        </select>
+    </div>
+    <div class="form-row">
+        {% if note_form %}<p class="error" id="note-error" role="alert">Write a note first. Nothing was added.</p>{% endif %}
+        <textarea name="body" placeholder="What happened?" aria-label="Activity note" required{% if note_form %} aria-invalid="true" aria-describedby="note-error"{% endif %}></textarea>
+    </div>
+    <button type="submit">Add</button>
+</form>

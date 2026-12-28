@@ -161,7 +161,7 @@ def test_convert_from_ui(logged_in_client, db):
         "note": "Worth pursuit",
     }, follow_redirects=False)
     assert resp.status_code == 303
-    assert resp.headers["location"] == f"/crm/deals/{lead['id']}/edit"
+    assert resp.headers["location"] == f"/crm/deals/{lead['id']}"
     deal = get_deal(lead["id"])
     assert deal["type"] == "opportunity"
     assert len(list_partners()) == before + 2

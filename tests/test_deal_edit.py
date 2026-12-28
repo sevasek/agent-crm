@@ -41,7 +41,7 @@ def test_edit_deal_form_shows_existing_fields(logged_in_client, db):
     assert 'name="stage"' not in html
 
 
-def test_edit_deal_saves_and_returns_to_partner(logged_in_client, db):
+def test_edit_deal_saves_and_opens_the_deal(logged_in_client, db):
     pid, _, deal_id = _deal(db, pain_points="old pain", next_action="Ping")
     resp = logged_in_client.post(
         f"/crm/deals/{deal_id}/edit",
@@ -57,7 +57,7 @@ def test_edit_deal_saves_and_returns_to_partner(logged_in_client, db):
         follow_redirects=False,
     )
     assert resp.status_code == 303
-    assert resp.headers["location"] == f"/contacts/partners/{pid}"
+    assert resp.headers["location"] == f"/crm/deals/{deal_id}"
 
     deal = get_deal(deal_id)
     assert deal["source"] == "website"
@@ -121,9 +121,9 @@ def test_edit_deal_missing_redirects(logged_in_client, db):
     assert resp.headers["location"] == "/crm/deals"
 
 
-def test_edit_deal_invalid_value_keeps_existing(logged_in_client, db):
+def test_edit_deal_invalid_value_is_refused(logged_in_client, db):
     _, _, deal_id = _deal(db, pain_points="keep me")
-    logged_in_client.post(
+    resp = logged_in_client.post(
         f"/crm/deals/{deal_id}/edit",
         data={
             "csrf_token": generate_csrf_token(logged_in_client.cookies.get("session")),
@@ -137,8 +137,10 @@ def test_edit_deal_invalid_value_keeps_existing(logged_in_client, db):
         follow_redirects=False,
     )
     deal = get_deal(deal_id)
+    assert resp.status_code == 400
+    assert "The value must be a number" in resp.text
     assert deal["value_estimate"] == 8000
-    assert deal["source"] == "website"
+    assert deal["source"] == "referral"
 
 
 def test_edit_deal_null_source_does_not_render_none(logged_in_client, db):
@@ -301,7 +303,7 @@ def test_edit_deal_form_lists_parent_candidates_and_children(logged_in_client, d
     assert 'name="parent_deal_id"' in parent_page.text
     parent_select = _select_html(parent_page.text, "parent_deal_id")
     assert f'<option value="{parent_id}"' not in parent_select
-    assert f"/crm/deals/{child_id}/edit" in parent_page.text
+    assert f'<a href="/crm/deals/{child_id}">' in parent_page.text
     assert "Follow-on deals" in parent_page.text
     assert "Support" in parent_page.text
 
@@ -322,7 +324,7 @@ def test_edit_deal_sets_parent(logged_in_client, db):
         follow_redirects=False,
     )
     assert resp.status_code == 303
-    assert resp.headers["location"] == f"/contacts/partners/{pid}"
+    assert resp.headers["location"] == f"/crm/deals/{child_id}"
     assert get_deal(child_id)["parent_deal_id"] == parent_id
 
 
@@ -386,9 +388,9 @@ def test_new_deal_sets_parent(logged_in_client, db):
         follow_redirects=False,
     )
     assert resp.status_code == 303
-    assert resp.headers["location"] == f"/contacts/partners/{pid}"
     follow_ons = [d for d in list_deals(partner_id=pid) if d.get("parent_deal_id") == parent_id]
     assert follow_ons
+    assert resp.headers["location"] == f"/crm/deals/{follow_ons[0]['id']}"
     assert follow_ons[0]["source"] == "repeat"
 
 

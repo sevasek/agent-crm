@@ -39,7 +39,7 @@ def test_company_page_rolls_up_people_deals_and_activity(logged_in_client):
     deal_id = create_deal(person_id, sid)
     log_activity(person_id, "call", "Spoke about the audit", deal_id=deal_id)
     resp = logged_in_client.get(f"/contacts/partners/{company_id}")
-    assert f'<a href="/crm/deals/{deal_id}/edit">Consulting</a>' in resp.text
+    assert f'<a href="/crm/deals/{deal_id}">Consulting</a>' in resp.text
     assert "Recent activity with these people" in resp.text
     assert "Spoke about the audit" in resp.text
 
@@ -60,7 +60,7 @@ def test_deal_card_shows_offer_owner_campaign_and_parent_link(logged_in_client):
     assert "Audit package" in resp.text
     assert "owner alice" in resp.text
     assert f'href="/crm/campaigns/{campaign["id"]}">Spring push</a>' in resp.text
-    assert f'<a href="/crm/deals/{parent_id}/edit">deal #{parent_id}</a>' in resp.text
+    assert f'<a href="/crm/deals/{parent_id}">deal #{parent_id}</a>' in resp.text
 
 
 def test_partner_and_deal_pages_show_delegated_tasks(logged_in_client):
@@ -104,7 +104,7 @@ def test_converted_lead_url_redirects_to_its_deal(logged_in_client):
     assert err is None, err
     resp = logged_in_client.get(f"/crm/leads/{lead['id']}", follow_redirects=False)
     assert resp.status_code == 303
-    assert resp.headers["location"] == f"/crm/deals/{lead['id']}/edit"
+    assert resp.headers["location"] == f"/crm/deals/{lead['id']}"
 
 
 def test_partners_list_shows_and_sorts_by_company(logged_in_client):

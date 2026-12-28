@@ -75,14 +75,45 @@ def test_passes_on_a_good_repo(repo):
     assert result.stdout.count("1 passed") == 4
 
 
-def test_tests_get_a_network_that_only_has_loopback(repo):
-    """Or a container starting elsewhere breaks the browser tests (issue 344)."""
+def record_network(repo):
+    """Make one of the fake repo's tests write down which network it ran in."""
+    seen = repo.parent / "netns"
     (repo / "tests/test_a0.py").write_text(
-        "import socket\n\ndef test_a():\n    assert [name for _, name in socket.if_nameindex()] == ['lo']\n")
-    result = ci(repo)
-    if "NOTE  no private network" in result.stdout:
+        "import os\n\ndef test_a():\n"
+        f"    open({str(seen)!r}, 'w').write(os.readlink('/proc/self/ns/net'))\n")
+    return seen
+
+
+def can_create_namespaces():
+    """Asked here rather than of ci.sh, so that a broken probe there fails the test."""
+    try:
+        return subprocess.run(
+            ["unshare", "--map-root-user", "--net", "ip", "link", "set", "lo", "up"], capture_output=True
+        ).returncode == 0
+    except FileNotFoundError:
+        return False
+
+
+def test_tests_run_in_their_own_network(repo):
+    """Or a container starting elsewhere breaks the browser tests (issue 344)."""
+    if not can_create_namespaces():
         pytest.skip("this system does not allow a private network namespace")
+    seen = record_network(repo)
+    result = ci(repo)
     assert result.returncode == 0, result.stdout + result.stderr
+    assert "NOTE  no private network" not in result.stdout
+    assert seen.read_text() != os.readlink("/proc/self/ns/net")
+
+
+def test_without_namespaces_the_tests_still_run_and_the_summary_says_so(repo):
+    (repo / "bin/unshare").write_text("#!/bin/sh\nexit 1\n")
+    (repo / "bin/unshare").chmod(0o755)
+    seen = record_network(repo)
+    result = ci(repo)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert seen.read_text() == os.readlink("/proc/self/ns/net")
+    summary = result.stdout[result.stdout.index("PASS  install"):]
+    assert "NOTE  no private network" in summary
 
 
 def test_failed_install_fails_even_with_an_old_venv(repo):

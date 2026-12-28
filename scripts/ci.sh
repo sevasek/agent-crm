@@ -211,7 +211,8 @@ loopback_only=(unshare --map-root-user --net bash -c
 if "${loopback_only[@]}" true 2>/dev/null; then
   own_network=("${loopback_only[@]}")
 else
-  echo "NOTE  no private network here, so browser tests can fail when the machine's network changes"
+  no_own_network="NOTE  no private network here, so browser tests can fail when the machine's network changes"
+  echo "$no_own_network"
 fi
 
 pytest_with_db() {
@@ -310,6 +311,9 @@ if [[ $quick -eq 0 && ( "$(git rev-parse HEAD)" != "$sha" || -n "$(git status --
   git status --short
   failed=1
 fi
+
+# Again here, where it is read: the line at the start scrolls away.
+[[ -z ${no_own_network:-} || $run_tests -eq 0 ]] || echo "$no_own_network"
 
 label=$([[ $quick -eq 1 ]] && echo "QUICK (not a pre-merge run)" || echo FULL)
 [[ ${#skipped[@]} -eq 0 ]] || label="SELECTED (skipped: ${skipped[*]})"

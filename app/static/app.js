@@ -161,6 +161,7 @@ document.addEventListener("keydown", function (event) {
 // list, would log another call, often for another deal: the rows have moved.
 (function () {
     var redrawn = -Infinity;
+    var told;  // the redraw that a message was shown for
     function note() { redrawn = performance.now(); }
     document.addEventListener("crm:redrawn", note);
     document.addEventListener("htmx:afterSwap", function (event) {
@@ -171,9 +172,10 @@ document.addEventListener("keydown", function (event) {
         if (performance.now() - redrawn > 700) return;
         event.preventDefault();
         if (event.detail > 1) return;  // a plain double-click
-        document.dispatchEvent(new CustomEvent("crm:message", { detail: {
-            text: "The list had just changed, so that click was ignored. Click again if you meant it.", level: "error"
-        } }));
+        var text = "The list had just changed, so that click was ignored. Click again if you meant it.";
+        if (told === redrawn || document.getElementById("messages").textContent.indexOf(text) >= 0) return;
+        told = redrawn;
+        document.dispatchEvent(new CustomEvent("crm:message", { detail: { text: text, level: "error" } }));
     });
     // Holding Enter down on an outcome.
     document.addEventListener("keydown", function (event) {
@@ -564,6 +566,10 @@ document.addEventListener("keydown", function (event) {
 // position. That happens when an action's answer replaces it, and every 20
 // seconds if the database has changed: the server answers 204 when it has not
 // (live_version in app/routers/admin.py). Records in it carry data-deal-id.
+//
+// A check goes on while the person is busy, and only the redraw waits. So
+// whatever holds it back, for however long, the form tokens stay valid and
+// the notice line says that the page is waiting.
 (function () {
     function live() { return document.querySelector("[data-live]"); }
     if (!live() || !window.htmx) return;
@@ -660,17 +666,27 @@ document.addEventListener("keydown", function (event) {
 
     var request = null;   // the one on its way
     var failures = 0;     // in a row
+    var held = 0;         // checks in a row that found a change and could not show it
     var saving = false;
     var pressed = false;  // main mouse button or finger down: a click, a drag or a scroll
     var recheck = false;  // look again after the next action: the page may be out of date
 
-    var status = document.createElement("div");
-    status.setAttribute("role", "status");
-    document.getElementById("messages").after(status);
+    var status = document.getElementById("live-notice");
     function say(text) {
-        if (status.textContent === text) return;
-        status.textContent = text;
-        status.className = text ? "error" : "";
+        if (status.textContent !== text) status.textContent = text;
+    }
+
+    // Text selected in the live part. A selection that only touches its edge, as
+    // after a triple-click on the line above, has none.
+    function selects() {
+        var selection = window.getSelection();
+        if (selection.isCollapsed) return false;
+        var part = selection.getRangeAt(0).cloneRange();
+        var all = document.createRange();
+        all.selectNodeContents(live());
+        if (part.compareBoundaryPoints(Range.START_TO_START, all) < 0) part.setStart(all.startContainer, all.startOffset);
+        if (part.compareBoundaryPoints(Range.END_TO_END, all) > 0) part.setEnd(all.endContainer, all.endOffset);
+        return part.toString().trim() !== "";
     }
 
     // Redrawing now would get in the way. A menu that was used keeps the focus
@@ -678,9 +694,7 @@ document.addEventListener("keydown", function (event) {
     var tellsOpen = CSS.supports("selector(:open)");
     function busy() {
         var active = document.activeElement;
-        var selected = window.getSelection();
-        return document.hidden || saving || pressed || document.querySelector("dialog[open], .sortable-chosen")
-            || !selected.isCollapsed && selected.containsNode(live(), true)
+        return saving || pressed || selects() || document.querySelector("dialog[open], .sortable-chosen")
             || live().contains(active) && active.matches(
                 "input, textarea, " + (tellsOpen ? "select:open" : "select"));
     }
@@ -701,37 +715,56 @@ document.addEventListener("keydown", function (event) {
         }).join();
     }
 
+    // Every form on the page gets the answer's token, also where nothing is redrawn.
+    function renewTokens(token) {
+        [document, document.getElementById("message-template").content].forEach(function (place) {
+            place.querySelectorAll("[name=csrf_token]").forEach(function (input) { input.value = token; });
+            place.querySelectorAll("[data-csrf]").forEach(function (link) { link.setAttribute("data-csrf", token); });
+        });
+    }
+
     // Returns what the notice line should say.
     function redraw(html) {
-        if (busy()) return status.textContent;  // the next check asks again
-        var fresh = parse(html).querySelector("[data-live]");
+        var answer = parse(html);
+        var fresh = answer.querySelector("[data-live]");
         if (!fresh) throw new Error("not this page");
-        var kept = remember();
-        var homeless = kept.typed.find(function (place) { return !find(place, fresh); });
-        if (homeless) {
-            recheck = true;
-            return homeless.name + " is no longer on this list. Log or clear the note to update it.";
-        }
+        var token = answer.querySelector("[name=csrf_token]");
+        renewTokens(token.value);
+        var root = live();
         var parts = children(fresh);
-        var sent = asSent(parts, fresh.querySelector("[name=csrf_token]"));
-        var changed = false;
-        parts.forEach(function (part, index) {
-            var old = kept.root.children[index];
-            if (old && sent[index] === shown[index] && order(old) === order(part)) return;
-            if (old) old.replaceWith(part); else kept.root.append(part);
-            window.htmx.process(part);
-            changed = true;
+        var sent = asSent(parts, token);
+        var changed = parts.map(function (part, index) {
+            var old = root.children[index];
+            return !old || sent[index] !== shown[index] || order(old) !== order(part);
         });
-        while (kept.root.children.length > parts.length) kept.root.lastElementChild.remove();
-        kept.root.setAttribute("data-live", fresh.getAttribute("data-live"));
-        shown = sent;
-        restore(kept);
-        if (changed) document.dispatchEvent(new CustomEvent("crm:redrawn"));
+        if (changed.indexOf(true) >= 0 || root.children.length > parts.length) {
+            var kept = remember();
+            var homeless = kept.typed.find(function (place) { return !find(place, fresh); });
+            recheck = !!homeless || !!busy();
+            if (homeless) return homeless.name + " is no longer on this list. Log or clear the note to update it.";
+            if (recheck) {
+                held += 1;
+                return held < 3 ? "" : "This page has changed, but waits for you to finish: leave the note, "
+                    + "the menu or the card you are on, or click elsewhere to clear selected text.";
+            }
+            parts.forEach(function (part, index) {
+                if (!changed[index]) return;
+                var old = root.children[index];
+                if (old) old.replaceWith(part); else root.append(part);
+                window.htmx.process(part);
+            });
+            while (root.children.length > parts.length) root.lastElementChild.remove();
+            shown = sent;
+            restore(kept);
+            document.dispatchEvent(new CustomEvent("crm:redrawn"));
+        }
+        held = 0;
+        root.setAttribute("data-live", fresh.getAttribute("data-live"));
         return "";
     }
 
     function check() {
-        if (request || busy()) return;
+        if (request || saving || document.hidden) return;
         var mine = request = new AbortController();
         // Not through htmx: this is no action of the person's, so it must not
         // wait in the queue or show the messages of a failed save.
@@ -746,13 +779,12 @@ document.addEventListener("keydown", function (event) {
             if (request !== mine) return;
             request = null;
             if (html === null) {
+                failures = 0;
                 say("You are signed out, so this page is no longer updated. Reload the page to sign in.");
-                // Signed in again in another tab, the forms here need new tokens.
-                live().setAttribute("data-live", "");
-                shown = [];
                 return;
             }
             var notice = html && redraw(html);  // empty: nothing has changed
+            if (!html) held = 0;
             failures = 0;
             say(notice);
         }).catch(function () {
@@ -780,15 +812,21 @@ document.addEventListener("keydown", function (event) {
     });
     // Touch has its own events: a scroll by finger ends its pointer events early.
     // A context menu takes the release, so the page may never hear of that.
-    ["pointerdown", "pointermove", "pointerup", "pointercancel", "contextmenu",
-        "touchstart", "touchend", "touchcancel"].forEach(function (name) {
+    ["pointerdown", "pointermove", "pointerup", "pointercancel", "contextmenu"].forEach(function (name) {
         document.addEventListener(name, function (event) {
             if (event.pointerType === "touch") return;
-            if (event.touches) pressed = event.touches.length > 0;
-            else if (name === "pointermove") pressed = pressed && event.buttons > 0;
+            if (name === "pointermove") pressed = pressed && event.buttons > 0;
             else pressed = name === "pointerdown" && event.button === 0;
-        }, { capture: true, passive: true });
+        }, true);
     });
+    // The end of a touch goes to the element it began on, even if that has been
+    // redrawn away, so listen there.
+    function touch(event) { pressed = event.touches.length > 0; }
+    document.addEventListener("touchstart", function (event) {
+        touch(event);
+        event.target.addEventListener("touchend", touch);
+        event.target.addEventListener("touchcancel", touch);
+    }, { capture: true, passive: true });
 })();
 
 // Definitions > Stages: drag a row by its handle to reorder. The hidden

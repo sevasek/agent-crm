@@ -95,14 +95,20 @@ Existing exceptions are tracked in #223: `services/deal_tags.py` imports from
 - **Live refresh:** the part of a page marked `data-live="{{ request.state.live_version }}"`
   (the board, the call list) is redrawn when the database has changed. `app.js`
   asks for the page again every 20 seconds, with the version it shows, and
-  `live_version` in `admin.py` answers 204 while that is current. The version is
-  the time and size of the database file and its write-ahead log
-  (`change_stamp` in `database.py`), so it sees a commit from any process and
-  runs no query. It is read before the page's data, never after. Only children
-  that differ from what the server last sent are replaced, and never during a drag,
-  a press, a save, a question, an open menu, a text selection or in a focused field. Typed text, focus and scroll are put back,
-  by `data-deal-id`. A check does not extend a session or send a message; signed
-  out, or after a minute without an answer, the page says it is out of date.
+  `live_version` in `admin.py` answers 204 while that is current. The version is a
+  hash of the time and size of the database file and its write-ahead log
+  (`change_stamp` in `database.py`), which sees a commit from any process and
+  runs no query, with the session, the date and the hour. It is read before the
+  page's data, never after. Every full answer renews the page's form tokens, so a
+  page left open can still save. Only children that differ from what the server
+  last sent are replaced. That waits during a drag, a press, a save, a question,
+  an open menu, a text selection or while a field has the focus, but the checks go
+  on, and after three the notice line (`#live-notice`) says the page is waiting.
+  Typed text, focus and scroll are put back, by `data-deal-id`. A check does not
+  extend a session or send a message; signed out, or after a minute without an
+  answer, the notice line says so.
+- **Messages beside call outcomes** take no room in the layout. One that moved the
+  list would put another deal under the pointer.
 - **Bot/script call:** `X-API-Key` → `api.py` (IP allowlist → key + scope
   check → rate limit → body cap) → service → sqlite → JSON.
 - **CLI call:** `crm <resource> <action>` → `GET /api/v1/openapi.json` (cached, read key) to

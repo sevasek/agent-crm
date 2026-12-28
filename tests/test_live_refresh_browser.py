@@ -1,9 +1,13 @@
 """The board and the call list in a real browser when they are redrawn: after
 an action on another row, and by the live refresh."""
 import re
+from datetime import datetime, timedelta
 
 import pytest
 
+from app.routers import admin
+from app.routers import auth as auth_router
+from app.services import auth
 from app.services.deal_fields import define_field, save_values
 from app.services.deal_tags import apply_deal_tags
 from app.services.deals import create_deal, get_deal, mark_lost, move_deal
@@ -207,14 +211,20 @@ def test_a_click_just_after_a_refresh_does_not_log_a_call(page, deal, other):
     mark_lost(deal, lost_reason="Not a fit")
     _tick(page)
     _row(page, "Bo Li").get_by_role("button", name="Warm").click()
-    expect(page.get_by_role("alert").locator(".message")).to_contain_text("list had just changed")
+    _row(page, "Bo Li").get_by_role("button", name="Warm").click()
+    page.wait_for_timeout(200)
+    expect(page.get_by_role("alert").locator(".message")).to_contain_text("list had just changed")  # said once
     assert _calls(other) == []
 
 
+WAITS = "This page has changed, but waits for you to finish"
+
+
 @pytest.mark.parametrize("doing", ["dragging", "menu", "dialog", "typing", "saving", "hidden"])
-def test_nothing_is_checked_or_redrawn_while_busy(page, deal, other, doing):
+def test_nothing_is_redrawn_while_busy(page, deal, other, doing):
     _open(page, CALLS if doing == "typing" else BOARD)
     page.set_viewport_size({"width": 1900, "height": 900})
+    _count_redraws(page)
     checks = _checks(page)
     gate = Gate(page) if doing == "saving" else None
     if doing == "dragging":
@@ -236,9 +246,15 @@ def test_nothing_is_checked_or_redrawn_while_busy(page, deal, other, doing):
     else:
         page.evaluate("Object.defineProperty(document, 'hidden', {value: true, configurable: true})")
     move_deal(other, "nurture")
-    page.clock.run_for(60_000 if doing != "saving" else 40_000)  # a save gives up after 60
-    page.wait_for_timeout(200)
-    assert checks == []
+    if doing in ("dialog", "saving", "hidden"):  # nothing to gain from asking
+        page.clock.run_for(40_000)  # a save gives up after 60
+        page.wait_for_timeout(200)
+        assert checks == []
+    else:
+        for said in (0, 0, 1):  # it never waits for more than a minute without saying so
+            _tick(page)
+            expect(page.get_by_text(WAITS)).to_have_count(said)
+    assert page.evaluate("redraws") == 0
     if doing == "typing":
         expect(_note(page, "Jane Doe")).to_be_focused()
         page.evaluate("document.activeElement.blur()")
@@ -259,6 +275,7 @@ def test_nothing_is_checked_or_redrawn_while_busy(page, deal, other, doing):
         expect(_row(page, "Bo Li")).to_have_count(0)
     else:
         expect(_column(page, "nurture")).to_have_count(1)
+    expect(page.get_by_text(WAITS)).to_have_count(0)
     if doing == "menu":
         expect(_select(page, deal)).to_be_focused()
 
@@ -335,7 +352,7 @@ def test_signed_out_says_so_once_and_catches_up_after_signing_in(page, deal, oth
     page.clock.run_for(20_000)
     expect(note).to_have_count(1)
     page.evaluate("""() => { window.said = 0; new MutationObserver(() => said++).observe(
-        document.querySelector("#messages + [role=status]"), {childList: true, characterData: true, subtree: true}); }""")
+        document.querySelector("#live-notice"), {childList: true, characterData: true, subtree: true}); }""")
     page.clock.run_for(20_000)
     page.wait_for_timeout(200)
     assert page.evaluate("said") == 0
@@ -428,15 +445,33 @@ def test_a_move_on_the_board_is_not_redrawn_again(page, deal, other):
     assert page.evaluate("redraws") == 0
 
 
-def test_selected_text_stays_selected(page, deal, other):
+SELECT = """what => { const list = document.querySelector("#calls-table");
+    if (what === "all") return getSelection().selectAllChildren(document.body);
+    const range = document.createRange();  // a triple-click: it ends at the start of the list
+    range.setStart(list.previousElementSibling, 0);
+    range.setEnd(list, 0);
+    getSelection().removeAllRanges();
+    getSelection().addRange(range); }"""
+
+
+def test_selected_text_stays_selected_and_the_page_says_it_waits(page, deal, other):
     _open(page, CALLS)
-    checks = _checks(page)
-    page.evaluate("getSelection().selectAllChildren(document.querySelector('#calls-table .btn-tel'))")
+    page.evaluate(SELECT, "all")
     mark_lost(other, lost_reason="Not a fit")
-    page.clock.run_for(20_000)
-    page.wait_for_timeout(200)
-    assert checks == [] and page.evaluate("getSelection().toString()") == "555-0100"
+    for said in (0, 0, 1):
+        _tick(page)
+        expect(page.get_by_text(WAITS)).to_have_count(said)
+    assert "Bo Li" in page.evaluate("getSelection().toString()")
     page.evaluate("getSelection().removeAllRanges()")
+    _tick(page)
+    expect(_row(page, "Bo Li")).to_have_count(0)
+    expect(page.get_by_text(WAITS)).to_have_count(0)
+
+
+def test_a_selection_that_only_touches_the_list_does_not_hold_it_back(page, deal, other):
+    _open(page, CALLS)
+    page.evaluate(SELECT, "edge")
+    mark_lost(other, lost_reason="Not a fit")
     _tick(page)
     expect(_row(page, "Bo Li")).to_have_count(0)
 
@@ -461,3 +496,153 @@ def test_a_note_that_holds_the_list_back_is_mentioned(page, deal, other, then):
         expect(_status(page)).to_contain_text("Logged No answer for Bo Li")
     expect(notice).to_have_count(0)
     expect(_row(page, "Bo Li")).to_have_count(0)
+
+
+# ---- A page left open for longer than a form token lasts
+
+TOKENS = """() => [...document.querySelectorAll("[name=csrf_token]"),
+    ...document.getElementById("message-template").content.querySelectorAll("[name=csrf_token]")].map(i => i.value)
+    .concat([...document.querySelectorAll("[data-csrf]")].map(a => a.dataset.csrf))"""
+
+
+def _an_hour_later(monkeypatch):
+    class Later(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return datetime.now(tz) + timedelta(hours=1)
+    monkeypatch.setattr(admin, "datetime", Later)
+
+
+@pytest.mark.parametrize("url", [BOARD, CALLS])
+@pytest.mark.parametrize("database", ["quiet", "changed elsewhere"])
+def test_a_page_open_for_longer_than_a_token_lasts_can_still_save(page, deal, monkeypatch, url, database):
+    _open(page, url)
+    _count_redraws(page)
+    old = page.evaluate(TOKENS)
+    monkeypatch.setattr(auth, "CSRF_MAX_AGE", 5)
+    page.wait_for_timeout(6100)
+    if database == "quiet":
+        _an_hour_later(monkeypatch)
+    else:
+        create_partner("Not on this page")
+    assert _tick(page) == 200
+    assert page.evaluate("redraws") == 0
+    assert len(old) > 3 and not set(old) & set(page.evaluate(TOKENS))
+    if url == BOARD:
+        _select(page, deal).select_option("contacted")
+        expect(_status(page)).to_contain_text("to Contacted")
+    else:
+        _row(page, "Jane Doe").get_by_role("button", name="No answer").click()
+        expect(_status(page)).to_contain_text("Logged No answer")
+
+
+def test_signing_in_again_while_the_tab_is_hidden_brings_new_tokens(page, base_url, deal):  # noqa: F811
+    _open(page, BOARD)
+    page.evaluate("Object.defineProperty(document, 'hidden', {value: true, configurable: true})")
+    session = auth_router.cookie_signer.dumps({"user_id": 1, "sv": 0, "again": 1})
+    page.context.add_cookies([{"name": "session", "value": session, "url": base_url}])
+    with page.expect_response(lambda r: _is_check(r.request)) as answer:
+        page.evaluate("delete document.hidden; document.dispatchEvent(new Event('visibilitychange'))")
+    answer.value.finished()
+    page.wait_for_timeout(100)
+    _select(page, deal).select_option("contacted")
+    expect(_status(page)).to_contain_text("to Contacted")
+
+
+# ---- Nothing that appears may move the list under the pointer
+
+@pytest.mark.parametrize("gap", [200, 500, 900])
+def test_clicking_again_after_an_ignored_click_calls_the_same_deal(page, deal, other, gap):
+    service = get_deal(deal)["service_id"]
+    deals = [create_deal(create_partner(f"Person {i}", phone=f"555-020{i}"), service, stage="qualified",
+                         value_estimate=9000) for i in range(5)]
+    page.set_viewport_size({"width": 1440, "height": 900})
+    _open(page, CALLS)
+    mark_lost(deals[0], lost_reason="Not a fit")
+    _tick(page)
+    box = _row(page, "Person 3").get_by_role("button", name="No answer").bounding_box()
+    spot = box["x"] + box["width"] / 2, box["y"] + box["height"] / 2
+    page.mouse.click(*spot)
+    expect(page.get_by_role("alert").locator(".message")).to_contain_text("list had just changed")
+    for _ in range(5):
+        page.wait_for_timeout(gap)
+        page.mouse.click(*spot)
+    page.wait_for_timeout(400)
+    calls = {d: len(_calls(d)) for d in [deal, other, *deals]}
+    assert calls.pop(deals[3]) >= 1
+    assert not any(calls.values())
+
+
+def test_messages_and_the_notice_do_not_move_the_list(page, deal, other):
+    _open(page, CALLS)
+    row = _row(page, "Bo Li")
+    top = row.bounding_box()["y"]
+    _row(page, "Jane Doe").get_by_role("button", name="No answer").click()
+    expect(_status(page)).to_contain_text("Logged No answer")
+    assert row.bounding_box()["y"] == top
+    page.route(re.compile("call-outcome"), lambda route: route.fulfill(status=500))
+    page.wait_for_timeout(700)
+    _row(page, "Jane Doe").get_by_role("button", name="No answer").click()
+    expect(page.get_by_role("alert").locator(".message")).to_be_visible()
+    assert row.bounding_box()["y"] == top
+    page.context.clear_cookies()
+    page.clock.run_for(20_000)
+    expect(page.get_by_text("You are signed out")).to_be_in_viewport()
+    assert row.bounding_box()["y"] == top
+
+
+# ---- The rest of the second review
+
+def test_a_finger_down_while_an_answer_replaces_the_table_does_not_stop_the_refresh(page, deal, other):
+    _open(page, CALLS)
+    gate = Gate(page)
+    _row(page, "Jane Doe").get_by_role("button", name="No answer").click()
+    touch = """kind => { window.finger ??= document.querySelector("#calls-table tr:last-child td");
+        const t = new Touch({identifier: 1, target: finger});
+        finger.dispatchEvent(new TouchEvent(kind, {bubbles: true, touches: kind === "touchend" ? [] : [t]})); }"""
+    page.evaluate(touch, "touchstart")
+    gate.answer(0)
+    assert not page.evaluate("finger.isConnected")
+    mark_lost(other, lost_reason="Not a fit")
+    _tick(page)
+    expect(_row(page, "Bo Li")).to_have_count(1)  # the finger is still down
+    page.evaluate(touch, "touchend")
+    _tick(page)
+    expect(_row(page, "Bo Li")).to_have_count(0)
+
+
+def test_failures_before_signing_out_do_not_count_afterwards(page, deal):
+    _open(page, BOARD)
+    where = re.compile("/crm/pipeline")
+    cookies = page.context.cookies()
+
+    def fail():
+        page.route(where, lambda route: route.abort())
+        page.clock.run_for(20_000)
+        page.wait_for_timeout(100)
+        page.unroute(where)
+
+    fail()
+    fail()
+    page.context.clear_cookies()
+    page.clock.run_for(20_000)
+    expect(page.get_by_text("You are signed out")).to_have_count(1)
+    page.context.add_cookies(cookies)
+    fail()
+    expect(page.get_by_text("The server does not answer")).to_have_count(0)
+
+
+@pytest.mark.parametrize("width, height", [(1440, 900), (390, 844)])
+def test_messages_on_the_call_view_cover_and_move_no_outcome(page, deal, width, height):
+    page.set_viewport_size({"width": width, "height": height})
+    page.goto(f"/actions/deals/{deal}/call")
+    buttons = page.locator(".btn-outcome")
+    buttons.last.scroll_into_view_if_needed()
+    page.route(re.compile("call-outcome"), lambda route: route.fulfill(status=500))
+    before = [b.bounding_box() for b in buttons.all()]
+    buttons.first.click()
+    expect(page.get_by_role("alert").locator(".message")).to_be_in_viewport()
+    assert [b.bounding_box() for b in buttons.all()] == before
+    assert page.evaluate("""() => [...document.querySelectorAll(".btn-outcome")].every(b => {
+        const r = b.getBoundingClientRect();
+        return b.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)); })""")

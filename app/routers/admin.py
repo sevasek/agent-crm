@@ -1,3 +1,4 @@
+import hashlib
 import json
 import math
 from datetime import datetime, time, timedelta, timezone
@@ -152,9 +153,13 @@ def live_version(request: Request, _user=Depends(require_login)):
     """Live refresh: app.js asks for the page again with the version it shows,
     and gets a 204 while nothing in the database has changed. The version is
     read before the route reads its data, so no change can fall in between. The
-    date is in it because "due today" changes at midnight.
+    date is in it because "due today" changes at midnight. The session and the
+    hour are in it so that a page left open gets new form tokens, which belong
+    to one session and last CSRF_MAX_AGE, also when nothing else changes.
     """
-    version = f"{operator_today()}-{change_stamp()}"
+    hour = datetime.now(timezone.utc).strftime("%Y-%m-%d %H")
+    parts = (get_session_cookie(request), hour, operator_today(), change_stamp())
+    version = hashlib.sha256("|".join(map(str, parts)).encode()).hexdigest()
     if request.method == "GET" and request.headers.get("x-live-version") == version:
         raise HTTPException(status_code=204)
     request.state.live_version = version

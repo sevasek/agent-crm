@@ -29,9 +29,10 @@ as `vX.Y.Z` and `latest`, as documented in the README.
 
 - The board and Today's calls update by themselves within about 20 seconds when
   an agent or another tab changes something. They wait during a drag, a save, a
-  question or an open menu and while a note has the focus, and keep typed notes,
-  focus and scroll. Signed out, or without an answer from the server, the page
-  says it is no longer up to date (#291).
+  question or an open menu, while a note has the focus and while text is selected,
+  and say so after a minute. Typed notes, focus and scroll are kept, and a page
+  left open for more than eight hours can still save. Signed out, or without an
+  answer from the server, the page says it is no longer up to date (#291).
 - A Today page, `/today`: due and overdue follow-ups for deals and leads, the top
   calls, open delegated tasks, and what agents logged since yesterday. Each list
   says how many there are and links to the full one, including a new list of all
@@ -259,7 +260,8 @@ as `vX.Y.Z` and `latest`, as documented in the README.
   and so does the focus. If the deal has left the list, a message shows the note
   (#317).
 - A slow double-click on a call outcome logged a second call, often for the deal
-  above or below. A click just after the list has changed is now ignored (#315).
+  above or below. A click just after the list has changed is now ignored, and
+  messages there no longer move the list (#315).
 - Moving a card that was already moved elsewhere no longer leaves a second copy
   in its old column (#326).
 - The Definitions forms ask before another button or a link throws away typed

@@ -110,6 +110,7 @@ if command -v python3 >/dev/null 2>&1 && \
 else
   [[ "$(head -c 15 "$SNAPSHOT")" == "SQLite format 3" ]] || { echo "Not a sqlite database: $SNAPSHOT" >&2; exit 1; }
   aside="${DEST}.pre-restore-$(date -u +%Y-%m-%dT%H%M%SZ).db"
+  [[ ! -e "$aside" && ! -e "$aside-wal" ]] || { echo "Already exists: $aside" >&2; exit 1; }
   for suffix in "" -wal; do
     [[ ! -f "$DEST$suffix" ]] || cp "$DEST$suffix" "$aside$suffix" || { rm -f "$aside" "$aside-wal"; exit 1; }
   done

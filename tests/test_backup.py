@@ -223,6 +223,20 @@ def test_restore_stops_when_the_safety_copy_fails(tmp_path, monkeypatch):
     assert _count(live) == 3
 
 
+def test_restore_without_python_never_overwrites_a_safety_copy(tmp_path):
+    live, snap = tmp_path / "live.db", tmp_path / "snap.db"
+    _make_db(live, rows=2)
+    _make_db(snap, rows=1)
+    (tmp_path / "bin").mkdir()
+    for name, body in {"python3": "exit 1", "date": "echo same-second"}.items():
+        (tmp_path / "bin" / name).write_text(f"#!/bin/sh\n{body}\n")
+        (tmp_path / "bin" / name).chmod(0o755)
+    run = ["bash", str(REPO_ROOT / "scripts/restore.sh"), "--yes", "--no-start", str(snap), str(live)]
+    env = {**os.environ, "PATH": f"{tmp_path / 'bin'}:{os.environ['PATH']}"}
+    assert [subprocess.run(run, env=env).returncode for _ in range(2)] == [0, 1]
+    assert _count(tmp_path / "live.db.pre-restore-same-second.db") == 2
+
+
 @pytest.mark.parametrize("live_exists", [True, False])
 @pytest.mark.parametrize("python", [True, False])
 def test_restore_as_root_leaves_the_database_to_its_owner(tmp_path, python, live_exists):

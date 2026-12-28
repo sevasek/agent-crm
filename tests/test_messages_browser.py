@@ -616,3 +616,64 @@ def test_a_failed_stage_drag_goes_back_and_says_so(page, deal, failure):
         alert.get_by_label("Dismiss message").click()
         page.wait_for_timeout(200)
     assert [s["key"] for s in list_stages() if s["key"] != "demo"] == before
+
+
+# ---- Used before the scripts have run
+
+def _open_without_scripts(page, url, script):
+    """Open `url` with `script` held back. Returns a function that lets it through."""
+    held = []
+    page.route(re.compile(re.escape(script)), held.append)
+    page.goto(url, wait_until="commit")
+    page.locator("main").wait_for()
+
+    def release():
+        while not held:
+            page.wait_for_timeout(20)
+        held.pop().continue_()
+        page.wait_for_load_state("load")
+    return release
+
+
+@pytest.mark.parametrize("script", ["app.js", "htmx.min.js"])
+@pytest.mark.parametrize("where", ["board", "partner", "deal"])
+def test_a_stage_chosen_while_the_page_loads_is_saved(page, deal, where, script):
+    url = {"board": "/crm/pipeline", "deal": f"/crm/deals/{deal}",
+           "partner": f"/contacts/partners/{get_deal(deal)['partner_id']}"}[where]
+    release = _open_without_scripts(page, url, script)
+    menu = page.locator("#deal-stage") if where == "deal" else _select(page, deal)
+    menu.select_option("proposal")
+    release()
+    expect(page.get_by_role("status").locator(".message")).to_contain_text("Moved Jane Doe")
+    assert get_deal(deal)["stage"] == "proposal"
+    moves = [a for a in list_activities_for_deal(deal) if a["body"].startswith("Stage changed")]
+    assert len(moves) == 1
+
+
+def test_won_chosen_while_the_page_loads_still_asks(page, deal):
+    release = _open_without_scripts(page, "/crm/pipeline", "app.js")
+    _select(page, deal).select_option("won")
+    release()
+    expect(page.get_by_role("dialog", name="Mark Jane Doe (Consulting) as won?")).to_be_visible()
+    assert get_deal(deal)["stage"] == "qualified"
+
+
+def test_a_filter_chosen_while_the_page_loads_is_applied(page, deal):
+    release = _open_without_scripts(page, "/crm/deals", "app.js")
+    page.locator(".list-filters select[name=stage]").select_option("proposal")
+    release()
+    expect(page.locator("#results")).to_contain_text("No deals match these filters")
+    expect(page).to_have_url(re.compile("stage=proposal"))
+
+
+def test_an_untouched_or_reloaded_page_sends_nothing(page, deal):
+    page.goto("/crm/pipeline")
+    sent = []
+    page.on("request", lambda request: sent.append(request.url) if request.method == "POST" else None)
+    # Shown but not saved, so a browser that restores fields would restore this.
+    page.evaluate("document.querySelector('.stage-menu').value = 'proposal'")
+    page.reload()
+    page.goto("/crm/deals")
+    page.go_back()
+    page.wait_for_timeout(300)
+    assert sent == []

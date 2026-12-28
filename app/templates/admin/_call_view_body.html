@@ -50,7 +50,7 @@
     <form method="post" action="/actions/deals/{{ deal.id }}/offer" class="stage-form">
         <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
         <label for="offer_id">Offer for this deal</label>
-        <select id="offer_id" name="offer_id" data-autosubmit>
+        <select id="offer_id" name="offer_id" autocomplete="off" data-autosubmit>
             <option value="">— none —</option>
             {% for o in offer_options %}
             <option value="{{ o.id }}" {% if offer and offer.id == o.id %}selected{% endif %}>{{ o.name }}</option>

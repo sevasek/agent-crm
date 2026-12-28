@@ -80,6 +80,32 @@ document.addEventListener("change", function (event) {
     el.form.submit();
 });
 
+// Whether a field differs from what the server sent.
+function isEdited(el) {
+    if (el.type === "checkbox" || el.type === "radio") return el.checked !== el.defaultChecked;
+    if (el.multiple && el.options) {
+        return Array.prototype.some.call(el.options, function (o) { return o.selected !== o.defaultSelected; });
+    }
+    if (el.tagName !== "SELECT") return "defaultValue" in el && el.value !== el.defaultValue;
+    var saved = Array.prototype.filter.call(el.options, function (o) { return o.defaultSelected; }).pop();
+    return el.selectedIndex !== (saved ? saved.index : 0);
+}
+
+// A menu or filter used while the page was still loading: nothing was listening
+// yet, so report the change again. htmx starts listening on this same event,
+// just before this runs. These fields are all autocomplete="off", or the browser
+// could fill in an old value after a reload, and that would be sent as a choice.
+document.addEventListener("DOMContentLoaded", function () {
+    function changed(el) { el.dispatchEvent(new Event("change", { bubbles: true })); }
+    Array.prototype.filter.call(document.querySelectorAll("select[data-autosubmit]"), isEdited).forEach(changed);
+    var filters = document.querySelector("form.list-filters");
+    // Text still being typed reports its own change when the person is done.
+    var missed = filters && Array.prototype.find.call(filters.elements, function (el) {
+        return isEdited(el) && !(el === document.activeElement && el.matches("input:not([type=checkbox], [type=radio])"));
+    });
+    if (missed) changed(missed);
+});
+
 // <button data-confirm="..."> asks before submitting.
 document.addEventListener("submit", function (event) {
     var btn = event.submitter;
@@ -96,15 +122,7 @@ document.addEventListener("submit", function (event) {
 function unsavedText(submitted) {
     function edited(form) {
         if (form.getAttribute("data-warn-unsaved") === "rejected") return true;
-        return Array.prototype.some.call(form.elements, function (el) {
-            if (el.type === "checkbox" || el.type === "radio") return el.checked !== el.defaultChecked;
-            if (el.multiple && el.options) {
-                return Array.prototype.some.call(el.options, function (o) { return o.selected !== o.defaultSelected; });
-            }
-            if (el.tagName !== "SELECT") return "defaultValue" in el && el.value !== el.defaultValue;
-            var saved = Array.prototype.filter.call(el.options, function (o) { return o.defaultSelected; }).pop();
-            return el.selectedIndex !== (saved ? saved.index : 0);
-        });
+        return Array.prototype.some.call(form.elements, isEdited);
     }
     return Array.prototype.some.call(document.querySelectorAll("form[data-warn-unsaved]"), function (form) {
         return form !== submitted && edited(form);

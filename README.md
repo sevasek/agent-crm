@@ -344,6 +344,7 @@ path, so the run stops with a message that says so.
 
 The tests run in four groups at once. Each file's tests are dealt out over the groups, so
 they take about as long as each other, and a test can't rely on another in its file.
+Parameters need the same order in every process, or IDs that show their value.
 
 `ci.sh` runs the tests in a network namespace with only loopback (`unshare` and `ip`),
 because Chromium drops requests in flight when the machine's network changes, as when
@@ -353,8 +354,8 @@ can fail that way while containers are starting.
 
 The test databases go in RAM, in `/dev/shm`, which saves gigabytes of disk writes a run.
 They take about 500 MB and are removed at the end, or by the next run in that checkout if
-one is killed. With less than 2 GB of memory free, or no `/dev/shm`, it prints a `NOTE`
-and keeps them on disk in `TMPDIR`.
+one is killed. With less than 2 GB of memory free, or a `/dev/shm` that is missing
+or can't run scripts, it prints a `NOTE` and keeps them on disk in `TMPDIR`.
 
 ## Support and security
 

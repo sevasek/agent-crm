@@ -58,14 +58,14 @@ def commit(repo):
     subprocess.run([*git, "commit", "-q", "-m", "x"], cwd=repo, check=True)
 
 
-def ci(repo, *args, tmpdir=None):
+def ci(repo, *args, tmpdir=None, prefix=()):
     env = {k: v for k, v in os.environ.items() if not k.startswith("PYTEST_")}
     env["PATH"] = f"{repo / 'bin'}:{env['PATH']}"
     env["DOCKER_LOG"] = str(repo.parent / "docker.log")
     env["TMPDIR"] = str(tmpdir or repo.parent)
     env.pop("CI", None)
     return subprocess.run(
-        ["scripts/ci.sh", *(args or ["--quick"])], cwd=repo, env=env, capture_output=True, text=True, timeout=120
+        [*prefix, "scripts/ci.sh", *(args or ["--quick"])], cwd=repo, env=env, capture_output=True, text=True, timeout=120
     )
 
 
@@ -159,6 +159,13 @@ def test_fewer_files_than_groups_run_once(repo):
     assert ci(repo).stdout.count("1 passed") == 1
 
 
+def test_a_test_whose_id_cannot_be_read_fails(repo):
+    (repo / "tests/test_a:b.py").write_text("def test_b():\n    pass\n")
+    result = ci(repo)
+    assert result.returncode == 1
+    assert "pytest collected 5 tests, but 4 test IDs could be read" in result.stdout
+
+
 def test_file_that_cannot_be_imported_fails(repo):
     (repo / "tests/test_broken.py").write_text("import no_such_module\n")
     assert ci(repo).returncode == 1
@@ -237,6 +244,10 @@ def test_databases_are_in_ram_and_a_killed_runs_folder_is_removed(repo):
 
     ram.mkdir()
     (ram / "from-a-killed-run").touch()
+    # Report enough memory, however much other programs took since the first run.
+    for name, text in {"df": "echo 9999", "awk": "exit 0"}.items():
+        (repo / "bin" / name).write_text(f"#!/bin/sh\n{text}\n")
+        (repo / "bin" / name).chmod(0o755)
     result = ci(repo)
     assert "NOTE  test databases are on disk" not in result.stdout
     assert not ram.exists()
@@ -251,6 +262,21 @@ def test_without_ram_the_databases_are_on_disk_and_the_run_says_so(repo):
     assert result.stdout.count("NOTE  test databases are on disk") == 1
     files, db = map(Path, seen.read_text().split("\n"))
     assert db.parent.parent == repo.parent and db.parent in files.parents
+
+
+def test_a_dev_shm_that_cannot_run_scripts_is_not_used(repo):
+    prefix = ["unshare", "--map-root-user", "--mount", "bash", "-c",
+              'mount -t tmpfs -o noexec tmpfs /dev/shm && "$@" && ls -A /dev/shm', "noexec"]
+    if subprocess.run([*prefix, "true"], capture_output=True).returncode != 0:
+        pytest.skip("this system does not allow a private mount namespace")
+    (repo / "tests/test_a0.py").write_text(
+        "import subprocess\n\ndef test_a(tmp_path):\n    stub = tmp_path / 'stub'\n"
+        "    stub.write_text('#!/bin/sh\\n')\n    stub.chmod(0o755)\n"
+        "    subprocess.run([stub], check=True)\n")
+    result = ci(repo, prefix=prefix)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert result.stdout.count("NOTE  test databases are on disk") == 1
+    assert result.stdout.splitlines()[-1].startswith("CI PASSED"), "a folder was left in /dev/shm"
 
 
 def change(repo, path):

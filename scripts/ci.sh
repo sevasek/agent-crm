@@ -221,16 +221,18 @@ else
 fi
 
 # Free space in a tmpfs is only a limit, so ask for that much free memory too, or the
-# databases would push other programs into swap. A run needs about 500 MB.
+# databases would push other programs into swap. A run needs about 500 MB. Try a script
+# there too: tests run stubs from their temporary folder, which a noexec mount refuses.
 ram_needed=2048
 dbs=$work
 if free=$(df -m -t tmpfs --output=avail /dev/shm 2>/dev/null | tail -n 1) &&
   [[ ${free:-0} -ge $ram_needed ]] &&
   awk -v mb="$ram_needed" '/^MemAvailable:/ { ok = $2 >= mb * 1024 } END { exit !ok }' /proc/meminfo 2>/dev/null &&
-  mkdir -m 700 "$ram" 2>/dev/null; then
+  mkdir -m 700 "$ram" 2>/dev/null &&
+  { printf '#!/bin/sh\n' > "$ram/probe" && chmod +x "$ram/probe" && "$ram/probe"; } 2>/dev/null; then
   dbs=$ram
 elif [[ $run_tests -eq 1 ]]; then
-  echo "NOTE  test databases are on disk: /dev/shm is not a tmpfs with $ram_needed MB of memory free"
+  echo "NOTE  test databases are on disk: no folder in /dev/shm that can run scripts, with $ram_needed MB of memory free"
 fi
 
 pytest_with_db() {
@@ -242,11 +244,19 @@ pytest_with_db() {
 }
 
 # Write the tests to run, one ID per line, to $work/tests. Ask pytest rather than
-# globbing, so that nothing `pytest tests/` would run is missed.
+# globbing, so that nothing `pytest tests/` would run is missed, and check that every
+# test it counted was read.
 collect_tests() {
-  (pytest_with_db collect --collect-only --disable-warnings tests/) > "$work/collected" \
+  local total kept
+  (pytest_with_db collect --collect-only --color=no --disable-warnings tests/) > "$work/collected" \
     || { cat "$work/collected"; return 1; }
   grep -a '^tests/[^:]*::' "$work/collected" > "$work/tests"
+  kept=$(wc -l < "$work/tests")
+  total=$(sed -nE 's/^([0-9]+)(\/[0-9]+)? tests? collected.*/\1/p' "$work/collected" | tail -n 1)
+  [[ $kept == "$total" ]] || {
+    echo "pytest collected ${total:-an unknown number of} tests, but $kept test IDs could be read. Is there a ':' in a test file's name?"
+    return 1
+  }
 }
 
 echo "ci.sh$([[ $quick -eq 1 ]] && echo ' --quick') on $sha"

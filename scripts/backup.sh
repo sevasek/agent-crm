@@ -142,8 +142,13 @@ backup_via_docker() {
   # Any directory of this user's: the snapshot comes out through stdout. gzip
   # fails on a copy that was cut off.
   if ! compose_cmd "${job[@]}" staleness-cron python -c '
-import gzip, shutil, sys, tempfile
+import gzip, os, shutil, sys, tempfile, time
 from app.backup import online_backup
+# A run that was killed leaves its copy of the database behind.
+for entry in list(os.scandir("data")):
+    if entry.name.startswith(".backup-") and entry.is_dir(follow_symlinks=False):
+        if entry.stat(follow_symlinks=False).st_mtime < time.time() - 86400:
+            shutil.rmtree(entry.path, ignore_errors=True)
 with tempfile.TemporaryDirectory(prefix=".backup-", dir="data") as scratch:
     with open(online_backup("data/crm.db", scratch + "/copy.db"), "rb") as copy:
         with gzip.open(sys.stdout.buffer, "wb", compresslevel=1) as out:

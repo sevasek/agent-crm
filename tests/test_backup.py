@@ -141,6 +141,20 @@ def test_a_failed_backup_leaves_no_files(tmp_path, damage):
     assert list(dest.parent.iterdir()) == []
 
 
+@pytest.mark.skipif(os.geteuid() == 0, reason="root can read any file")
+def test_a_source_that_cannot_be_read_leaves_no_files(tmp_path):
+    src, dest = tmp_path / "live.db", tmp_path / "backups/crm-1.db"
+    _make_db(src)
+    src.chmod(0)
+    with pytest.raises(sqlite3.Error):
+        online_backup(str(src), str(dest))
+    assert list(dest.parent.iterdir()) == []
+    dest.write_bytes(b"an earlier backup")
+    with pytest.raises(BackupError, match="already exists"):
+        online_backup(str(src), str(dest))
+    assert dest.read_bytes() == b"an earlier backup"
+
+
 def test_prune_removes_sidecars_without_their_backup(tmp_path):
     for name, old in {"crm-old.db": True, "crm-old.db-wal": False, "crm-old.db-shm": False,
                       "crm-new.db": False, "crm-new.db-wal": True,
@@ -197,6 +211,36 @@ def test_backup_sh_through_docker(tmp_path, container):
     before = (backups / "crm-test.db").read_bytes()
     assert container(backups).returncode != 0
     assert (backups / "crm-test.db").read_bytes() == before
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root can read any file")
+def test_backup_sh_through_docker_when_the_database_is_visible_but_unreadable(tmp_path, container):
+    """The data directory is 0755 and crm.db is 0600, so Python on the host tries first."""
+    seen = tmp_path / "seen.db"
+    _make_db(seen)
+    seen.chmod(0)
+    done = container(tmp_path / "backups", CRM_DB_PATH=str(seen))
+    assert done.returncode == 0, done.stderr
+    assert _count(tmp_path / "backups/crm-test.db") == 6
+
+
+def test_backup_sh_through_docker_removes_what_a_killed_run_left(tmp_path, container):
+    data = tmp_path / "app/data"
+    outside = tmp_path / "outside"
+    for folder in (data / ".backup-old", data / ".backup-new", data / "other-old", outside):
+        folder.mkdir()
+        (folder / "copy.db").write_bytes(b"x")
+    (data / ".backup-old/link").symlink_to(outside)
+    (data / ".backup-link").symlink_to(outside)
+    (data / ".backup-file").write_bytes(b"x")
+    for old in (".backup-old", "other-old", ".backup-link", ".backup-file"):
+        os.utime(data / old, (0, 0), follow_symlinks=False)
+    os.utime(outside, (0, 0))
+    done = container(tmp_path / "backups")
+    assert done.returncode == 0, done.stderr
+    assert sorted(p.name for p in data.iterdir()) == [
+        ".backup-file", ".backup-link", ".backup-new", "crm.db", "other-old"]
+    assert (outside / "copy.db").exists()
 
 
 @pytest.mark.parametrize("code", ["0", "1"])

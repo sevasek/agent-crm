@@ -16,6 +16,7 @@ import sqlite3
 import sys
 import tempfile
 import time
+from contextlib import closing
 from pathlib import Path
 
 
@@ -74,6 +75,8 @@ def online_backup(source_path: str, dest_path: str, *, timeout: float = 30.0) ->
     dest_dir = os.path.dirname(dest_path) or "."
     _secure_dir(dest_dir)
 
+    sidecars = [dest_path + suffix for suffix in ("-wal", "-shm")]
+    created = [dest_path, *(path for path in sidecars if not os.path.exists(path))]
     flags = os.O_CREAT | os.O_EXCL | os.O_WRONLY
     try:
         fd = os.open(dest_path, flags, 0o600)
@@ -81,38 +84,30 @@ def online_backup(source_path: str, dest_path: str, *, timeout: float = 30.0) ->
     except FileExistsError as exc:
         raise BackupError(f"destination already exists: {dest_path}") from exc
 
-    src = sqlite3.connect(source_path, timeout=timeout)
-    dest = sqlite3.connect(dest_path, timeout=timeout)
     try:
-        with dest:
-            src.backup(dest)
-        # The copy is marked as a WAL database like its source, and even a
-        # read-only open of one leaves -wal and -shm files next to it.
-        dest.execute("PRAGMA journal_mode=DELETE")
-    except Exception:
-        src.close()
-        dest.close()
-        _remove(dest_path, dest_path + "-wal", dest_path + "-shm")
+        with closing(sqlite3.connect(source_path, timeout=timeout)) as src, \
+                closing(sqlite3.connect(dest_path, timeout=timeout)) as dest:
+            with dest:
+                src.backup(dest)
+            # The copy is marked as a WAL database like its source, and even a
+            # read-only open of one leaves -wal and -shm files next to it.
+            dest.execute("PRAGMA journal_mode=DELETE")
+
+        try:
+            os.chmod(dest_path, 0o600)
+        except OSError:
+            pass
+
+        with closing(sqlite3.connect(f"file:{dest_path}?mode=ro", uri=True)) as check:
+            try:
+                result = check.execute("PRAGMA integrity_check").fetchone()[0]
+            except sqlite3.Error as exc:
+                result = exc
+        if result != "ok":
+            raise BackupError(f"integrity_check failed: {result}")
+    except BaseException:
+        _remove(*created)
         raise
-    else:
-        dest.close()
-        src.close()
-
-    try:
-        os.chmod(dest_path, 0o600)
-    except OSError:
-        pass
-
-    check = sqlite3.connect(f"file:{dest_path}?mode=ro", uri=True)
-    try:
-        result = check.execute("PRAGMA integrity_check").fetchone()[0]
-    except sqlite3.Error as exc:
-        result = exc
-    finally:
-        check.close()
-    if result != "ok":
-        _remove(dest_path, dest_path + "-wal", dest_path + "-shm")
-        raise BackupError(f"integrity_check failed: {result}")
     return dest_path
 
 

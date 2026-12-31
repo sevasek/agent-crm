@@ -616,38 +616,43 @@ def validate_parent_link(deal_id, parent_deal_id, partner_id):
         return None, "parent_not_found"
     if partner_id and parent["partner_id"] != partner_id:
         return None, "parent_partner_mismatch"
-    seen = {int(deal_id)} if deal_id else set()
-    current = parent
-    while current:
-        cid = current["id"]
-        if cid in seen:
-            return None, "parent_cycle"
-        seen.add(cid)
-        next_parent = current.get("parent_deal_id")
-        if not next_parent:
-            break
-        current = get_deal(next_parent)
-        if not current:
-            break
+    if _makes_cycle(deal_id, parent_id, _parent_links()):
+        return None, "parent_cycle"
     return parent_id, None
+
+
+def _parent_links() -> dict:
+    """{deal id: its parent's id} for every deal that has a parent."""
+    with get_db() as db:
+        return dict(db.execute(
+            "SELECT id, parent_deal_id FROM deals WHERE parent_deal_id IS NOT NULL"
+        ).fetchall())
+
+
+def _makes_cycle(deal_id, parent_id, parent_of) -> bool:
+    """Whether the line of parents from `parent_id` up meets `deal_id` or itself."""
+    seen = {int(deal_id)} if deal_id else set()
+    while parent_id:
+        if parent_id in seen:
+            return True
+        seen.add(parent_id)
+        parent_id = parent_of.get(parent_id)
+    return False
 
 
 def list_parent_candidates(partner_id, exclude_deal_id=None):
     """This partner's other deals that would be a valid parent.
 
-    Used by the admin deal form picker. Self-parent, partner mismatch, and
-    cycles are already rejected by validate_parent_link.
+    Used by the admin deal form picker. The same deals validate_parent_link
+    accepts, without a query for each one.
     """
     if not partner_id:
         return []
-    rows = list_deals(partner_id=partner_id)
-    out = []
-    for row in rows:
-        _cleaned, error = validate_parent_link(exclude_deal_id, row["id"], partner_id)
-        if error:
-            continue
-        out.append(row)
-    return out
+    parent_of = _parent_links()
+    return [
+        row for row in list_deals(partner_id=partner_id)
+        if not _makes_cycle(exclude_deal_id, row["id"], parent_of)
+    ]
 
 
 def update_deal_fields(deal_id: int, **fields):

@@ -93,7 +93,8 @@ Existing exceptions are tracked in #223: `services/deal_tags.py` imports from
 - **Moving a deal in the web UI:** a move to Won or Lost without an answer gets
   409 and the question (`admin/_confirm_move.html`), which `app.js` opens in a
   `<dialog>` and a plain form post shows as a page. A new control that sets a
-  stage needs no extra markup. A refused htmx request is always a 4xx.
+  stage needs no extra markup. A refused htmx request is always a 4xx. A refused
+  form post with a note gets the page an expired form gets, so the note is kept.
   `app.js` sends htmx POSTs one at a time, with each question answered before
   the next goes out, because a response can redraw the element another came from.
   A repeat of a waiting request is ignored. One that can no longer be sent, or that

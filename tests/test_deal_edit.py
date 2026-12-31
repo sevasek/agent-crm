@@ -1,3 +1,4 @@
+from app import database
 from app.services.auth import generate_csrf_token
 from app.services.partners import create_partner
 from app.services.catalog import create_service
@@ -438,3 +439,38 @@ def test_pipeline_tag_filter_still_counts_children_without_that_tag(logged_in_cl
     assert "Jane Doe" in board.text
     assert "1 child" in board.text
     assert f"follow-on of #{parent_id}" not in board.text
+
+
+def test_more_follow_on_deals_take_no_more_queries(logged_in_client, db, monkeypatch):
+    """#321: each one, however deep, used to add about 12 statements."""
+    pid = create_partner("Jane Doe", email="many@example.com")
+    service = create_service("Consulting", "consulting-many")
+    root = create_deal(pid, service)
+    first = create_deal(pid, service, parent_deal_id=root)
+    other = create_deal(pid, service)
+    statements = []
+    real = database.sqlite3.connect
+
+    def connect(*args, **kwargs):
+        conn = real(*args, **kwargs)
+        conn.set_trace_callback(statements.append)
+        return conn
+
+    def load():
+        statements.clear()
+        with monkeypatch.context() as patch:
+            patch.setattr(database.sqlite3, "connect", connect)
+            page = logged_in_client.get(f"/crm/deals/{root}/edit").text
+        return len(statements), page
+
+    with_one, _page = load()
+    assert with_one > 5
+    below = [first]
+    for i in range(29):
+        below.append(create_deal(pid, service, parent_deal_id=root if i < 15 else below[-1]))
+    with_thirty, page = load()
+    assert with_thirty == with_one
+    assert page.count('<li><a href="/crm/deals/') == 16
+    select = _select_html(page, "parent_deal_id")
+    assert f'<option value="{other}"' in select
+    assert not any(f'<option value="{deal_id}"' in select for deal_id in below)

@@ -13,6 +13,16 @@ as `vX.Y.Z` and `latest`, as documented in the README.
 
 ### Fixed
 
+- `scripts/backup.sh` works when only the container can read the database, as in
+  production: it takes the backup in a one-off `staleness-cron` container. If an
+  off-host copy is configured but your user can't read the snapshot, it now fails
+  with an error. A run that was killed no longer leaves a copy of the database in
+  `./data` for good: a later run through the container removes it (#298).
+- Backups no longer leave `.db-wal` and `.db-shm` files next to each snapshot, and
+  pruning removes old ones whose snapshot is gone. A backup that fails leaves no
+  empty snapshot behind (#298).
+- A restore run with `sudo` gives the database and its `.pre-restore-*` copy to the
+  owner of the data directory, even if the old database belonged to root (#353).
 - A request body nested too deeply to parse is a 422 `invalid_json` on
   `POST /api/v1/leads` and the stages routes, not a 500 (#356).
 - A deal created in a lost stage through `POST /api/v1/deals` is now marked lost,

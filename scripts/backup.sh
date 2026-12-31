@@ -141,23 +141,29 @@ backup_via_docker() {
   [[ ! -e $dest ]] || { log "Already exists: $dest"; return 1; }
   # Any directory of this user's: the snapshot comes out through stdout. gzip
   # fails on a copy that was cut off.
+  part=$(mktemp "$dir/.backup-part.XXXXXX") || return 1
+  trap 'rm -f "$part"' EXIT
   if ! compose_cmd "${job[@]}" staleness-cron python -c '
-import gzip, os, shutil, sys, tempfile, time
+import contextlib, gzip, os, shutil, sys, tempfile, time
 from app.backup import online_backup
-# A run that was killed leaves its copy of the database behind.
+# A run that was killed leaves its copy of the database behind. Another run may
+# be removing it too.
 for entry in list(os.scandir("data")):
-    if entry.name.startswith(".backup-") and entry.is_dir(follow_symlinks=False):
-        if entry.stat(follow_symlinks=False).st_mtime < time.time() - 86400:
-            shutil.rmtree(entry.path, ignore_errors=True)
+    with contextlib.suppress(OSError):
+        if entry.name.startswith(".backup-") and entry.is_dir(follow_symlinks=False):
+            if entry.stat(follow_symlinks=False).st_mtime < time.time() - 86400:
+                shutil.rmtree(entry.path, ignore_errors=True)
 with tempfile.TemporaryDirectory(prefix=".backup-", dir="data") as scratch:
     with open(online_backup("data/crm.db", scratch + "/copy.db"), "rb") as copy:
         with gzip.open(sys.stdout.buffer, "wb", compresslevel=1) as out:
             shutil.copyfileobj(copy, out)
-' < /dev/null | gzip -dc > "$dest.part"; then
-    rm -f "$dest.part"
+' < /dev/null | gzip -dc > "$part"; then
     return 1
   fi
-  mv "$dest.part" "$dest" || return 1
+  # noclobber creates $dest only if it isn't there, so of two runs one wins. It
+  # then replaces its own empty file. Unlike ln, this needs no hard links.
+  (set -C; : > "$dest") 2> /dev/null || { log "Already exists, or can't be created: $dest"; return 1; }
+  mv -f "$part" "$dest" || { rm -f "$dest"; return 1; }
   find "$BACKUP_DIR" -type f -name 'crm-*.db' -mtime +"$KEEP_DAYS" -delete 2>/dev/null || true
 }
 

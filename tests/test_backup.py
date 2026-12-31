@@ -185,7 +185,8 @@ case " $* " in
     shift
     [[ -z ${{FAIL_RUN:-}} ]] || {{ echo cut-off; exit "$FAIL_RUN"; }}
     [[ $* != *"--dest /app/backups/"* ]] || exit 0  # a directory this test can't see
-    cd "{tmp_path}/app" && PYTHONPATH="{REPO_ROOT}" exec "{sys.executable}" "$@" ;;
+    [[ -z ${{RIVAL:-}} ]] || echo "of another run" > "$RIVAL"
+    cd "{tmp_path}/app" && PYTHONPATH="{REPO_ROOT}:${{PYTHONPATH:-}}" exec "{sys.executable}" "$@" ;;
 esac
 """)
 
@@ -241,6 +242,35 @@ def test_backup_sh_through_docker_removes_what_a_killed_run_left(tmp_path, conta
     assert sorted(p.name for p in data.iterdir()) == [
         ".backup-file", ".backup-link", ".backup-new", "crm.db", "other-old"]
     assert (outside / "copy.db").exists()
+
+
+def test_backup_sh_through_docker_keeps_a_snapshot_another_run_wrote_meanwhile(tmp_path, container):
+    dest = tmp_path / "backups/crm-test.db"
+    done = container(dest.parent, RIVAL=str(dest))
+    assert done.returncode != 0
+    assert "Already exists" in done.stderr and "Wrote" not in done.stderr
+    assert dest.read_text() == "of another run\n"
+    assert list(dest.parent.iterdir()) == [dest]
+
+
+def test_backup_sh_through_docker_when_another_run_removes_the_leftover_first(tmp_path, container):
+    leftover = tmp_path / "app/data/.backup-old"
+    leftover.mkdir()
+    (tmp_path / "sitecustomize.py").write_text("""
+import os
+scandir = os.scandir
+def listed_then_gone(path="."):
+    entries = scandir(path)
+    if path == "data":
+        entries = list(entries)
+        os.rmdir("data/.backup-old")
+    return entries
+os.scandir = listed_then_gone
+""")
+    done = container(tmp_path / "backups", PYTHONPATH=str(tmp_path))
+    assert done.returncode == 0, done.stderr
+    assert not leftover.exists()
+    assert _count(tmp_path / "backups/crm-test.db") == 6
 
 
 @pytest.mark.parametrize("code", ["0", "1"])

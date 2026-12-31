@@ -560,7 +560,8 @@ The queue shows the top 10. **Fit score** is the `icp_criteria` sum above.
 It does not read the database or the clock. The caller passes the campaign
 window and targets, the deals (each already labelled `open`, `won`, `lost`,
 or `disqualified`), and dated events. Every number comes back with the
-formula and the inputs that produced it, so a screen can show them on hover.
+formula and the inputs that produced it. The campaign pages show those inputs
+on hover, in plain words.
 `value` is `None` when the figure does not exist. It is never a stand-in zero.
 
 Rates use a fixed length: a week is 7 days, a month is 30 days, a year is

@@ -28,19 +28,21 @@
         <th>Win/loss</th>
     </tr>
     {% for row in rows %}
+    {% set target = row.metrics.targets.get(row.summary.primary_target, {}) %}
+    {% set pct_title = target.percent_complete|hover(row.summary.primary_target == "won_value") %}
     <tr>
         <td><a href="/crm/campaigns/{{ row.campaign.id }}">{{ row.campaign.name }}</a></td>
         <td data-label="Status"><span class="pill">{{ row.campaign.status }}</span></td>
         <td data-label="Deadline">{{ row.campaign.deadline|day or "—" }}</td>
-        <td data-label="% complete"><span{% if row.summary.pct_title %} title="{{ row.summary.pct_title }}"{% endif %}>{{ row.summary.pct_complete|points }}</span></td>
+        <td data-label="% complete"><span{% if pct_title %} title="{{ pct_title }}"{% endif %}>{{ row.summary.pct_complete|points }}</span></td>
         <td data-label="Pace">
             {% if row.summary.pace %}
-            <span class="pill pill-pace pill-pace-{{ row.summary.pace|replace('_', '-') }}"{% if row.summary.pace_title %} title="{{ row.summary.pace_title }}"{% endif %}>{{ pace_labels.get(row.summary.pace, row.summary.pace) }}</span>
+            <span class="pill pill-pace pill-pace-{{ row.summary.pace|replace('_', '-') }}" title="Primary target: {{ target_labels[row.summary.primary_target] }}. {{ {'inputs': target.status_inputs}|hover }}">{{ pace_labels.get(row.summary.pace, row.summary.pace) }}</span>
             {% else %}
-            <span class="muted"{% if row.summary.pace_title %} title="{{ row.summary.pace_title }}"{% endif %}>—</span>
+            <span class="muted">—</span>
             {% endif %}
         </td>
-        <td data-label="Win/loss"><span{% if row.summary.win_loss_title %} title="{{ row.summary.win_loss_title }}"{% endif %}>{{ row.summary.win_loss_label }}</span></td>
+        <td data-label="Win/loss"><span title="{{ row.metrics.win_loss.ratio|hover }}">{{ row.summary.win_loss_label }}</span></td>
     </tr>
     {% endfor %}
 </table>

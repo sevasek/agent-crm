@@ -14,7 +14,7 @@ from app.services.activities import list_activities_for_deal
 from app.services.api_keys import create_api_key
 from app.services.auth import create_user, generate_csrf_token
 from app.services.catalog import create_service
-from app.services.deals import create_deal, get_deal, list_deals, mark_lost, update_deal_fields
+from app.services.deals import create_deal, get_deal, list_deals, mark_lost, restore_deal, update_deal_fields
 from app.services.lead_records import convert_lead, create_lead, get_lead
 from app.services.lost_reasons import create_lost_reason, get_lost_reason, update_lost_reason
 from app.services.partners import create_partner
@@ -455,3 +455,82 @@ def test_api_still_moves_to_lost_and_won_without_a_question(client, db):
     assert _reason_name(get_deal(deal_id)) == "Not a fit"
     with get_db() as conn:
         assert conn.execute("SELECT COUNT(*) FROM deals WHERE active = 0").fetchone()[0] == 2
+
+
+# ---- A refused move without JavaScript keeps the note (#341)
+
+NOTE = 'Rang <b>twice</b> & "left a message"'
+
+
+def _refusal(kind, monkeypatch):
+    """(deal id, extra form data, status) for each way a call outcome is refused."""
+    if kind == "lead":
+        create_service("Consulting", "consulting")
+        lead, _ = create_lead(company_name="Lead Cafe", email="lead@example.com", service_slug="consulting")
+        return lead["id"], {"outcome": "interested"}, 409
+    if kind == "missing":
+        return 999, {"outcome": "interested"}, 404
+    deal_id = _deal()
+    if kind == "lost":
+        mark_lost(deal_id, lost_reason="Not a fit")
+        return deal_id, {"outcome": "interested"}, 409
+    if kind == "unknown outcome":
+        return deal_id, {"outcome": "sideways"}, 400
+    # The reason is switched off between the check and the move.
+    monkeypatch.setattr("app.routers.admin._answered", lambda *args: True)
+    return deal_id, {"outcome": "not_interested", "lost_reason": "Gone"}, 400
+
+
+@pytest.mark.parametrize("kind", ["lost", "lead", "missing", "unknown outcome", "reason gone"])
+@pytest.mark.parametrize("source,back", [
+    ({"next": "call_view"}, "/actions/deals/{}/call"),
+    ({}, "/actions/calls"),
+    ({"campaign": "spring", "include_new": "1"}, "/actions/calls?campaign=spring&include_new=1"),
+])
+def test_refused_call_outcome_keeps_the_note(logged_in_client, db, monkeypatch, kind, source, back):
+    deal_id, data, status = _refusal(kind, monkeypatch)
+    url = f"/actions/deals/{deal_id}/call-outcome"
+    resp = _post(logged_in_client, url, note=NOTE, **data, **source)
+    assert resp.status_code == status
+    assert "Nothing was changed." in resp.text
+    assert "<b>twice" not in resp.text
+    assert f"<dd>{html.escape(NOTE).replace('&quot;', '&#34;')}</dd>" in resp.text
+    assert f'href="{html.escape(back.format(deal_id))}"' in resp.text
+    assert "message" not in resp.cookies  # said on the page, so not again on the next one
+
+    # Without a note there is nothing to keep, and htmx keeps the page it is on.
+    assert _post(logged_in_client, url, **data, **source).status_code == 303
+    hx = _post(logged_in_client, url, HX, note=NOTE, **data, **source)
+    assert hx.status_code == status and "<" not in hx.text
+
+
+def test_refused_note_can_be_sent_again_once_the_deal_is_restored(logged_in_client, db):
+    deal_id = _deal()
+    mark_lost(deal_id, lost_reason="Not a fit")
+    url = f"/actions/deals/{deal_id}/call-outcome"
+    page = _post(logged_in_client, url, outcome="interested", note=NOTE, next="call_view").text
+    sent = {html.unescape(k): html.unescape(v) for k, v in re.findall(
+        r'<input type="hidden" name="([^"]+)" value="([^"]*)"', page.split("<h1>")[1])}
+    restore_deal(deal_id)
+    resp = _post(logged_in_client, url, csrf=sent.pop("csrf_token"), **sent)
+    assert resp.headers["location"] == f"/actions/deals/{deal_id}/call"
+    assert any(NOTE in a["body"] for a in list_activities_for_deal(deal_id))
+
+
+def test_expired_call_outcome_keeps_the_note(logged_in_client, db):
+    deal_id = _deal()
+    for source in ({"next": "call_view"}, {}):
+        resp = _post(logged_in_client, f"/actions/deals/{deal_id}/call-outcome",
+                     {"Origin": "http://testserver"}, csrf="expired",
+                     outcome="interested", note="Call in May", **source)
+        assert resp.status_code == 403
+        assert "<dd>Call in May</dd>" in resp.text
+
+
+def test_refused_stage_move_keeps_the_note(logged_in_client, db):
+    deal_id = _deal()
+    mark_lost(deal_id, lost_reason="Not a fit")
+    resp = _post(logged_in_client, f"/crm/deals/{deal_id}/stage", stage="lost",
+                 lost_reason="Not a fit", note="Went elsewhere", next="deal")
+    assert resp.status_code == 409
+    assert "<dd>Went elsewhere</dd>" in resp.text

@@ -178,8 +178,12 @@ in `./backups/`, not `./data/`):
 ./scripts/backup.sh
 ```
 
-It prefers host Python against the bind-mounted file, and falls back to
-`docker compose exec` if the database is only reachable inside the container.
+It prefers host Python against the bind-mounted file. If your user can't read
+that file, it takes the backup in a one-off `staleness-cron` container, as the
+owner of `./data`. If your user can't write to `BACKUP_DIR` either (in production
+`./backups` belongs to `APP_UID`), the container writes the snapshot there. Your
+user then can't read it, so a configured off-host copy fails with an error: point
+`BACKUP_DIR` at a directory of your own, or run the script as root.
 It verifies `PRAGMA integrity_check` and prunes snapshots older than
 `BACKUP_KEEP_DAYS` (default 14).
 
@@ -202,6 +206,7 @@ schedule from the examples (not just this README):
 
 Restore (stops the stack, copies the current database aside as
 `crm.db.pre-restore-<stamp>.db`, drops WAL/SHM, copies the snapshot, starts).
+Run with `sudo`, it gives both files to the owner of the data directory.
 It stops if that copy fails:
 
 ```bash

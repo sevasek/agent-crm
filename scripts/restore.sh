@@ -114,11 +114,11 @@ else
   for suffix in "" -wal; do
     [[ ! -f "$DEST$suffix" ]] || cp "$DEST$suffix" "$aside$suffix" || { rm -f "$aside" "$aside-wal"; exit 1; }
   done
+  # Run with sudo, the new files would be root's, and the app could not open them.
+  give_to_owner() { chown -h --reference="$(dirname "$DEST")" "$@" 2>/dev/null || true; }
+  give_to_owner "$aside" "$aside-wal"
   cp "$SNAPSHOT" "$DEST.restore-tmp" || { rm -f "$DEST.restore-tmp"; exit 1; }
-  # Run with sudo, the new file would be root's, and the app could not open it.
-  owner=$DEST
-  [[ -f "$owner" ]] || owner=$(dirname "$DEST")
-  chown --reference="$owner" "$DEST.restore-tmp" 2>/dev/null || true
+  give_to_owner "$DEST.restore-tmp"
   rm -f "${DEST}-wal" "${DEST}-shm"
   mv -f "$DEST.restore-tmp" "$DEST"
 fi

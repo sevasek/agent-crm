@@ -140,6 +140,19 @@ def test_every_file_pytest_collects_is_run(repo, path):
     assert "1 failed" in result.stdout
 
 
+def test_one_files_tests_are_spread_over_the_groups_and_each_runs_once(repo):
+    ran = repo.parent / "ran"
+    (repo / "tests/test_big.py").write_text(
+        "import pytest\n\n"
+        "@pytest.mark.parametrize('x', ['a b', 'a::b', 'a\\nb', '[a]', '$a', '*', 'é', ''])\n"
+        f"def test_big(x):\n    open({str(ran)!r}, 'a').write(ascii(x) + '\\n')\n")
+    result = ci(repo)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert result.stdout.count("3 passed") == 4
+    assert sorted(ran.read_text().splitlines()) == sorted(
+        map(ascii, ["a b", "a::b", "a\nb", "[a]", "$a", "*", "é", ""]))
+
+
 def test_fewer_files_than_groups_run_once(repo):
     for n in range(1, 4):
         (repo / f"tests/test_a{n}.py").unlink()

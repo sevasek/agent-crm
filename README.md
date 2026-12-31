@@ -337,6 +337,9 @@ pass/fail line per check and the commit it ran on, and exits non-zero on a failu
 Keep `TMPDIR` to 42 characters or fewer: a system `chromium` can't start in a longer
 path, so the run stops with a message that says so.
 
+The tests run in four groups at once. Each file's tests are dealt out over the groups, so
+they take about as long as each other, and a test can't rely on another in its file.
+
 `ci.sh` runs the tests in a network namespace with only loopback (`unshare` and `ip`),
 because Chromium drops requests in flight when the machine's network changes, as when
 Docker starts a container. Where that isn't allowed, it prints a `NOTE` and runs them on

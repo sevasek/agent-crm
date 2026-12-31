@@ -43,12 +43,17 @@ logs=$PWD/.ci/logs
 venv=$PWD/.ci/venv
 # One tag per checkout. Holding the lock means no live run is using it, or the
 # scratch directory noted by the last run, so anything there is from a killed run.
-image="agent-crm:ci-$(sha256sum <<< "$PWD" | cut -c1-12)"
+checkout=$(sha256sum <<< "$PWD" | cut -c1-12)
+image="agent-crm:ci-$checkout"
+# The test databases go in RAM: SQLite syncs every commit, which on disk is gigabytes
+# of writes a run. A fixed name, so a killed run's folder is found without a note.
+ram=/dev/shm/agent-crm-ci-$checkout
 remove_leftovers() {
   local old
   old=$(cat .ci/work-dir 2>/dev/null || true)
   [[ ${old##*/} != agent-crm-ci.* ]] || rm -rf -- "$old" || true
   rm -f .ci/work-dir
+  rm -rf -- "$ram" 2>/dev/null || true
   docker image rm -f "$image" >/dev/null 2>&1 || true
 }
 remove_leftovers
@@ -215,12 +220,25 @@ else
   echo "$no_own_network"
 fi
 
+# Free space in a tmpfs is only a limit, so ask for that much free memory too, or the
+# databases would push other programs into swap. A run needs about 500 MB.
+ram_needed=2048
+dbs=$work
+if free=$(df -m -t tmpfs --output=avail /dev/shm 2>/dev/null | tail -n 1) &&
+  [[ ${free:-0} -ge $ram_needed ]] &&
+  awk -v mb="$ram_needed" '/^MemAvailable:/ { ok = $2 >= mb * 1024 } END { exit !ok }' /proc/meminfo 2>/dev/null &&
+  mkdir -m 700 "$ram" 2>/dev/null; then
+  dbs=$ram
+elif [[ $run_tests -eq 1 ]]; then
+  echo "NOTE  test databases are on disk: /dev/shm is not a tmpfs with $ram_needed MB of memory free"
+fi
+
 pytest_with_db() {
   local n=$1
   shift
   cd "$src" || return 1
-  "${own_network[@]}" env SECRET_KEY=ci-test-key DATABASE_URL="sqlite:///$work/tests-$n.db" \
-    "$venv/bin/python" -m pytest -q -p no:cacheprovider --basetemp="$work/pytest-$n" "$@"
+  "${own_network[@]}" env SECRET_KEY=ci-test-key DATABASE_URL="sqlite:///$dbs/tests-$n.db" \
+    "$venv/bin/python" -m pytest -q -p no:cacheprovider --basetemp="$dbs/pytest-$n" "$@"
 }
 
 # Write the test files to run, largest first, to $work/test-files. Ask pytest

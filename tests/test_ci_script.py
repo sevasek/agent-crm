@@ -202,6 +202,44 @@ def test_leftovers_of_a_killed_run_are_removed_and_nothing_else(repo, tmp_path):
     assert [p.name for p in scratch.iterdir()] == [other.name]
 
 
+def record_database_folder(repo):
+    """Make one of the fake repo's tests write down where its files and database go."""
+    seen = repo.parent / "folder"
+    (repo / "tests/test_a0.py").write_text(
+        "import os\n\ndef test_a(tmp_path):\n"
+        f"    open({str(seen)!r}, 'w').write(f\"{{tmp_path}}\\n{{os.environ['DATABASE_URL'][10:]}}\")\n")
+    return seen
+
+
+def test_databases_are_in_ram_and_a_killed_runs_folder_is_removed(repo):
+    seen = record_database_folder(repo)
+    result = ci(repo)
+    assert result.returncode == 0, result.stdout + result.stderr
+    if "NOTE  test databases are on disk" in result.stdout:
+        pytest.skip("this system has no /dev/shm with enough free memory")
+    files, db = map(Path, seen.read_text().split("\n"))
+    ram = db.parent
+    assert ram.parent == Path("/dev/shm") and ram in files.parents
+    assert not ram.exists()
+
+    ram.mkdir()
+    (ram / "from-a-killed-run").touch()
+    result = ci(repo)
+    assert "NOTE  test databases are on disk" not in result.stdout
+    assert not ram.exists()
+
+
+def test_without_ram_the_databases_are_on_disk_and_the_run_says_so(repo):
+    (repo / "bin/df").write_text("#!/bin/sh\nexit 1\n")
+    (repo / "bin/df").chmod(0o755)
+    seen = record_database_folder(repo)
+    result = ci(repo)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert result.stdout.count("NOTE  test databases are on disk") == 1
+    files, db = map(Path, seen.read_text().split("\n"))
+    assert db.parent.parent == repo.parent and db.parent in files.parents
+
+
 def change(repo, path):
     """Commit a change to `path` on a branch that left origin/main."""
     subprocess.run(["git", "update-ref", "refs/remotes/origin/main", "HEAD"], cwd=repo, check=True)

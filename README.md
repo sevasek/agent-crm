@@ -343,6 +343,11 @@ Docker starts a container. Where that isn't allowed, it prints a `NOTE` and runs
 the machine's network. A `pytest` you start yourself is not isolated, so a browser test
 can fail that way while containers are starting.
 
+The test databases go in RAM, in `/dev/shm`, which saves gigabytes of disk writes a run.
+They take about 500 MB and are removed at the end, or by the next run in that checkout if
+one is killed. With less than 2 GB of memory free, or no `/dev/shm`, it prints a `NOTE`
+and keeps them on disk in `TMPDIR`.
+
 ## Support and security
 
 Questions and bugs: open an issue. To report a vulnerability, use the

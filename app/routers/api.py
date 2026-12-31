@@ -154,7 +154,7 @@ async def create_leads(request: Request, x_api_key: str = Header(default="")):
 
     try:
         body = json.loads(raw)
-    except (json.JSONDecodeError, UnicodeDecodeError):
+    except (json.JSONDecodeError, UnicodeDecodeError, RecursionError):
         return json_error("invalid_json", 422)
 
     if not isinstance(body, dict):
@@ -276,7 +276,7 @@ async def _authenticated_json_body(request: Request, x_api_key: str, action: str
 
     try:
         body = json.loads(raw)
-    except (json.JSONDecodeError, UnicodeDecodeError):
+    except (json.JSONDecodeError, UnicodeDecodeError, RecursionError):
         return None, json_error("invalid_json", 422)
 
     if not isinstance(body, dict):

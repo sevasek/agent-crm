@@ -81,6 +81,18 @@ def test_invalid_json_is_422(client, monkeypatch):
     assert resp.json() == {"error": "invalid_json"}
 
 
+@pytest.mark.parametrize("path,scope", [("/api/v1/leads", "write"), ("/api/v1/stages", "admin")])
+def test_deeply_nested_json_is_422(client, path, scope):
+    seed_key("test-crm-api-key", scope)
+    resp = client.post(
+        path,
+        content=b"[" * 200_000 + b"]" * 200_000,
+        headers={**_headers(), "Content-Type": "application/json"},
+    )
+    assert resp.status_code == 422
+    assert resp.json() == {"error": "invalid_json"}
+
+
 def test_non_json_content_type_rejected(client, monkeypatch):
     seed_key("test-crm-api-key", "write")
     resp = client.post(

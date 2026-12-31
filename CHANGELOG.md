@@ -13,6 +13,8 @@ as `vX.Y.Z` and `latest`, as documented in the README.
 
 ### Fixed
 
+- A request body nested too deeply to parse is a 422 `invalid_json` on
+  `POST /api/v1/leads` and the stages routes, not a 500 (#356).
 - A deal created in a lost stage through `POST /api/v1/deals` is now marked lost,
   and one created in a won stage gets a close date (#322).
 - Links in the delegated-task webhook open again. `crm_links.call` is `null`
@@ -20,6 +22,85 @@ as `vX.Y.Z` and `latest`, as documented in the README.
 - Saving a lead no longer clears a service that has been made inactive (#302).
 - Text that is not valid Unicode is refused by `/api/v1` instead of causing a
   500: a 422, or `status: invalid` for that item in `POST /api/v1/leads` (#297).
+- A stage or a list filter chosen while the page is still loading is now applied.
+  It used to look chosen, but nothing was saved (#347).
+- Converting a lead straight to another stage counts as a move to it: Won sets the
+  close date, and webhooks and automations run. The web form asks before Won.
+  Through the API, converting to a lost stage marks the deal lost (#308).
+- The copy that a restore makes of the current database includes changes still in
+  the WAL, and the restore stops if that copy fails. A damaged database can still
+  be replaced: its files are copied as they are (#300). Run with `sudo`, a restore
+  no longer leaves the database to root, where the app could not open it.
+- Merging two leads into each other at the same moment closed both. One merge is
+  now refused, and a merge that breaks off changes nothing (#335).
+- Notes typed on Today's calls stay when another row's outcome redraws the list,
+  and so does the focus. If the deal has left the list, a message shows the note
+  (#317).
+- A slow double-click on a call outcome logged a second call, often for the deal
+  above or below. A click just after the list has changed is now ignored, and
+  messages there no longer move the list (#315).
+- Moving a card that was already moved elsewhere no longer leaves a second copy
+  in its old column (#326).
+- The Partners list no longer scrolls sideways when an email is very long, and the
+  one-line call note in the call view is one line high (#288).
+- The Definitions forms ask before another button or a link throws away typed
+  changes. A changed tick now counts as a change on every form that asks, and an
+  untouched one no longer does (#328).
+- The page for an expired Won question no longer lists "Confirm: won" (#292).
+- A card dropped on a filtered board lands beside the card it was dropped by,
+  not at that number among all the cards (#285).
+- After a move by keyboard, the focus stays on the card. An arrow key on a
+  closed stage menu opens it instead of moving the deal (#285).
+- Two cards dragged out of a column go back in their old order when both moves
+  fail or are cancelled (#316).
+- The Definitions forms, Mark lost, Change lost reason and the workspace label
+  keep what was typed when they are refused, and mark the field. A new offer,
+  tag or service whose name or slug is taken is refused instead of dropping
+  what was typed, and an offer price that is not a number is an error (#301).
+- A form sent after its page expired shows what was typed and can be sent again.
+  Forms holding a secret, such as a password, get only a message (#301).
+- The leads list, on the page and in `GET /api/v1/leads`, looks up tags, fit and
+  notes for the rows it returns, not for every lead: about 0.3 seconds instead
+  of 27 with 35,000 leads. Results and order are the same (#276).
+- An empty list says whether there are no records, none open, or none that match
+  the filters, with a link that clears them (#286).
+- A failed tag removal on the Leads and Deals lists names the record (#316).
+- Saving a deal without touching its value keeps the cents, and the deal and
+  lead convert forms accept them. A value that is not a number is refused with
+  a message; the edit form used to ignore it and the new deal form failed (#304).
+- A stage move, call outcome or tag removal that fails now shows why, and a
+  moved card goes back to its place. A refused move is a 4xx for htmx, not a
+  200, and an expired form or a signed-out session is an error, not silence (#274).
+- A double-click on a call outcome logs one call, also when a question follows.
+- Forms on the page shown after a password change work (#212).
+- An empty note, or a new offer without a name on the call page, comes back with
+  what was typed and an error beside the field.
+- A renamed stage shows its new label everywhere in the web UI: the deals
+  list, partner, deal, campaign, call and automation pages, and stage changes
+  on a timeline. Stored history and the API keep the stage key. `{stage}` in
+  an automation's task title or brief is now the label too; existing tasks
+  keep their text. Stage pills show the label exactly as typed (#277).
+- Amounts use Settings → Currency, with thousands separators (`€25,000`), and
+  are right-aligned in tables. Forms name the currency's code. An offer added
+  in the web UI starts in that currency, and a price anchor filled from the
+  price uses the offer's own currency instead of always `$` (#278).
+- A rejected form comes back with everything you typed. The deal forms lost
+  most fields on an invalid tag, parent, offer, service or custom field, and
+  the lead edit, lead convert, partner, service and partner reading forms had
+  the same fault. The message says which field is wrong, and the field is
+  marked for screen readers (#273).
+- The quick next-action form on the partner page shows an error for a date it
+  can't read and keeps the saved one, instead of clearing it (#264).
+- Saving a deal or lead no longer clears a stored next-action date such as
+  `2026/9/1`: the form shows it as `2026-09-01`. A stored value that can't be
+  read as a date, such as `1/9/2026`, shows as text with a hint and is kept
+  until you change it. The deal and lead forms reject a new date they can't
+  read (#265).
+- A new version's CSS and JavaScript show up right after a deploy. `/static/*`
+  is now sent with `Cache-Control: no-cache`, so browsers check for a newer
+  file instead of reusing an old copy (#199).
+- "Log out of all other sessions" in Settings and the delete buttons on
+  Definitions pages have the same space below them as the other buttons (#198).
 
 ### Changed
 
@@ -27,20 +108,81 @@ as `vX.Y.Z` and `latest`, as documented in the README.
   updates are gone. `scripts/ci.sh` now includes the Trivy scan and skips checks
   whose inputs did not change (`--all` runs everything). Publish an image with
   `scripts/release.sh <tag>`; pushing a tag no longer does it.
-
-### Removed
-
-- MCP and the OAuth server (part of #220, closes #177): `POST /mcp`, `/oauth/*`,
-  `/.well-known/*`, the `CRM_MCP_API_KEY` setting, and `docs/MCP.md`. Use the
-  REST API or the `crm` CLI. Migration 18 drops the `mcp_oauth_clients` and
-  `mcp_oauth_used_codes` tables. Reverse proxies no longer need to forward
-  those paths.
-- `CRM_API_KEY` and `CRM_STAGES_API_KEY` no longer authenticate. `/api/v1`,
-  including `POST /api/v1/leads` and the stages routes, accepts only scoped
-  per-user keys. **Before upgrading**, switch every caller (n8n, scripts,
-  `inject_leads.py --http`) to a key from Account Settings: `write` for
-  ingest, `admin` for stages. Callers still sending the old secret get 401.
-  `inject_leads.py` no longer falls back to `CRM_API_KEY`; use `CRM_KEY`.
+- On a phone, tables are shown as cards, one per row, with the column's name
+  beside each value, so no page scrolls sideways apart from the board (and the
+  campaign's period figures, in their own box). On Calls, a card has a Call
+  button and the outcome buttons, and tapping the rest of it opens the call view.
+  There, the note and the outcome buttons stay at the bottom of the screen,
+  unless the screen is very small or its text very large.
+  Fields no longer make an iPhone zoom in, and small links are easier to tap (#288).
+- Signing in, `/` and `/admin` open Today instead of Partners. `?next=` works as
+  before (#282).
+- The partner page puts work first: contact details, open deals, the activity
+  box, the timeline and the people at a company, then Intel. On a wide screen
+  the activity box and timeline stand beside the deals. The form to record a
+  reading by hand is closed until you open it, and opens by itself after an
+  error. Won and lost deals are in a closed list under the open ones; lost deals
+  were not on the page before. A deal's pain points and goals are on the deal's
+  own page. Email is a link, and a phone number that can't be dialled is shown
+  as text (#287).
+- Pipeline cards are shorter, so at least five per column show at 1440x900, and
+  show the company, the value and the next action with its date. The stage
+  dropdown is now a small menu, and tags on a card have no × (use the deal page
+  or the Deals list). Columns scroll inside themselves, so their headers stay
+  visible, and show the total value and how many deals have none. The board can
+  be searched, and filtered by service, owner and due as well as by tag and
+  lost (#285).
+- The Definitions pages list plain rows, with full offer names and pitches, and
+  an Edit link to a form for that one record, as Services did. Editing one can
+  no longer lose edits to another. Delete, archive, rename and merge are on the
+  edit page (#290).
+- Stages reorder by dragging a row. The arrows still work, also without
+  JavaScript. An order that can't be saved goes back and says so (#290).
+- "Lost stage (migrated)" is no longer offered as a lost reason (migration 21).
+  `/api/v1` still records it; tick Active on it to offer it again (#309).
+- Leads, Deals and Partners: the search or filters are one line above the table
+  and apply as soon as one changes. Old links with filters still work. On Deals,
+  stage and tag are lists, and there is one Lost filter: every lost deal, and any
+  in a lost stage, which is also what `?stage=lost` now opens. Rows with nothing
+  in the sorted column come last (#286).
+- Saving the full deal form returns to the page it was opened from, not always
+  the partner (#280).
+- The Partners and Leads searches, and `q` / `query` in
+  `GET /api/v1/partners` and `/leads`, use the same rule as the new search:
+  every word must match, in any field, whatever its case or accents,
+  phone numbers match however they are written, and `%` and `_` are plain
+  characters. Partners are also found by their company's name (#281).
+- Lost asks for one of the configured lost reasons on every screen, and Won
+  asks for confirmation before any webhook or automation runs. The server
+  refuses both without an answer. `/api/v1` is unchanged (#275).
+- A lead can no longer be converted straight into the Lost stage in the web
+  app. Use Mark lost, which records the reason.
+- One navigation bar on every page (Calls, Leads, Pipeline, Contacts,
+  Campaigns, Settings) replaces the Apps page; `/apps` redirects to the
+  landing page. The Definitions pages keep their addresses and sit in a second
+  menu under Settings. Board and List buttons switch between Pipeline and
+  Deals (#289).
+- One accent colour instead of one per section. The colours are three
+  analogous hues calculated in OKLCH from the original blue, listed at the top
+  of `style.css`. Text and button labels reach 4.5:1, control borders and
+  focus rings 3:1, in light and dark; `tests/test_palette.py` checks the
+  ratios (#279, #289). Browsers older than Chrome 123, Safari 17.5 or
+  Firefox 120 get the light colours only.
+- The screens say "deal" everywhere instead of "opportunity", and show words
+  instead of internal codes. API names and database values are unchanged (#289).
+- The offer picker, call note and New offer fields on the call page have
+  labels (#279).
+- Times in the web UI read "2 hours ago" for the last day, then "27 Dec" (with
+  the year when it isn't this year). Hovering shows the full time in the
+  install's timezone (`TZ`) instead of raw UTC. Date-only values such as a
+  follow-up date are never converted. The API still returns stored values
+  (part of #292).
+- The open-deal duplicate check (`POST /api/v1/deals`, lead ingest, client
+  import, lead convert) compares the card title when a title field is
+  defined, so one partner can have several open deals for a service, one
+  per title. A record sent without a title, as ingest and import do, still
+  matches any open deal. Converting a lead is then blocked only by an open
+  opportunity, not by another lead. Without a title field nothing changes (#205).
 
 ### Added
 
@@ -120,6 +262,25 @@ as `vX.Y.Z` and `latest`, as documented in the README.
   and `--rollback` (#294).
 - Browser tests stop at once, with the reason, when `TMPDIR` is too long for
   a system Chromium to start (#332).
+
+## [2.0.0] - 2026-11-30
+
+### Removed
+
+- MCP and the OAuth server (part of #220, closes #177): `POST /mcp`, `/oauth/*`,
+  `/.well-known/*`, the `CRM_MCP_API_KEY` setting, and `docs/MCP.md`. Use the
+  REST API or the `crm` CLI. Migration 18 drops the `mcp_oauth_clients` and
+  `mcp_oauth_used_codes` tables. Reverse proxies no longer need to forward
+  those paths.
+- `CRM_API_KEY` and `CRM_STAGES_API_KEY` no longer authenticate. `/api/v1`,
+  including `POST /api/v1/leads` and the stages routes, accepts only scoped
+  per-user keys. **Before upgrading**, switch every caller (n8n, scripts,
+  `inject_leads.py --http`) to a key from Account Settings: `write` for
+  ingest, `admin` for stages. Callers still sending the old secret get 401.
+  `inject_leads.py` no longer falls back to `CRM_API_KEY`; use `CRM_KEY`.
+
+### Added
+
 - `GET /api/v1/openapi.json`: the `/api/v1` schema behind a `read` key, because
   production hides `/openapi.json` (#251). The CLI reads it.
 - `crm` CLI (`scripts/crm.py`, stdlib only, #219): `crm <resource> <action>`
@@ -165,7 +326,6 @@ as `vX.Y.Z` and `latest`, as documented in the README.
   gets 403 `insufficient_scope` (not 401) and its own rate-limit bucket, and
   its `last_used_at` is not updated. Existing keys become `write` and keep
   their lead-ingest access.
-
 - Definitions → Tags: a `tags` table (migration 16) gives each deal tag a
   description and an optional palette colour. The page lists every tag with
   its deal count, and can add, edit, rename, merge (renaming onto an
@@ -192,81 +352,6 @@ as `vX.Y.Z` and `latest`, as documented in the README.
 
 ### Changed
 
-- On a phone, tables are shown as cards, one per row, with the column's name
-  beside each value, so no page scrolls sideways apart from the board (and the
-  campaign's period figures, in their own box). On Calls, a card has a Call
-  button and the outcome buttons, and tapping the rest of it opens the call view.
-  There, the note and the outcome buttons stay at the bottom of the screen,
-  unless the screen is very small or its text very large.
-  Fields no longer make an iPhone zoom in, and small links are easier to tap (#288).
-- Signing in, `/` and `/admin` open Today instead of Partners. `?next=` works as
-  before (#282).
-- The partner page puts work first: contact details, open deals, the activity
-  box, the timeline and the people at a company, then Intel. On a wide screen
-  the activity box and timeline stand beside the deals. The form to record a
-  reading by hand is closed until you open it, and opens by itself after an
-  error. Won and lost deals are in a closed list under the open ones; lost deals
-  were not on the page before. A deal's pain points and goals are on the deal's
-  own page. Email is a link, and a phone number that can't be dialled is shown
-  as text (#287).
-- Pipeline cards are shorter, so at least five per column show at 1440x900, and
-  show the company, the value and the next action with its date. The stage
-  dropdown is now a small menu, and tags on a card have no × (use the deal page
-  or the Deals list). Columns scroll inside themselves, so their headers stay
-  visible, and show the total value and how many deals have none. The board can
-  be searched, and filtered by service, owner and due as well as by tag and
-  lost (#285).
-- The Definitions pages list plain rows, with full offer names and pitches, and
-  an Edit link to a form for that one record, as Services did. Editing one can
-  no longer lose edits to another. Delete, archive, rename and merge are on the
-  edit page (#290).
-- Stages reorder by dragging a row. The arrows still work, also without
-  JavaScript. An order that can't be saved goes back and says so (#290).
-- "Lost stage (migrated)" is no longer offered as a lost reason (migration 21).
-  `/api/v1` still records it; tick Active on it to offer it again (#309).
-- Leads, Deals and Partners: the search or filters are one line above the table
-  and apply as soon as one changes. Old links with filters still work. On Deals,
-  stage and tag are lists, and there is one Lost filter: every lost deal, and any
-  in a lost stage, which is also what `?stage=lost` now opens. Rows with nothing
-  in the sorted column come last (#286).
-- Saving the full deal form returns to the page it was opened from, not always
-  the partner (#280).
-- The Partners and Leads searches, and `q` / `query` in
-  `GET /api/v1/partners` and `/leads`, use the same rule as the new search:
-  every word must match, in any field, whatever its case or accents,
-  phone numbers match however they are written, and `%` and `_` are plain
-  characters. Partners are also found by their company's name (#281).
-- Lost asks for one of the configured lost reasons on every screen, and Won
-  asks for confirmation before any webhook or automation runs. The server
-  refuses both without an answer. `/api/v1` is unchanged (#275).
-- A lead can no longer be converted straight into the Lost stage in the web
-  app. Use Mark lost, which records the reason.
-- One navigation bar on every page (Calls, Leads, Pipeline, Contacts,
-  Campaigns, Settings) replaces the Apps page; `/apps` redirects to the
-  landing page. The Definitions pages keep their addresses and sit in a second
-  menu under Settings. Board and List buttons switch between Pipeline and
-  Deals (#289).
-- One accent colour instead of one per section. The colours are three
-  analogous hues calculated in OKLCH from the original blue, listed at the top
-  of `style.css`. Text and button labels reach 4.5:1, control borders and
-  focus rings 3:1, in light and dark; `tests/test_palette.py` checks the
-  ratios (#279, #289). Browsers older than Chrome 123, Safari 17.5 or
-  Firefox 120 get the light colours only.
-- The screens say "deal" everywhere instead of "opportunity", and show words
-  instead of internal codes. API names and database values are unchanged (#289).
-- The offer picker, call note and New offer fields on the call page have
-  labels (#279).
-- Times in the web UI read "2 hours ago" for the last day, then "27 Dec" (with
-  the year when it isn't this year). Hovering shows the full time in the
-  install's timezone (`TZ`) instead of raw UTC. Date-only values such as a
-  follow-up date are never converted. The API still returns stored values
-  (part of #292).
-- The open-deal duplicate check (`POST /api/v1/deals`, lead ingest, client
-  import, lead convert) compares the card title when a title field is
-  defined, so one partner can have several open deals for a service, one
-  per title. A record sent without a title, as ingest and import do, still
-  matches any open deal. Converting a lead is then blocked only by an open
-  opportunity, not by another lead. Without a title field nothing changes (#205).
 - `POST /api/v1/leads` now has a documented request and response model in
   OpenAPI. Behaviour is unchanged (#236).
 - `scripts/inject_leads.py --http` reads its key from `CRM_KEY`, and the
@@ -282,90 +367,11 @@ as `vX.Y.Z` and `latest`, as documented in the README.
 
 ### Fixed
 
-- A stage or a list filter chosen while the page is still loading is now applied.
-  It used to look chosen, but nothing was saved (#347).
-- Converting a lead straight to another stage counts as a move to it: Won sets the
-  close date, and webhooks and automations run. The web form asks before Won.
-  Through the API, converting to a lost stage marks the deal lost (#308).
-- The copy that a restore makes of the current database includes changes still in
-  the WAL, and the restore stops if that copy fails. A damaged database can still
-  be replaced: its files are copied as they are (#300). Run with `sudo`, a restore
-  no longer leaves the database to root, where the app could not open it.
-- Merging two leads into each other at the same moment closed both. One merge is
-  now refused, and a merge that breaks off changes nothing (#335).
-- Notes typed on Today's calls stay when another row's outcome redraws the list,
-  and so does the focus. If the deal has left the list, a message shows the note
-  (#317).
-- A slow double-click on a call outcome logged a second call, often for the deal
-  above or below. A click just after the list has changed is now ignored, and
-  messages there no longer move the list (#315).
-- Moving a card that was already moved elsewhere no longer leaves a second copy
-  in its old column (#326).
-- The Partners list no longer scrolls sideways when an email is very long, and the
-  one-line call note in the call view is one line high (#288).
-- The Definitions forms ask before another button or a link throws away typed
-  changes. A changed tick now counts as a change on every form that asks, and an
-  untouched one no longer does (#328).
-- The page for an expired Won question no longer lists "Confirm: won" (#292).
-- A card dropped on a filtered board lands beside the card it was dropped by,
-  not at that number among all the cards (#285).
-- After a move by keyboard, the focus stays on the card. An arrow key on a
-  closed stage menu opens it instead of moving the deal (#285).
-- Two cards dragged out of a column go back in their old order when both moves
-  fail or are cancelled (#316).
-- The Definitions forms, Mark lost, Change lost reason and the workspace label
-  keep what was typed when they are refused, and mark the field. A new offer,
-  tag or service whose name or slug is taken is refused instead of dropping
-  what was typed, and an offer price that is not a number is an error (#301).
-- A form sent after its page expired shows what was typed and can be sent again.
-  Forms holding a secret, such as a password, get only a message (#301).
-- The leads list, on the page and in `GET /api/v1/leads`, looks up tags, fit and
-  notes for the rows it returns, not for every lead: about 0.3 seconds instead
-  of 27 with 35,000 leads. Results and order are the same (#276).
-- An empty list says whether there are no records, none open, or none that match
-  the filters, with a link that clears them (#286).
-- A failed tag removal on the Leads and Deals lists names the record (#316).
-- Saving a deal without touching its value keeps the cents, and the deal and
-  lead convert forms accept them. A value that is not a number is refused with
-  a message; the edit form used to ignore it and the new deal form failed (#304).
-- A stage move, call outcome or tag removal that fails now shows why, and a
-  moved card goes back to its place. A refused move is a 4xx for htmx, not a
-  200, and an expired form or a signed-out session is an error, not silence (#274).
-- A double-click on a call outcome logs one call, also when a question follows.
-- Forms on the page shown after a password change work (#212).
-- An empty note, or a new offer without a name on the call page, comes back with
-  what was typed and an error beside the field.
-- A renamed stage shows its new label everywhere in the web UI: the deals
-  list, partner, deal, campaign, call and automation pages, and stage changes
-  on a timeline. Stored history and the API keep the stage key. `{stage}` in
-  an automation's task title or brief is now the label too; existing tasks
-  keep their text. Stage pills show the label exactly as typed (#277).
-- Amounts use Settings → Currency, with thousands separators (`€25,000`), and
-  are right-aligned in tables. Forms name the currency's code. An offer added
-  in the web UI starts in that currency, and a price anchor filled from the
-  price uses the offer's own currency instead of always `$` (#278).
-- A rejected form comes back with everything you typed. The deal forms lost
-  most fields on an invalid tag, parent, offer, service or custom field, and
-  the lead edit, lead convert, partner, service and partner reading forms had
-  the same fault. The message says which field is wrong, and the field is
-  marked for screen readers (#273).
-- The quick next-action form on the partner page shows an error for a date it
-  can't read and keeps the saved one, instead of clearing it (#264).
-- Saving a deal or lead no longer clears a stored next-action date such as
-  `2026/9/1`: the form shows it as `2026-09-01`. A stored value that can't be
-  read as a date, such as `1/9/2026`, shows as text with a hint and is kept
-  until you change it. The deal and lead forms reject a new date they can't
-  read (#265).
 - Tag descriptions are cleaned and capped at 300 characters in the UI and
   REST. Descriptions already stored over 300 characters are not shortened.
 - Long names cut at a length limit no longer keep a trailing space, so a
   repeated long offer name dedups. Offers, lost reasons and stage automations
   already stored with a trailing space still match their name.
-- A new version's CSS and JavaScript show up right after a deploy. `/static/*`
-  is now sent with `Cache-Control: no-cache`, so browsers check for a newer
-  file instead of reusing an old copy (#199).
-- "Log out of all other sessions" in Settings and the delete buttons on
-  Definitions pages have the same space below them as the other buttons (#198).
 
 ## [1.1.0] - 2026-11-23
 
@@ -711,7 +717,8 @@ as `vX.Y.Z` and `latest`, as documented in the README.
   (HTTPEndpoint method dispatch, 1.1.0), PYSEC-2026-248 (path in authority,
   1.3.0), and PYSEC-2026-249 (urlencoded `request.form()` limits, 1.3.1).
 
-[Unreleased]: https://github.com/sevasek/agent-crm/compare/v1.1.0...HEAD
+[Unreleased]: https://github.com/sevasek/agent-crm/compare/v2.0.0...HEAD
+[2.0.0]: https://github.com/sevasek/agent-crm/compare/v1.1.0...v2.0.0
 [1.1.0]: https://github.com/sevasek/agent-crm/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/sevasek/agent-crm/compare/v0.1.0...v1.0.0
 [0.1.0]: https://github.com/sevasek/agent-crm/releases/tag/v0.1.0

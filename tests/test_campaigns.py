@@ -1,4 +1,5 @@
 """Campaign records, the metrics adapter, the pages, and the campaign API."""
+import re
 from datetime import date
 
 from app.database import SCHEMA_VERSION, get_db, get_user_version, init_db, migrate_001, migrate_002
@@ -102,7 +103,7 @@ def test_create_edit_and_link_existing_tag(logged_in_client, db):
         'href="/actions/calls?campaign=spring-outreach&include_new=1"' in detail.text
     )
     assert "Period breakdown" in detail.text
-    assert "(deadline - start date) in days + 1" in detail.text
+    assert "Days in the campaign" in detail.text and "start_date" not in detail.text
 
     renamed, error = update_campaign(campaign["id"], slug="spring-2026")
     assert error is None
@@ -319,9 +320,8 @@ def test_page_and_api_share_the_metrics_function(logged_in_client, db, monkeypat
     )
     page = logged_in_client.get(f"/crm/campaigns/{campaign['id']}?period=month")
     assert page.status_code == 200
-    assert "seven deals" in page.text
-    assert "four tens" in page.text
-    assert "created in October" in page.text
+    assert re.search(r"<td>Deals</td><td>\s*<span[^>]*>7</span>", page.text)
+    assert "four tens" not in page.text  # formulas are for the API
     assert "2026-10" in page.text
     assert "Ahead" in page.text
     payload = logged_in_client.get(

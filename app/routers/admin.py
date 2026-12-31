@@ -15,7 +15,7 @@ from starlette.datastructures import FormData
 from starlette.routing import Match
 
 from app.database import change_stamp
-from app.dates import format_day, format_when
+from app.dates import format_day, format_when, short_date
 from app.routers.auth import (
     _LazyCookieSigner, get_session_cookie, require_login, safe_return_to, set_session_cookie,
 )
@@ -60,6 +60,7 @@ from app.services.lost_reasons import (
     create_lost_reason, get_lost_reason, list_lost_reasons, update_lost_reason,
 )
 from app.services import pipeline_stages
+from app.services.campaign_metrics import ZERO_LENGTH_WINDOW
 from app.services.call_queue import (
     list_todays_calls, score_deal, get_qualified_at, CALL_QUEUE_LIMIT, SCORE_MAX,
 )
@@ -129,14 +130,22 @@ async def check_expired_form(request: Request, user=Depends(require_login)):
 
 
 async def expired_form_page(request: Request, exc: ExpiredForm):
-    """The refused form again, with a new token. Nothing happens until the
-    person sends it. check_expired_form decides which forms may come here."""
-    fields = [(name, str(value)) for name, value in exc.form.multi_items() if name != "csrf_token"]
+    """check_expired_form decides which forms may come here."""
+    return _send_again_page(
+        request, exc.user, exc.form, "This page had expired, so nothing was saved.",
+        back=_back(request, "/"), status_code=403,
+    )
+
+
+def _send_again_page(request, user, form, error, *, back, status_code):
+    """A refused form again, with a new token. Nothing happens until the
+    person sends it."""
+    fields = [(name, str(value)) for name, value in form.multi_items() if name != "csrf_token"]
     ours = {"was", "back", "next", "confirm"}
-    if exc.form.get("next") == "pipeline":  # a card carries the board's filters
+    if form.get("next") == "pipeline":  # a card carries the board's filters
         ours |= {"q", "tag", "service", "owner", "due", "lost"}
     return templates.TemplateResponse(request, "admin/expired_form.html", {
-        "request": request, "user": exc.user, "fields": fields,
+        "request": request, "user": user, "fields": fields, "error": error,
         # What the person would recognise: not our own fields or ids, but every custom field.
         "typed": [
             (_words(name.removeprefix("cf_")), value)
@@ -144,9 +153,9 @@ async def expired_form_page(request: Request, exc: ExpiredForm):
             if value.strip() and (name.startswith("cf_") or not (
                 name in ours or name.endswith(("_id", "_ids"))))
         ],
-        "back": _back(request, "/"),
+        "back": back,
         "csrf_token": generate_csrf_token(get_session_cookie(request)),
-    }, status_code=403)
+    }, status_code=status_code)
 
 
 def live_version(request: Request, _user=Depends(require_login)):
@@ -291,10 +300,55 @@ def _format_points(value):
     return f"{rounded}%"
 
 
-def _format_hover(value):
-    from app.services.campaign_metrics_adapter import metric_title
+# The inputs of a campaign figure, as people read them. `unclamped_days` is left
+# out: it only repeats the dates beside it.
+_HOVER_LABELS = {
+    "target": "Target", "actual": "Actual", "remaining": "Remaining",
+    "deals": "All deals", "counted": "Counted", "touched": "Contacted",
+    "won": "Won", "lost": "Lost", "disqualified": "Disqualified",
+    "contact_events": "Contacts", "conversation_events": "Conversations",
+    "advanced_events": "Advanced",
+    "summed": "Deals with a value", "missing_value": "Deals without a value",
+    "start_date": "Starts", "deadline": "Deadline", "today": "Today is",
+    "days_total": "Days in the campaign", "window_days": "Days in the campaign",
+    "days_elapsed": "Days elapsed", "days_remaining": "Days remaining",
+    "days_per_week": "Days in a week", "days_per_month": "Days in a month",
+    "days_per_year": "Days in a year",
+    "overlap_days": "Campaign days in this period",
+    "window_days_through_period_end": "Campaign days to the end of this period",
+    "through_previous": "Earlier periods", "this_period": "This period",
+    "percent_complete": "Complete", "percent_elapsed": "Time elapsed",
+}
+_HOVER_DATES = {"start_date", "deadline", "today"}
+_HOVER_PERCENTS = {"percent_complete", "percent_elapsed"}
+_HOVER_AMOUNTS = {"target", "actual", "remaining", "counted", "through_previous", "this_period"}
 
-    return metric_title(value)
+
+@pass_context
+def _format_hover(context, node, is_money=False):
+    """What a campaign figure was worked out from, in plain words, and why it is
+    blank. `is_money` is for the won value target, whose inputs are amounts."""
+    if not isinstance(node, dict):
+        return ""
+    parts = []
+    for key, value in (node.get("inputs") or {}).items():
+        if value is None or key not in _HOVER_LABELS:
+            continue
+        if key in _HOVER_DATES:
+            text = short_date(parse_action_date(value))
+        elif key in _HOVER_PERCENTS:
+            text = _format_points(value)
+        elif is_money and key in _HOVER_AMOUNTS:
+            text = _money(context, value)
+        else:
+            text = _format_metric(value)
+        parts.append(f"{_HOVER_LABELS[key]} {text}.")
+    note = node.get("note")
+    if note:
+        if note == ZERO_LENGTH_WINDOW:
+            note = "the deadline is before the start"
+        parts.append(f"{note[0].upper()}{note[1:]}.")
+    return " ".join(parts)
 
 
 def _icp_label(criterion):
@@ -1266,12 +1320,16 @@ def _ask_first(request, user, deal, question, *, back, fields, lost_reason="", n
     )
 
 
-def _refuse_move(request, deal, error, back):
-    """A move that did not happen: 4xx for htmx, a message on `back` for a form."""
+async def _refuse_move(request, user, deal, error, back):
+    """A move that did not happen: 4xx for htmx, a message on `back` for a form.
+    A form with a note gets a page that holds it, ready to send again."""
     status, text = _MOVE_ERRORS[error]
     if error in ("lost", "not_an_opportunity"):
         text = f"{_deal_name(deal)} {text}"
     text += " Nothing was changed."
+    form = await request.form()
+    if not _is_htmx(request) and str(form.get("note") or "").strip():
+        return _send_again_page(request, user, form, text, back=back, status_code=status)
     flash(request, text, "error")
     if _is_htmx(request):
         return Response(text, status_code=status)
@@ -1316,9 +1374,9 @@ async def call_outcome_submit(
         return RedirectResponse(page, status_code=303)
     deal = get_deal(deal_id)
     if deal and deal.get("type") != "opportunity":
-        return _refuse_move(request, deal, "not_an_opportunity", page)
+        return await _refuse_move(request, user, deal, "not_an_opportunity", page)
     if deal and not deal.get("active", 1) and outcome != "no_answer":
-        return _refuse_move(request, deal, "lost", page)
+        return await _refuse_move(request, user, deal, "lost", page)
     question = call_outcome_question(deal, outcome)
     if question and not _answered(question, lost_reason, confirm):
         return _ask_first(
@@ -1327,7 +1385,7 @@ async def call_outcome_submit(
         )
     undo, error = log_call_outcome(deal_id, outcome, note, lost_reason=lost_reason)
     if error:
-        return _refuse_move(request, deal, error, page)
+        return await _refuse_move(request, user, deal, error, page)
     label = dict((key, text) for key, text, _target in CALL_OUTCOMES)[outcome]
     updated = get_deal(deal_id)
     text = f"Logged {label} for {_deal_name(deal)}."
@@ -2374,11 +2432,11 @@ async def change_deal_stage(
     # Mirror the API guard: only active opportunities change stage over HTTP.
     # Leads must be converted first; lost records must be restored first.
     if not deal:
-        return _refuse_move(request, deal, "not_found", page)
+        return await _refuse_move(request, user, deal, "not_found", page)
     if deal.get("type") != "opportunity":
-        return _refuse_move(request, deal, "not_an_opportunity", page)
+        return await _refuse_move(request, user, deal, "not_an_opportunity", page)
     if not deal.get("active", 1):
-        return _refuse_move(request, deal, "lost", page)
+        return await _refuse_move(request, user, deal, "lost", page)
     question = stage_question(deal, stage)
     if question and not _answered(question, lost_reason, confirm):
         return _ask_first(
@@ -2391,7 +2449,7 @@ async def change_deal_stage(
         deal_id, stage, position=parsed_position, lost_reason=lost_reason, note=note,
     )
     if error:
-        return _refuse_move(request, deal, error, page)
+        return await _refuse_move(request, user, deal, error, page)
     if stage == deal["stage"]:
         flash(request, f"{_deal_name(deal)} stays in {_stage_name(stage)}."
               if parsed_position is None else f"Reordered {_deal_name(deal)} in {_stage_name(stage)}.")
@@ -3931,7 +3989,7 @@ def _campaign_period(raw: str) -> str:
 @crm_router.get("/crm/campaigns", response_class=HTMLResponse)
 async def campaigns_list(request: Request, archived: str = "", user=Depends(require_login)):
     from app.services.campaign_metrics_adapter import metrics_for_campaign, summary_from_metrics
-    from app.services.campaigns import list_campaigns
+    from app.services.campaigns import TARGET_LABELS, list_campaigns
 
     show_archived = _truthy_query(archived, "archived")
     campaigns = list_campaigns(status="archived") if show_archived else list_campaigns()
@@ -3940,6 +3998,7 @@ async def campaigns_list(request: Request, archived: str = "", user=Depends(requ
         metrics = metrics_for_campaign(campaign)
         rows.append({
             "campaign": campaign,
+            "metrics": metrics,
             "summary": summary_from_metrics(metrics),
         })
     return templates.TemplateResponse(request, "admin/campaigns.html", {
@@ -3947,6 +4006,7 @@ async def campaigns_list(request: Request, archived: str = "", user=Depends(requ
         "user": user,
         "rows": rows,
         "pace_labels": PACE_LABELS,
+        "target_labels": dict(TARGET_LABELS),
         "show_archived": show_archived,
         "archived_count": 0 if show_archived else len(list_campaigns(status="archived")),
     })

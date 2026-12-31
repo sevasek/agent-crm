@@ -15,7 +15,8 @@ from markupsafe import Markup, escape
 from app.services.staleness import operator_today, operator_zone, parse_action_date
 
 
-def _short_date(value, this_year: int) -> str:
+def short_date(value, this_year: int | None = None) -> str:
+    """"27 Dec 2026", without the year when it is `this_year`."""
     text = f"{value.day} {value:%b}"
     return text if value.year == this_year else f"{text} {value.year}"
 
@@ -35,7 +36,7 @@ def format_day(value) -> Markup:
     if parsed is None:
         return escape(value)
     title = f"{parsed:%A} {parsed.day} {parsed:%B} {parsed.year}"
-    return _time_tag(parsed.isoformat(), title, _short_date(parsed, operator_today().year))
+    return _time_tag(parsed.isoformat(), title, short_date(parsed, operator_today().year))
 
 
 def format_when(value, full: bool = False, now: datetime | None = None) -> Markup:
@@ -71,5 +72,5 @@ def format_when(value, full: bool = False, now: datetime | None = None) -> Marku
         hours = minutes // 60
         shown = f"{hours} hour{'s' if hours != 1 else ''} ago"
     else:
-        shown = _short_date(local, now.astimezone(zone).year)
+        shown = short_date(local, now.astimezone(zone).year)
     return _time_tag(moment.strftime("%Y-%m-%dT%H:%M:%SZ"), exact, shown)

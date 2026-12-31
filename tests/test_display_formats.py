@@ -316,3 +316,64 @@ def test_stage_pills_keep_the_label_as_typed(crm, page):
     css = crm["get"]("/static/style.css")
     assert re.search(r"\.pill-stage \{ text-transform: none; \}", css)
     assert css.index(".pill-stage {") > css.index(".pill {")
+
+
+# --- hover text on the campaign pages (#311) --------------------------------
+
+def test_campaign_hover_text_is_plain(logged_in_client, db):
+    with get_db() as conn:
+        user_id = conn.execute("SELECT id FROM users").fetchone()[0]
+    set_user_currency(user_id, "EUR")
+    service = create_service("Consulting", "consulting")
+    create_deal(create_partner("Jane"), service, stage="won", value_estimate=22500.5, tags=["campaign:push"])
+    windows = {
+        "Push": ("2026-12-01", "2027-02-28"), "Ended": ("2026-01-01", "2026-02-01"),
+        "Future": ("2999-01-01", "2999-03-01"), "Open": ("2026-12-01", None), "Bare": (None, None),
+    }
+    titles = set()
+    for name, (start, deadline) in windows.items():
+        campaign, error = create_campaign(
+            name=name, start_date=start, deadline=deadline, target_won_value=90000,
+            target_leads=4, target_contacts=3, target_conversations=3, target_advanced=0, target_won=3,
+        )
+        assert not error
+        for period in ("week", "month", "year"):
+            if name == "Future" and period == "week":
+                continue  # a thousand years of weeks
+            page = logged_in_client.get(f"/crm/campaigns/{campaign['id']}?period={period}")
+            assert page.status_code == 200
+            titles |= set(re.findall(r'<span[^>]* title="([^"]*)"', page.text))
+    listing = logged_in_client.get("/crm/campaigns").text
+    titles |= set(re.findall(r'<span[^>]* title="([^"]*)"', listing))
+    titles = {unescape(t) for t in titles}
+
+    assert "Actual €22,500.50. Target €90,000." in titles
+    assert any(t.startswith("Starts 1 Dec 2026. Deadline 28 Feb 2027. Today is ") for t in titles)
+    assert any(re.search(r"Primary target: Leads\. Complete 25%\. Time elapsed [\d.]+%\.", t) for t in titles)
+    assert "Won 1. Lost 0." in titles
+    for title in titles:
+        assert not re.search(r"[_=*/()—]|\d{4}-\d\d|\d\.\d{3}|None|zero-length", title), title
+
+
+def test_every_campaign_figure_has_hover_words(logged_in_client, db):
+    """A new input in the calculator must get a label here, or its hover text would miss it."""
+    from app.routers.admin import _HOVER_LABELS
+    from app.services.campaign_metrics import compute_campaign_metrics
+
+    keys = set()
+
+    def walk(node):
+        if isinstance(node, dict):
+            for name in ("inputs", "status_inputs"):
+                keys.update(node.get(name) or ())
+            for value in node.values():
+                walk(value)
+        elif isinstance(node, list):
+            for value in node:
+                walk(value)
+
+    targets = dict.fromkeys(("leads", "contacts", "conversations", "advanced", "won", "won_value"), 5)
+    walk(compute_campaign_metrics(
+        {"start_date": "2026-12-01", "deadline": "2026-12-31", "targets": targets},
+        [], [], "2026-12-27", "UTC", period="month"))
+    assert keys - {"unclamped_days"} == set(_HOVER_LABELS)

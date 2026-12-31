@@ -113,43 +113,81 @@ try_local_python() {
   fi
 }
 
+# For when this user can't read the live database. As in scripts/cd.sh, a one-off
+# staleness-cron container does the work: it has the app's image and no web port.
+# It runs as the owner of the data directory, because root there has no
+# CAP_DAC_OVERRIDE, and on the directory the running app uses.
 backup_via_docker() {
-  local dest="$1"
-  local tmp="/tmp/crm-backup-$$.db"
-  log "Backing up via docker compose exec (app container)"
-  compose_cmd exec -T app python -c "
-import os, sqlite3, sys
-src, dest = sys.argv[1], sys.argv[2]
-fd = os.open(dest, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
-os.close(fd)
-s = sqlite3.connect(src)
-d = sqlite3.connect(dest)
-s.backup(d)
-d.close(); s.close()
-c = sqlite3.connect(dest)
-ok = c.execute('PRAGMA integrity_check').fetchone()[0]
-c.close()
-if ok != 'ok':
-    os.remove(dest)
-    raise SystemExit('integrity_check: ' + ok)
-os.chmod(dest, 0o600)
-print(dest)
-" data/crm.db "$tmp"
-  compose_cmd cp "app:${tmp}" "$dest"
-  compose_cmd exec -T app rm -f "$tmp" || true
-  chmod 600 "$dest"
+  local dest="$1" dir owner data
+  dir=$(dirname "$dest")
+  [[ $dir == /* ]] || dir=$PWD/$dir
+  mkdir -p "$dir" || return 1
+  owner=$(compose_cmd exec -T app stat -c %u:%g /app/data < /dev/null) || return 1
+  data=$(docker inspect -f '{{range .Mounts}}{{if eq .Destination "/app/data"}}{{.Source}}{{end}}{{end}}' \
+    "$(compose_cmd ps -q app)") || return 1
+  [[ -n $owner && -n $data ]] || { log "Could not find the app container's data directory"; return 1; }
+  local job=(run --rm --no-deps -T --user "$owner" -v "$data:/app/data")
+  log "Backing up $data/crm.db in a one-off container, as $owner"
+
+  if [[ ! -w $dir ]]; then
+    # Production: the directory is the container user's, so only it can write there.
+    compose_cmd "${job[@]}" -v "$dir:/app/backups" staleness-cron \
+      python -m app.backup --source data/crm.db --dest "/app/backups/$(basename "$dest")" \
+      --keep-days "$KEEP_DAYS" < /dev/null >&2 || return 1
+    written_by=$owner
+    return
+  fi
+
+  [[ ! -e $dest ]] || { log "Already exists: $dest"; return 1; }
+  # Any directory of this user's: the snapshot comes out through stdout. gzip
+  # fails on a copy that was cut off.
+  part=$(mktemp "$dir/.backup-part.XXXXXX") || return 1
+  trap 'rm -f "$part"' EXIT
+  if ! compose_cmd "${job[@]}" staleness-cron python -c '
+import contextlib, gzip, os, shutil, sys, tempfile, time
+from app.backup import online_backup
+# A run that was killed leaves its copy of the database behind. Another run may
+# be removing it too.
+for entry in list(os.scandir("data")):
+    with contextlib.suppress(OSError):
+        if entry.name.startswith(".backup-") and entry.is_dir(follow_symlinks=False):
+            if entry.stat(follow_symlinks=False).st_mtime < time.time() - 86400:
+                shutil.rmtree(entry.path, ignore_errors=True)
+with tempfile.TemporaryDirectory(prefix=".backup-", dir="data") as scratch:
+    with open(online_backup("data/crm.db", scratch + "/copy.db"), "rb") as copy:
+        with gzip.open(sys.stdout.buffer, "wb", compresslevel=1) as out:
+            shutil.copyfileobj(copy, out)
+' < /dev/null | gzip -dc > "$part"; then
+    return 1
+  fi
+  # noclobber creates $dest only if it isn't there, so of two runs one wins. It
+  # then replaces its own empty file. Unlike ln, this needs no hard links.
+  (set -C; : > "$dest") 2> /dev/null || { log "Already exists, or can't be created: $dest"; return 1; }
+  mv -f "$part" "$dest" || { rm -f "$dest"; return 1; }
   find "$BACKUP_DIR" -type f -name 'crm-*.db' -mtime +"$KEEP_DAYS" -delete 2>/dev/null || true
 }
 
+off_host="${BACKUP_REMOTE_CMD:-}${BACKUP_RCLONE_DEST:-}${BACKUP_S3_URI:-}"
+written_by=""
 if try_local_python "$DB_PATH" "$DEST"; then
   :
 elif app_container_running; then
-  backup_via_docker "$DEST"
+  backup_via_docker "$DEST" || { log "Backup failed"; exit 1; }
 else
   log "No live database at $DB_PATH and docker compose service 'app' is not running."
   exit 1
 fi
 
+if [[ -n $written_by && ! -r $DEST && ( -e $DEST || ! -x $(dirname "$DEST") ) ]]; then
+  # The container wrote and checked the snapshot, but this user can't read it.
+  log "Wrote $DEST (belongs to $written_by; $(id -un) can't read it)"
+  if [[ -n $off_host ]]; then
+    log "ERROR: NOT copied off-host: $(id -un) can't read the backup. Set BACKUP_DIR to a directory this user can write, or run this as root."
+    exit 1
+  fi
+  log "Off-host copy skipped (set BACKUP_REMOTE_CMD, BACKUP_RCLONE_DEST, or BACKUP_S3_URI)."
+  exit 0
+fi
 if [[ ! -f "$DEST" ]]; then
   log "Backup was not written to $DEST"
   exit 1
@@ -184,7 +222,7 @@ run_remote_hook() {
   return 0
 }
 
-if [[ -n "${BACKUP_REMOTE_CMD:-}${BACKUP_RCLONE_DEST:-}${BACKUP_S3_URI:-}" ]]; then
+if [[ -n $off_host ]]; then
   run_remote_hook "$DEST"
   log "Off-host copy finished"
 else

@@ -16,6 +16,7 @@ import sqlite3
 import sys
 import tempfile
 import time
+from contextlib import closing
 from pathlib import Path
 
 
@@ -74,6 +75,8 @@ def online_backup(source_path: str, dest_path: str, *, timeout: float = 30.0) ->
     dest_dir = os.path.dirname(dest_path) or "."
     _secure_dir(dest_dir)
 
+    sidecars = [dest_path + suffix for suffix in ("-wal", "-shm")]
+    created = [dest_path, *(path for path in sidecars if not os.path.exists(path))]
     flags = os.O_CREAT | os.O_EXCL | os.O_WRONLY
     try:
         fd = os.open(dest_path, flags, 0o600)
@@ -81,38 +84,30 @@ def online_backup(source_path: str, dest_path: str, *, timeout: float = 30.0) ->
     except FileExistsError as exc:
         raise BackupError(f"destination already exists: {dest_path}") from exc
 
-    src = sqlite3.connect(source_path, timeout=timeout)
-    dest = sqlite3.connect(dest_path, timeout=timeout)
     try:
-        with dest:
-            src.backup(dest)
-    except Exception:
-        src.close()
-        dest.close()
+        with closing(sqlite3.connect(source_path, timeout=timeout)) as src, \
+                closing(sqlite3.connect(dest_path, timeout=timeout)) as dest:
+            with dest:
+                src.backup(dest)
+            # The copy is marked as a WAL database like its source, and even a
+            # read-only open of one leaves -wal and -shm files next to it.
+            dest.execute("PRAGMA journal_mode=DELETE")
+
         try:
-            os.remove(dest_path)
+            os.chmod(dest_path, 0o600)
         except OSError:
             pass
+
+        with closing(sqlite3.connect(f"file:{dest_path}?mode=ro", uri=True)) as check:
+            try:
+                result = check.execute("PRAGMA integrity_check").fetchone()[0]
+            except sqlite3.Error as exc:
+                result = exc
+        if result != "ok":
+            raise BackupError(f"integrity_check failed: {result}")
+    except BaseException:
+        _remove(*created)
         raise
-    else:
-        dest.close()
-        src.close()
-
-    try:
-        os.chmod(dest_path, 0o600)
-    except OSError:
-        pass
-
-    check = sqlite3.connect(f"file:{dest_path}?mode=ro", uri=True)
-    try:
-        result = check.execute("PRAGMA integrity_check").fetchone()[0]
-    except sqlite3.Error as exc:
-        result = exc
-    finally:
-        check.close()
-    if result != "ok":
-        _remove(dest_path, dest_path + "-wal", dest_path + "-shm")
-        raise BackupError(f"integrity_check failed: {result}")
     return dest_path
 
 
@@ -133,21 +128,29 @@ def prune_backups(
     keep_days: int = 14,
     prefixes: tuple[str, ...] = ("crm-", "pre-migrate-"),
 ) -> list[str]:
-    """Delete backup files older than keep_days. Returns removed paths."""
+    """Delete backup files older than keep_days. Returns removed paths.
+
+    Also deletes -wal and -shm files whose backup is gone; older versions left them.
+    """
     if keep_days < 0:
         return []
     if not os.path.isdir(backup_dir):
         return []
     cutoff = time.time() - (keep_days * 86400)
     removed: list[str] = []
-    for name in os.listdir(backup_dir):
-        if not name.endswith(".db"):
+    for name in sorted(os.listdir(backup_dir)):  # x.db comes before x.db-shm and x.db-wal
+        db = name.removesuffix("-wal").removesuffix("-shm")
+        if not db.endswith(".db"):
             continue
         if not any(name.startswith(p) for p in prefixes):
             continue
         path = os.path.join(backup_dir, name)
         try:
-            if os.path.isfile(path) and os.path.getmtime(path) < cutoff:
+            if name != db:
+                expired = not os.path.exists(os.path.join(backup_dir, db))
+            else:
+                expired = os.path.isfile(path) and os.path.getmtime(path) < cutoff
+            if expired:
                 os.remove(path)
                 removed.append(path)
         except OSError:
@@ -218,6 +221,16 @@ def _remove(*paths: str) -> None:
             pass
 
 
+def _give_to_owner_of(directory: str, *paths: str) -> None:
+    """Run with sudo, new files would be root's, and the app could not open them."""
+    owner = os.stat(directory)
+    for path in paths:
+        try:
+            os.chown(path, owner.st_uid, owner.st_gid, follow_symlinks=False)
+        except OSError:
+            pass  # not root, or no such file
+
+
 def restore_snapshot(snapshot_path: str, dest_path: str) -> str:
     """Replace dest_path with snapshot_path and drop WAL/SHM sidecars.
 
@@ -236,18 +249,14 @@ def restore_snapshot(snapshot_path: str, dest_path: str) -> str:
     dest_dir = os.path.dirname(dest_path) or "."
     os.makedirs(dest_dir, exist_ok=True)
     if os.path.exists(dest_path) or os.path.exists(dest_path + "-wal"):
-        _copy_aside(dest_path)
+        aside = _copy_aside(dest_path)
+        _give_to_owner_of(dest_dir, aside, aside + "-wal")
 
     tmp = dest_path + ".restore-tmp"
     try:
         shutil.copy2(snapshot_path, tmp)
         os.chmod(tmp, 0o600)
-        # Run with sudo, the new file would be root's, and the app could not open it.
-        owner = os.stat(dest_path if os.path.exists(dest_path) else dest_dir)
-        try:
-            os.chown(tmp, owner.st_uid, owner.st_gid)
-        except PermissionError:
-            pass  # not root
+        _give_to_owner_of(dest_dir, tmp)
         for suffix in ("-wal", "-shm"):
             if os.path.exists(dest_path + suffix):
                 os.remove(dest_path + suffix)

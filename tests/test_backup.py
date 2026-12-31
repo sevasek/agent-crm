@@ -22,6 +22,19 @@ from app.backup import (
 REPO_ROOT = Path(__file__).resolve().parents[1]
 
 
+@pytest.fixture(autouse=True)
+def fake_docker(tmp_path_factory, monkeypatch):
+    """No test here may reach the real docker: restore.sh runs `compose down`."""
+    fake = tmp_path_factory.mktemp("fake-docker") / "docker"
+    fake.write_text("#!/bin/sh\nexit 1\n")
+    fake.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{fake.parent}:{os.environ['PATH']}")
+    for name in ("COMPOSE_PROJECT_NAME", "CRM_ENV_FILE", "BACKUP_DEST", "BACKUP_REMOTE_CMD",
+                 "BACKUP_RCLONE_DEST", "BACKUP_S3_URI"):
+        monkeypatch.delenv(name, raising=False)
+    return fake
+
+
 def _make_db(path: Path, rows: int = 3) -> None:
     conn = sqlite3.connect(path)
     conn.execute("CREATE TABLE partners (id INTEGER PRIMARY KEY, name TEXT)")
@@ -103,6 +116,194 @@ def test_backup_now_and_prune(tmp_path, monkeypatch):
     assert not old.exists()
 
 
+def test_a_backup_of_a_wal_database_is_one_file(tmp_path):
+    src, dest = tmp_path / "live.db", tmp_path / "backups/crm-1.db"
+    _make_db(src, rows=2)
+    _kill_with_a_row_in_the_wal(src)
+    online_backup(str(src), str(dest))
+    assert [p.name for p in dest.parent.iterdir()] == ["crm-1.db"]
+    assert _count(dest) == 3  # with the row that was only in the WAL
+
+
+@pytest.mark.parametrize("damage", ["header", "page"])
+def test_a_failed_backup_leaves_no_files(tmp_path, damage):
+    src, dest = tmp_path / "live.db", tmp_path / "backups/crm-1.db"
+    _make_db(src, rows=500)
+    _kill_with_a_row_in_the_wal(src)
+    data = bytearray(src.read_bytes())
+    if damage == "header":
+        data[44:48] = b"\x00\x00\x00\x09"
+    else:
+        data[4096:8192] = b"\xff" * 4096
+    src.write_bytes(data)
+    with pytest.raises((BackupError, sqlite3.Error)):
+        online_backup(str(src), str(dest))
+    assert list(dest.parent.iterdir()) == []
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root can read any file")
+def test_a_source_that_cannot_be_read_leaves_no_files(tmp_path):
+    src, dest = tmp_path / "live.db", tmp_path / "backups/crm-1.db"
+    _make_db(src)
+    src.chmod(0)
+    with pytest.raises(sqlite3.Error):
+        online_backup(str(src), str(dest))
+    assert list(dest.parent.iterdir()) == []
+    dest.write_bytes(b"an earlier backup")
+    with pytest.raises(BackupError, match="already exists"):
+        online_backup(str(src), str(dest))
+    assert dest.read_bytes() == b"an earlier backup"
+
+
+def test_prune_removes_sidecars_without_their_backup(tmp_path):
+    for name, old in {"crm-old.db": True, "crm-old.db-wal": False, "crm-old.db-shm": False,
+                      "crm-new.db": False, "crm-new.db-wal": True,
+                      "crm-gone.db-wal": False, "pre-migrate-gone.db-shm": False,
+                      "other.db-wal": True}.items():
+        (tmp_path / name).write_bytes(b"x")
+        if old:
+            os.utime(tmp_path / name, (0, 0))
+    prune_backups(str(tmp_path), keep_days=14)
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["crm-new.db", "crm-new.db-wal", "other.db-wal"]
+
+
+@pytest.fixture
+def container(tmp_path, fake_docker):
+    """A fake docker whose one-off container runs its Python here, in tmp_path/app."""
+    data = tmp_path / "app/data"
+    data.mkdir(parents=True)
+    _make_db(data / "crm.db", rows=6)
+    fake_docker.write_text(f"""#!/bin/bash
+echo "$*" >> "{tmp_path}/docker.log"
+case " $* " in
+  *" ps --status running "*) echo app ;;
+  *" ps -q app "*) echo container-id ;;
+  " inspect "*) echo "{data}" ;;
+  *" exec "*) echo "$(id -u):$(id -g)" ;;
+  *" run "*)
+    while [[ $1 != python ]]; do shift; done
+    shift
+    [[ -z ${{FAIL_RUN:-}} ]] || {{ echo cut-off; exit "$FAIL_RUN"; }}
+    [[ $* != *"--dest /app/backups/"* ]] || exit 0  # a directory this test can't see
+    [[ -z ${{RIVAL:-}} ]] || echo "of another run" > "$RIVAL"
+    cd "{tmp_path}/app" && PYTHONPATH="{REPO_ROOT}:${{PYTHONPATH:-}}" exec "{sys.executable}" "$@" ;;
+esac
+""")
+
+    def run(backups, **env):
+        return subprocess.run(
+            ["bash", str(REPO_ROOT / "scripts/backup.sh")], capture_output=True, text=True,
+            env={**os.environ, "CRM_DB_PATH": str(tmp_path / "unreadable/crm.db"),
+                 "BACKUP_DIR": str(backups), "BACKUP_DEST": str(backups / "crm-test.db"), **env})
+    return run
+
+
+def test_backup_sh_through_docker(tmp_path, container):
+    backups = tmp_path / "backups"
+    backups.mkdir()
+    (backups / "crm-old.db").write_bytes(b"x")
+    os.utime(backups / "crm-old.db", (0, 0))
+    done = container(backups, BACKUP_REMOTE_CMD=f"cp {{}} {tmp_path}/off-host.db")
+    assert done.returncode == 0, done.stderr
+    assert [p.name for p in backups.iterdir()] == ["crm-test.db"]
+    assert (backups / "crm-test.db").stat().st_mode & 0o777 == 0o600
+    assert _count(backups / "crm-test.db") == _count(tmp_path / "off-host.db") == 6
+    # A second run must not replace it.
+    before = (backups / "crm-test.db").read_bytes()
+    assert container(backups).returncode != 0
+    assert (backups / "crm-test.db").read_bytes() == before
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root can read any file")
+def test_backup_sh_through_docker_when_the_database_is_visible_but_unreadable(tmp_path, container):
+    """The data directory is 0755 and crm.db is 0600, so Python on the host tries first."""
+    seen = tmp_path / "seen.db"
+    _make_db(seen)
+    seen.chmod(0)
+    done = container(tmp_path / "backups", CRM_DB_PATH=str(seen))
+    assert done.returncode == 0, done.stderr
+    assert _count(tmp_path / "backups/crm-test.db") == 6
+
+
+def test_backup_sh_through_docker_removes_what_a_killed_run_left(tmp_path, container):
+    data = tmp_path / "app/data"
+    outside = tmp_path / "outside"
+    for folder in (data / ".backup-old", data / ".backup-new", data / "other-old", outside):
+        folder.mkdir()
+        (folder / "copy.db").write_bytes(b"x")
+    (data / ".backup-old/link").symlink_to(outside)
+    (data / ".backup-link").symlink_to(outside)
+    (data / ".backup-file").write_bytes(b"x")
+    for old in (".backup-old", "other-old", ".backup-link", ".backup-file"):
+        os.utime(data / old, (0, 0), follow_symlinks=False)
+    os.utime(outside, (0, 0))
+    done = container(tmp_path / "backups")
+    assert done.returncode == 0, done.stderr
+    assert sorted(p.name for p in data.iterdir()) == [
+        ".backup-file", ".backup-link", ".backup-new", "crm.db", "other-old"]
+    assert (outside / "copy.db").exists()
+
+
+def test_backup_sh_through_docker_keeps_a_snapshot_another_run_wrote_meanwhile(tmp_path, container):
+    dest = tmp_path / "backups/crm-test.db"
+    done = container(dest.parent, RIVAL=str(dest))
+    assert done.returncode != 0
+    assert "Already exists" in done.stderr and "Wrote" not in done.stderr
+    assert dest.read_text() == "of another run\n"
+    assert list(dest.parent.iterdir()) == [dest]
+
+
+def test_backup_sh_through_docker_when_another_run_removes_the_leftover_first(tmp_path, container):
+    leftover = tmp_path / "app/data/.backup-old"
+    leftover.mkdir()
+    (tmp_path / "sitecustomize.py").write_text("""
+import os
+scandir = os.scandir
+def listed_then_gone(path="."):
+    entries = scandir(path)
+    if path == "data":
+        entries = list(entries)
+        os.rmdir("data/.backup-old")
+    return entries
+os.scandir = listed_then_gone
+""")
+    done = container(tmp_path / "backups", PYTHONPATH=str(tmp_path))
+    assert done.returncode == 0, done.stderr
+    assert not leftover.exists()
+    assert _count(tmp_path / "backups/crm-test.db") == 6
+
+
+@pytest.mark.parametrize("code", ["0", "1"])
+def test_backup_sh_through_docker_reports_a_failed_or_cut_off_copy(tmp_path, container, code):
+    done = container(tmp_path / "backups", FAIL_RUN=code)
+    assert done.returncode != 0 and "Wrote" not in done.stderr
+    assert list((tmp_path / "backups").iterdir()) == []
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root can write to any directory")
+def test_backup_sh_where_only_the_container_can_write(tmp_path, container):
+    """As in production: ./backups is the container user's, mode 0700."""
+    backups = tmp_path / "backups"
+    backups.mkdir()
+    # Not chmod: backup.sh makes a directory of its own 0700 again.
+    (tmp_path / "bin").mkdir()
+    (tmp_path / "bin/chmod").write_text("#!/bin/sh\n")
+    (tmp_path / "bin/chmod").chmod(0o755)
+    path = f"{tmp_path / 'bin'}:{os.environ['PATH']}"
+    backups.chmod(0)
+    try:
+        done = container(backups, PATH=path)
+        assert done.returncode == 0, done.stderr
+        assert f"-v {backups}:/app/backups" in (tmp_path / "docker.log").read_text()
+        # The hook can't read the snapshot, so this must not look like success.
+        done = container(backups, PATH=path, BACKUP_REMOTE_CMD="true")
+        assert done.returncode == 1
+        assert "NOT copied off-host" in done.stderr and "finished" not in done.stderr
+        assert container(backups, PATH=path, FAIL_RUN="1").returncode != 0
+    finally:
+        backups.chmod(0o700)
+
+
 def test_backup_sh_local_python(tmp_path):
     src = tmp_path / "crm.db"
     _make_db(src, rows=5)
@@ -114,9 +315,6 @@ def test_backup_sh_local_python(tmp_path):
         "BACKUP_KEEP_DAYS": "14",
         "BACKUP_DEST": str(backups / "crm-test.db"),
     }
-    env.pop("BACKUP_REMOTE_CMD", None)
-    env.pop("BACKUP_RCLONE_DEST", None)
-    env.pop("BACKUP_S3_URI", None)
     proc = subprocess.run(
         ["bash", str(REPO_ROOT / "scripts" / "backup.sh")],
         cwd=str(REPO_ROOT),
@@ -242,27 +440,32 @@ def test_restore_without_python_never_overwrites_a_safety_copy(tmp_path):
 def test_restore_as_root_leaves_the_database_to_its_owner(tmp_path, python, live_exists):
     """In a user namespace, where this test can be root and own files as someone else."""
     userns = ["unshare", "--map-auto", "--map-root-user"]
-    if not shutil.which("unshare") or subprocess.run([*userns, "true"], capture_output=True).returncode:
+    (tmp_path / "probe").touch()
+    probe = 'chown 1000:1000 "$1" && chown 0:0 "$1"'
+    if not shutil.which("unshare") or subprocess.run(
+            [*userns, "sh", "-c", probe, "-", str(tmp_path / "probe")], capture_output=True).returncode:
         pytest.skip("no user namespaces with subordinate ids")
     data, snap = tmp_path / "data", tmp_path / "snap.db"
     data.mkdir()
     _make_db(snap, rows=2)
     if live_exists:
         _make_db(data / "live.db", rows=1)
+        _kill_with_a_row_in_the_wal(data / "live.db")
     (tmp_path / "bin").mkdir()
     if not python:
         (tmp_path / "bin/python3").write_text("#!/bin/sh\nexit 1\n")
         (tmp_path / "bin/python3").chmod(0o755)
     script = """
 trap 'chown -R 0:0 "$1"' EXIT  # or pytest could not delete it
-chown -R 1000:1000 "$1"
-bash "$2" --yes --no-start "$3" "$1/live.db" >&2 && stat -c %u:%g:%a "$1/live.db"
+chown 1000:1000 "$1"  # what is in it stays root's, as an earlier restore with sudo could leave it
+bash "$2" --yes --no-start "$3" "$1/live.db" >&2 && stat -c %u:%g:%a "$1"/live.db*
 """
     done = subprocess.run(
         [*userns, "bash", "-c", script, "-", str(data), str(REPO_ROOT / "scripts/restore.sh"), str(snap)],
         env={**os.environ, "PATH": f"{tmp_path / 'bin'}:{os.environ['PATH']}"},
         capture_output=True, text=True)
-    assert done.stdout.strip() == "1000:1000:600", done.stderr
+    files = done.stdout.split()  # the database and its .pre-restore-* copy, which is two files without Python
+    assert files == ["1000:1000:600"] * (1 if not live_exists else 2 if python else 3), done.stderr
     assert _count(data / "live.db") == 2
 
 

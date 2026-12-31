@@ -101,6 +101,11 @@ as `vX.Y.Z` and `latest`, as documented in the README.
   file instead of reusing an old copy (#199).
 - "Log out of all other sessions" in Settings and the delete buttons on
   Definitions pages have the same space below them as the other buttons (#198).
+- Hover text on the campaigns list and campaign pages is in plain words, with
+  amounts and dates formatted as on the page. `/api/v1` is unchanged (#311).
+- The deal edit form no longer runs extra queries for each follow-on deal (#321).
+- Without JavaScript, a call outcome or stage move that is refused shows the note
+  you typed, and you can send it again (#341).
 
 ### Changed
 

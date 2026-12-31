@@ -96,9 +96,6 @@ def summary_from_metrics(metrics) -> dict:
         "lost": metric_number(win_loss.get("lost")),
         "disqualified": metric_number(win_loss.get("disqualified")),
         "open": metric_number(win_loss.get("open")),
-        "pct_title": metric_title(percent),
-        "pace_title": _pace_title(primary, metrics.get("pacing_status")),
-        "win_loss_title": metric_title(ratio) or metric_title(win_loss.get("win_rate")),
     }
 
 
@@ -107,45 +104,6 @@ def metric_number(node):
     if isinstance(node, dict) and "formula" in node:
         return node.get("value")
     return node
-
-
-def metric_title(node) -> str:
-    """Hover text: formula, the inputs, and the note when the value is blank."""
-    if not isinstance(node, dict):
-        return ""
-    parts = []
-    formula = node.get("formula")
-    if formula:
-        parts.append(str(formula))
-    inputs = node.get("inputs")
-    if isinstance(inputs, dict) and inputs:
-        bits = [f"{key} = {_input_text(value)}" for key, value in inputs.items()]
-        parts.append(", ".join(bits))
-    note = node.get("note")
-    if note:
-        parts.append(str(note))
-    # Formulas name their inputs as the code does; hover text is for people.
-    return " — ".join(parts).replace(").days", ") in days").replace("_", " ")
-
-
-def _pace_title(primary, pacing_status) -> str:
-    if not pacing_status:
-        return ""
-    inputs = (primary or {}).get("status_inputs") if isinstance(primary, dict) else None
-    name = (primary or {}).get("name") if isinstance(primary, dict) else None
-    text = f"Pace is {pacing_status}."
-    if name:
-        text += f" Primary target {name}."
-    if isinstance(inputs, dict) and inputs:
-        text += " " + ", ".join(f"{key} = {_input_text(value)}" for key, value in inputs.items())
-    return text
-
-
-def _input_text(value) -> str:
-    if isinstance(value, float):
-        text = f"{value:.4f}".rstrip("0").rstrip(".")
-        return text or "0"
-    return str(value)
 
 
 def _campaign_payload(campaign) -> dict:

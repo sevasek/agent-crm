@@ -3,6 +3,7 @@ import os
 import shutil
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 import pytest
@@ -273,7 +274,9 @@ def test_a_dev_shm_that_cannot_run_scripts_is_not_used(repo):
         "import subprocess\n\ndef test_a(tmp_path):\n    stub = tmp_path / 'stub'\n"
         "    stub.write_text('#!/bin/sh\\n')\n    stub.chmod(0o755)\n"
         "    subprocess.run([stub], check=True)\n")
-    result = ci(repo, prefix=prefix)
+    # In a real run tmp_path is itself in /dev/shm, which the mount hides.
+    with tempfile.TemporaryDirectory() as folder:
+        result = ci(shutil.copytree(repo, Path(folder) / "repo"), prefix=prefix)
     assert result.returncode == 0, result.stdout + result.stderr
     assert result.stdout.count("NOTE  test databases are on disk") == 1
     assert result.stdout.splitlines()[-1].startswith("CI PASSED"), "a folder was left in /dev/shm"

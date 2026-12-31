@@ -241,14 +241,12 @@ pytest_with_db() {
     "$venv/bin/python" -m pytest -q -p no:cacheprovider --basetemp="$dbs/pytest-$n" "$@"
 }
 
-# Write the test files to run, largest first, to $work/test-files. Ask pytest
-# rather than globbing, so that nothing `pytest tests/` would run is missed.
+# Write the tests to run, one ID per line, to $work/tests. Ask pytest rather than
+# globbing, so that nothing `pytest tests/` would run is missed.
 collect_tests() {
   (pytest_with_db collect --collect-only --disable-warnings tests/) > "$work/collected" \
     || { cat "$work/collected"; return 1; }
-  (cd "$src" && sed -n 's/^\(tests\/[^:]*\)::.*/\1/p' "$work/collected" | sort -u | xargs -r -d '\n' ls -S --) \
-    > "$work/test-files" || return 1
-  [[ -s $work/test-files ]]
+  grep -a '^tests/[^:]*::' "$work/collected" > "$work/tests"
 }
 
 echo "ci.sh$([[ $quick -eq 1 ]] && echo ' --quick') on $sha"
@@ -272,11 +270,12 @@ if install_deps > "$logs/install.log" 2>&1; then
   if [[ $run_tests -eq 1 ]]; then
     if collect_tests > "$logs/collect.log" 2>&1; then
       collected=1
-      # Up to four groups, dealt out in size order so they take about as long.
-      mapfile -t files < "$work/test-files"
+      # Up to four groups. Deal out single tests, not files: a browser test can take
+      # ten times as long as another, and this spreads each file's over all the groups.
+      mapfile -t tests < "$work/tests"
       for n in 0 1 2 3; do
         group=()
-        for ((i = n; i < ${#files[@]}; i += 4)); do group+=("${files[i]}"); done
+        for ((i = n; i < ${#tests[@]}; i += 4)); do group+=("${tests[i]}"); done
         [[ ${#group[@]} -eq 0 ]] || start "tests-$n" pytest_with_db "$n" "${group[@]}"
       done
     fi

@@ -115,7 +115,9 @@ def test_stage_call_and_service_refuse_leads_and_lost_deals(db):
     mark_lost(deal_id, lost_reason="Not a fit")
     assert set_deal_stage(deal_id, "qualified") is False
     assert get_deal(deal_id)["active"] == 0
-    assert record_call_outcome(deal_id, "no_answer") is False
+    assert record_call_outcome(deal_id, "no_answer") is True
+    assert get_deal(deal_id)["stage"] != "qualified"
+    assert record_call_outcome(deal_id, "interested") is False
     _moved, service_error = set_deal_service(deal_id, other)
     assert service_error == "deal_lost"
     assert get_deal(deal_id)["service_id"] == sid
@@ -499,3 +501,33 @@ def test_service_change_message_explains_closed_records(client, rw, db):
     assert lead_resp.json()["error"] == "not_an_opportunity"
     assert lead_resp.json()["message"] != "not_an_opportunity"
     assert "Convert the lead" in lead_resp.json()["message"]
+
+
+def test_no_answer_on_a_lost_opportunity_logs_and_leaves_the_stage(client, rw, db):
+    pid, sid = _pair()
+    deal_id = create_deal(pid, sid)
+    assert set_deal_stage(deal_id, "qualified") is True
+    mark_lost(deal_id, lost_reason="Not a fit")
+    stage = get_deal(deal_id)["stage"]
+
+    assert record_call_outcome(deal_id, "no_answer", note="Ring after 5") is True
+    lost = get_deal(deal_id)
+    assert lost["active"] == 0
+    assert lost["stage"] == stage
+    bodies = [a["body"] or "" for a in list_activities_for_deal(deal_id)]
+    assert any("No answer" in body and "Ring after 5" in body for body in bodies)
+
+    assert record_call_outcome(deal_id, "interested") is False
+    assert record_call_outcome(deal_id, "won") is False
+    assert get_deal(deal_id)["stage"] == stage
+
+    lead, error = create_lead(company_name="Lead Co", email="lead@call.example", service_slug="consulting")
+    assert error is None
+    assert record_call_outcome(lead["id"], "no_answer") is False
+
+    api = client.post(
+        f"/api/v1/deals/{deal_id}/call-outcome",
+        json={"outcome": "no_answer"},
+        headers=rw,
+    )
+    assert api.status_code == 409 and api.json()["error"] == "deal_lost"

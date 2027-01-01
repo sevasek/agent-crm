@@ -1165,7 +1165,16 @@ def _apply_call_outcome(deal_id: int, outcome: str, note: str = "", *, lost_reas
     if outcome not in _CALL_OUTCOME_MAP:
         return False, False
     deal = get_deal(deal_id)
-    if not deal or _open_opportunity_error(deal):
+    if not deal:
+        return False, False
+    # The admin call form still logs No answer on a lost opportunity and leaves
+    # the stage alone. Other outcomes stay closed. Leads never take a call outcome.
+    lost_no_answer = (
+        outcome == "no_answer"
+        and deal.get("type") == "opportunity"
+        and not deal.get("active", 1)
+    )
+    if not lost_no_answer and _open_opportunity_error(deal):
         return False, False
 
     label, target = _CALL_OUTCOME_MAP[outcome]

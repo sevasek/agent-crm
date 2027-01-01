@@ -88,8 +88,9 @@ def test_screens_say_deal_and_show_no_codes(logged_in_client):
     assert "Partner #" in lead_page and "same email" in lead_page
 
 
-def test_activity_notes_show_no_codes(logged_in_client):
+def test_activity_notes_show_no_codes(logged_in_client, monkeypatch):
     """Notes the app writes itself: a conversion and a failed nurture hand-off."""
+    monkeypatch.setenv("NURTURE_WEBHOOK_URL", "http://hooks.test/nurture")
     create_service("Consulting", "consulting")
     icp.create_criterion("deal_tag", "has_tag", "referral", weight=2)
     icp.create_criterion("team_size", "gte", "5", weight=1)

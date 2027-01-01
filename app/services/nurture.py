@@ -44,6 +44,11 @@ def enroll_partner_in_nurture(partner: dict, service: dict, deal_id: int = None,
     a stage change.
     """
     url = (os.getenv("NURTURE_WEBHOOK_URL") or "").strip()
+    if not url:
+        msg = "NURTURE_WEBHOOK_URL not configured — nurture hand-off skipped"
+        logger.debug(msg)
+        return SKIPPED, msg
+
     list_slug = (service or {}).get("nurture_list_slug")
     deal = deal or {}
     if not partner:
@@ -55,7 +60,15 @@ def enroll_partner_in_nurture(partner: dict, service: dict, deal_id: int = None,
             ),
             "email": deal.get("email"),
         }
-    email = (partner or {}).get("email")
+    email = (partner or {}).get("email") or deal.get("email")
+    if partner and not partner.get("email") and email:
+        partner = dict(partner)
+        partner["email"] = email
+        if not partner.get("name"):
+            partner["name"] = (
+                deal.get("contact_name") or deal.get("name")
+                or deal.get("company_name") or ""
+            )
 
     if not list_slug:
         return FAILED, f"service '{(service or {}).get('name', '?')}' has no nurture list set"
@@ -63,10 +76,6 @@ def enroll_partner_in_nurture(partner: dict, service: dict, deal_id: int = None,
         return FAILED, f"service '{(service or {}).get('name', '?')}' has an invalid nurture list"
     if not email:
         return FAILED, f"partner '{(partner or {}).get('name', '?')}' has no email on file"
-    if not url:
-        msg = "NURTURE_WEBHOOK_URL not configured — nurture hand-off skipped"
-        logger.debug(msg)
-        return SKIPPED, msg
 
     headers = {"Content-Type": "application/json"}
     token = (os.getenv("NURTURE_WEBHOOK_TOKEN") or "").strip()

@@ -1,3 +1,4 @@
+from app.database import get_db
 from app.services.auth import generate_csrf_token
 from app.services.partners import (
     create_partner, get_partner, get_children, list_partners, update_partner,
@@ -160,6 +161,44 @@ def test_partner_detail_lists_social_platforms(logged_in_client):
     assert "YouTube" in resp.text
     assert "https://linkedin.com/in/jane" in resp.text
     assert "https://youtube.com/@jane" in resp.text
+
+
+def test_non_http_social_urls_are_dropped_on_write(db):
+    pid = create_partner(
+        "Jane Doe",
+        linkedin_url="javascript:alert(1)",
+        x_url="data:text/html,hi",
+        instagram_url="//instagram.com/jane",
+        facebook_url="https://facebook.com/jane",
+        social_url="ftp://files.example/jane",
+    )
+    partner = get_partner(pid)
+    assert partner["linkedin_url"] is None
+    assert partner["x_url"] is None
+    assert partner["instagram_url"] is None
+    assert partner["facebook_url"] == "https://facebook.com/jane"
+    assert partner["social_url"] == "https://facebook.com/jane"
+
+    update_partner(pid, youtube_url="javascript:alert(1)", linkedin_url="http://linkedin.com/in/jane")
+    partner = get_partner(pid)
+    assert partner["youtube_url"] is None
+    assert partner["linkedin_url"] == "http://linkedin.com/in/jane"
+
+
+def test_legacy_non_http_social_url_is_not_rendered(logged_in_client, db):
+    pid = create_partner("Jane Doe", linkedin_url="https://linkedin.com/in/jane")
+    with get_db() as conn:
+        conn.execute(
+            "UPDATE partners SET linkedin_url = ?, social_url = ? WHERE id = ?",
+            ("javascript:alert(1)", "javascript:alert(1)", pid),
+        )
+        conn.commit()
+    partner = get_partner(pid)
+    assert listed_social_links(partner) == []
+    resp = logged_in_client.get(f"/contacts/partners/{pid}")
+    assert resp.status_code == 200
+    assert "javascript:" not in resp.text
+    assert 'href="javascript:alert(1)"' not in resp.text
 
 
 def test_create_and_get_partner(db):

@@ -7,7 +7,8 @@
 # because `docker cp` can't read the container's tmpfs /tmp. The copy is
 # migrated in a throwaway image built from `git archive <sha>`, with
 # --network none. Checks: user_version == SCHEMA_VERSION, integrity_check ok,
-# foreign_key_check empty, and row counts of existing tables unchanged.
+# foreign_key_check reports no new violations, and row counts of existing
+# tables unchanged.
 # The copy and the image are deleted on exit, pass or fail.
 #
 # CRM_CONTAINER overrides the live container (default: compose service app).
@@ -65,8 +66,13 @@ def counts():
     db.close()
     return out
 
+def fk_keys(db):
+    # (table, rowid, parent): same identity migrate_008 uses. fkid is ignored.
+    return {(row[0], row[1], row[2]) for row in db.execute("PRAGMA foreign_key_check")}
+
 db = sqlite3.connect(PATH)
 before_ver = db.execute("PRAGMA user_version").fetchone()[0]
+before_fk = fk_keys(db)
 db.close()
 before = counts()
 print(f"live user_version={before_ver}, {len(before)} tables; target SCHEMA_VERSION={SCHEMA_VERSION}")
@@ -81,9 +87,14 @@ if ver != SCHEMA_VERSION:
 ok = [r[0] for r in db.execute("PRAGMA integrity_check")]
 if ok != ["ok"]:
     problems.append(f"integrity_check: {ok}")
-fk = db.execute("PRAGMA foreign_key_check").fetchall()
-if fk:
-    problems.append(f"foreign_key_check: {len(fk)} rows, first {fk[:5]}")
+after_fk = fk_keys(db)
+introduced = sorted(after_fk - before_fk)
+if introduced:
+    problems.append(
+        f"foreign_key_check introduced {len(introduced)} rows, first {introduced[:5]}"
+    )
+elif after_fk:
+    print(f"pre-existing foreign_key_check rows left unchanged: {len(after_fk)}")
 db.close()
 after = counts()
 for t, n in before.items():

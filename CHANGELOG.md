@@ -13,6 +13,12 @@ as `vX.Y.Z` and `latest`, as documented in the README.
 
 ### Fixed
 
+- Social and profile URLs are kept only when they are `http://` or `https://`,
+  on write and when a partner page renders a link.
+- Login CSRF tokens are bound to a nonce cookie, and `POST /auth/login` checks
+  Origin/Referer even when no session cookie is present.
+- An https `BASE_URL` forces Secure cookies even if `SECURE_COOKIES=false`.
+- Authenticated HTML responses are sent with `Cache-Control: no-store`.
 - Live refresh looks again when it cannot get a stable read of the database
   and WAL. The stamp hashes those files and rereads them if they changed. It
   does not return an unconfirmed pair after the retry budget; that path uses a

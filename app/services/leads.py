@@ -246,7 +246,8 @@ def _deal_payload(lead: dict) -> dict:
     }
 
 
-def _fill_empty_deal_fields(deal: dict, incoming: dict) -> None:
+def _fill_empty_deal_fields(deal: dict, incoming: dict) -> bool:
+    """Fill empty deal fields. False when the write is refused."""
     updates = {}
     for field in _FILLABLE_DEAL_FIELDS:
         value = incoming.get(field)
@@ -254,8 +255,9 @@ def _fill_empty_deal_fields(deal: dict, incoming: dict) -> None:
             continue
         if _is_empty(deal.get(field)):
             updates[field] = value
-    if updates:
-        update_deal_fields(deal["id"], **updates)
+    if not updates:
+        return True
+    return bool(update_deal_fields(deal["id"], **updates))
 
 
 def is_type_omitted(lead) -> bool:
@@ -377,7 +379,8 @@ def _ingest_as_lead(lead: dict, email: str) -> dict:
             _fill_empty_lead_fields(chosen, lead, names)
             status = "duplicate_open_lead"
         else:
-            _fill_empty_deal_fields(chosen, _deal_payload(lead))
+            if not _fill_empty_deal_fields(chosen, _deal_payload(lead)):
+                return {"email": email, "status": "invalid"}
             if lead.get("tags"):
                 add_deal_tags(chosen["id"], lead["tags"])
             status = "duplicate_open_opportunity"
@@ -505,7 +508,8 @@ def _ingest_as_opportunity(lead: dict, email: str) -> dict:
     if not partner_is_new:
         existing_deal = get_open_deal_for_partner_service(partner_id, service["id"])
         if existing_deal:
-            _fill_empty_deal_fields(existing_deal, deal_fields)
+            if not _fill_empty_deal_fields(existing_deal, deal_fields):
+                return {"email": email, "status": "invalid"}
             # tags omitted (None) leaves the set alone. A list merges.
             if lead.get("tags"):
                 add_deal_tags(existing_deal["id"], lead["tags"])

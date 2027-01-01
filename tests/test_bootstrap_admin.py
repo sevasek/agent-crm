@@ -198,14 +198,14 @@ def test_empty_password_file_does_not_fall_back_to_env(db, monkeypatch, tmp_path
 def test_bootstrapped_user_can_log_in_over_http(db, monkeypatch):
     _set_bootstrap(monkeypatch)
     from app.main import create_app
-    from app.services.auth import generate_csrf_token
+    from tests.conftest import login_form_token
     with TestClient(create_app()) as client:
         resp = client.post(
             "/auth/login",
             data={
                 "email": "admin@example.com",
                 "password": "longenough",
-                "csrf_token": generate_csrf_token(client.cookies.get("session")),
+                "csrf_token": login_form_token(client),
             },
             follow_redirects=False,
         )

@@ -291,6 +291,8 @@ def create_task(deal_id: int, title: str, *, brief="", owner=None, status=None,
         existing = get_task(existing["id"])
         existing["webhook"] = notify
         return existing, None, False
+    if not deal.get("active", 1):
+        return None, "deal_lost", False
 
     now = _now()
     with get_db() as db:

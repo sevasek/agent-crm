@@ -66,7 +66,7 @@ def test_invalid_stage_rejected(db):
 def test_transition_into_nurture_triggers_enrollment(db, monkeypatch):
     calls = []
 
-    def fake_enroll(partner, service, deal_id=None):
+    def fake_enroll(partner, service, deal_id=None, deal=None):
         calls.append((partner["email"], service["nurture_list_slug"]))
         return "sent", "enrolled on 'automation-interest' (confirmed)"
 
@@ -82,7 +82,7 @@ def test_transition_into_nurture_triggers_enrollment(db, monkeypatch):
 
 def test_non_nurture_transition_does_not_call_enrollment(db, monkeypatch):
     called = []
-    monkeypatch.setattr("app.services.deals.enroll_partner_in_nurture", lambda p, s, deal_id=None: called.append(1))
+    monkeypatch.setattr("app.services.deals.enroll_partner_in_nurture", lambda *a, **k: called.append(1))
 
     _, _, deal_id = _setup(db, nurture_list_slug="automation-interest")
     set_deal_stage(deal_id, "contacted")
@@ -118,7 +118,7 @@ def test_parent_link_same_partner_and_rejects_mismatch_and_cycle(db):
 def test_enrollment_failure_is_logged_not_raised(db, monkeypatch):
     monkeypatch.setattr(
         "app.services.deals.enroll_partner_in_nurture",
-        lambda p, s, deal_id=None: ("failed", "webhook unreachable"),
+        lambda *a, **k: ("failed", "webhook unreachable"),
     )
 
     pid, sid, deal_id = _setup(db, nurture_list_slug="automation-interest")
@@ -218,7 +218,7 @@ def test_unset_nurture_url_does_not_log_enrollment_activity(db, monkeypatch):
 def test_nurture_skip_status_is_not_logged(db, monkeypatch):
     monkeypatch.setattr(
         "app.services.deals.enroll_partner_in_nurture",
-        lambda p, s, deal_id=None: ("skipped", "NURTURE_WEBHOOK_URL not configured — nurture hand-off skipped"),
+        lambda *a, **k: ("skipped", "NURTURE_WEBHOOK_URL not configured — nurture hand-off skipped"),
     )
     pid, _, deal_id = _setup(db, nurture_list_slug="automation-interest")
     set_deal_stage(deal_id, "nurture")

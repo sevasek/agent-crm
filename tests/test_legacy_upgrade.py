@@ -104,6 +104,26 @@ def test_legacy_upgrade_preserves_rows_and_creates_campaign_tags(tmp_path, monke
     carol = conn.execute("SELECT owner_key FROM deals WHERE id = 4").fetchone()["owner_key"]
     assert carol == "sales-bot"
 
+    open_deal = conn.execute(
+        "SELECT type, active, lost_reason_id FROM deals WHERE id = 1"
+    ).fetchone()
+    assert open_deal["type"] == "opportunity"
+    assert open_deal["active"] == 1
+    assert open_deal["lost_reason_id"] is None
+
+    lost = conn.execute(
+        """SELECT type, active, stage, lost_reason_id, closed_at
+           FROM deals WHERE id = 6"""
+    ).fetchone()
+    assert lost["type"] == "opportunity"
+    assert lost["active"] == 0
+    assert lost["stage"] == "lost"
+    assert lost["closed_at"] == "2026-03-01T00:00:00"
+    reason = conn.execute(
+        "SELECT name FROM lost_reasons WHERE id = ?", (lost["lost_reason_id"],)
+    ).fetchone()
+    assert reason["name"] == "Lost stage (migrated)"
+
     offer = conn.execute("SELECT price, currency FROM offers WHERE id = 1").fetchone()
     assert offer["price"] == 700
     assert offer["currency"] == "USD"
@@ -137,6 +157,52 @@ def test_legacy_upgrade_preserves_rows_and_creates_campaign_tags(tmp_path, monke
     assert _counts(path) == before
     with sqlite3.connect(path) as conn:
         assert get_user_version(conn) == SCHEMA_VERSION
+
+
+def test_legacy_upgrade_marks_lost_deal_after_default_stages_are_seeded(
+    tmp_path, monkeypatch,
+):
+    """A v0 file with no pipeline_stages seeds them after migrate_008.
+
+    The lost-stage deal must still be marked lost once the default Lost
+    stage exists.
+    """
+    path = tmp_path / "data" / "crm.db"
+    path.parent.mkdir()
+    build_legacy_db(path)
+    conn = sqlite3.connect(path)
+    conn.execute("DROP TABLE pipeline_stages")
+    conn.commit()
+    conn.close()
+    monkeypatch.setattr("app.database.DB_PATH", str(path))
+    monkeypatch.delenv("BACKUP_DIR", raising=False)
+    monkeypatch.setenv("SECRET_KEY", "test-secret-key")
+    init_db()
+
+    conn = sqlite3.connect(path)
+    conn.row_factory = sqlite3.Row
+    assert conn.execute("PRAGMA user_version").fetchone()[0] == SCHEMA_VERSION
+    lost_stage = conn.execute(
+        "SELECT is_lost FROM pipeline_stages WHERE key = 'lost'"
+    ).fetchone()
+    assert lost_stage["is_lost"] == 1
+    lost = conn.execute(
+        """SELECT type, active, stage, lost_reason_id, closed_at
+           FROM deals WHERE id = 6"""
+    ).fetchone()
+    assert lost["type"] == "opportunity"
+    assert lost["active"] == 0
+    assert lost["stage"] == "lost"
+    assert lost["closed_at"] == "2026-03-01T00:00:00"
+    reason = conn.execute(
+        "SELECT name FROM lost_reasons WHERE id = ?", (lost["lost_reason_id"],)
+    ).fetchone()
+    assert reason["name"] == "Lost stage (migrated)"
+    open_deal = conn.execute(
+        "SELECT active FROM deals WHERE id = 1"
+    ).fetchone()
+    assert open_deal["active"] == 1
+    conn.close()
 
 
 def test_pre_upgrade_browser_session_does_not_verify(tmp_path, monkeypatch):

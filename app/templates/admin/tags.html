@@ -8,14 +8,14 @@
 <a class="btn" href="/definitions/tags/new">+ New tag</a>
 <div class="table-scroll">
 <table class="cards">
-    <tr><th>Tag</th><th>Description</th><th>Colour</th><th>Deals</th><th></th></tr>
+    <tr><th>Tag</th><th>Description</th><th>Colour</th><th>Leads and deals</th><th></th></tr>
     {% for t in tags %}
     {% set tag_color = tag_pill_colors.get(t.color) %}
     <tr>
         <td><span class="pill pill-tag{% if tag_color %} pill-tag-color{% endif %}"{% if tag_color %} style="--tag-bg-light: {{ tag_color.bg_light }}; --tag-bg-dark: {{ tag_color.bg_dark }}; --tag-fg-light: {{ tag_color.fg_light }}; --tag-fg-dark: {{ tag_color.fg_dark }};"{% endif %}>{{ t.tag }}</span></td>
         <td data-label="Description">{{ t.description or "—" }}</td>
         <td data-label="Colour">{{ (t.color or "—") | capitalize }}</td>
-        <td data-label="Deals">{% if t.count %}<a href="/crm/deals?tag={{ t.tag }}">{{ t.count }}</a>{% else %}<span class="muted">0</span>{% endif %}</td>
+        <td data-label="Leads and deals">{% if t.count %}<a href="/crm/deals?tag={{ t.tag }}">{{ t.count }}</a>{% else %}<span class="muted">0</span>{% endif %}</td>
         <td><a href="/definitions/tags/{{ t.tag }}/edit" aria-label="Edit {{ t.tag }}">Edit</a></td>
     </tr>
     {% else %}

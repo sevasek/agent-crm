@@ -434,7 +434,7 @@ def backfill_campaigns_from_tags(db) -> int:
     """Insert a campaign for each distinct `campaign:` tag. Idempotent.
 
     Uses the caller's connection and does not commit. Status is `active`
-    because the tag is already on deals. The name is a readable form of
+    because the tag may already be on a lead or an opportunity. The name is a readable form of
     the slug.
     """
     rows = db.execute(
@@ -465,7 +465,7 @@ def campaign_links_for_tags(tags):
     """Campaigns referenced by `campaign:` tags, in tag order.
 
     A tag with no campaign row is returned with `campaign` None so the
-    deal page can still show the tag. Creating the campaign later links
+    lead or deal page can still show the tag. Creating the campaign later links
     it, because membership is the tag.
     """
     slugs = []
@@ -542,7 +542,7 @@ def untouched_open_deals(slug: str):
 
 
 def archive_campaign(campaign_id: int, *, close_untouched=False):
-    """Return (campaign, closed deal ids, None) or (None, [], error_code).
+    """Return (campaign, closed lead and opportunity ids, None) or (None, [], error_code).
 
     close_untouched marks the campaign's open records with no updates
     lost with the Campaign cancelled reason. Records someone worked on

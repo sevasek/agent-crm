@@ -388,10 +388,10 @@ _SCHEMA_V1 = """
         CREATE INDEX IF NOT EXISTS idx_delegated_tasks_deal ON delegated_tasks(deal_id);
         CREATE INDEX IF NOT EXISTS idx_delegated_tasks_owner_status ON delegated_tasks(owner, status);
 
-        -- Labels on a deal (campaigns and other slugs). Not a column: a deal
-        -- has many tags and a tag covers many deals. Primary key is the pair
-        -- so the same tag cannot be stored twice; idx_deal_tags_tag serves
-        -- "every deal with this tag".
+        -- Labels on a lead or opportunity (campaigns and other slugs). Not a
+        -- column: a record has many tags and a tag covers many records.
+        -- Primary key is the pair so the same tag cannot be stored twice;
+        -- idx_deal_tags_tag serves "every lead or opportunity with this tag".
         CREATE TABLE IF NOT EXISTS deal_tags (
             deal_id INTEGER NOT NULL REFERENCES deals(id),
             tag TEXT NOT NULL,
@@ -1089,7 +1089,7 @@ def migrate_015(db) -> None:
 
 
 def migrate_016(db) -> None:
-    """Add `tags`, the definition of each deal tag (description, pill colour).
+    """Add `tags`, the definition of each lead or opportunity tag (description, pill colour).
 
     One row per distinct tag already in deal_tags. Tags that start with
     `missing:` get the palette's yellow slot, so their pills keep the look

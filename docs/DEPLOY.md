@@ -142,8 +142,9 @@ a copy of the live database and touches nothing in production:
 3. Runs `init_db()` on the copy with `--network none` and a writable
    `/app/backups` mount.
 4. Checks that `PRAGMA user_version` equals `SCHEMA_VERSION`,
-   `integrity_check` is `ok`, `foreign_key_check` is empty, and row counts
-   of existing tables are unchanged.
+   `integrity_check` is `ok`, `foreign_key_check` reports no violations that
+   were not already present before `init_db()`, and row counts of existing
+   tables are unchanged.
 5. Deletes the copy and the image, pass or fail.
 
 It exits non-zero on `FAIL` and lists each problem. A migration that drops

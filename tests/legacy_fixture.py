@@ -233,6 +233,12 @@ def build_legacy_db(path):
            (id, partner_id, service_id, stage, source, owner_key, external_ref)
            VALUES (5, 2, 4, 'contacted', 'ingest', 'alice', 'success-agent:example-client')"""
     )
+    # Lost is a stage on this unversioned file. Upgrade must mark the deal lost.
+    conn.execute(
+        """INSERT INTO deals
+           (id, partner_id, service_id, stage, source, updated_at, closed_at)
+           VALUES (6, 1, 1, 'lost', 'legacy-lost', '2026-03-01T00:00:00', NULL)"""
+    )
 
     conn.execute(
         """INSERT INTO activities (id, partner_id, deal_id, type, body, occurred_at)

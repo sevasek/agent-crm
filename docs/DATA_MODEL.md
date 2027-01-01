@@ -154,7 +154,7 @@ Leads never appear in a pipeline stage column.
 
 The shared pitch for a planned outbound push: who it is for, which service or offer it leads to, the angle, and the opener. Lead-specific notes stay on the deal timeline. A new install has no campaigns. Rows appear when someone creates one, or when migration 13 backfills a row for each distinct `campaign:` tag already on a lead or an opportunity. Migration 12 is the disqualification flag on lost reasons.
 
-Membership is the tag, not a `campaign_id` column. A lead or opportunity can be in more than one campaign, and the call queue, ingest, and deal list already filter on `campaign:<slug>`. A second id would be another list that can drift from those tags. The slug is the part after `campaign:`. Renaming the slug rewrites that tag on every linked deal record. A tag with no campaign row is just a tag until a campaign with that slug exists; creating the row links the records without a further write.
+Membership is the tag, not a `campaign_id` column. A lead or opportunity can be in more than one campaign. The call queue, the pipeline board, the deals list, and the leads list filter on `campaign:<slug>`. Lead ingest can write that tag onto a record and does not filter on it. A second id would be another list that can drift from those tags. The slug is the part after `campaign:`. Renaming the slug rewrites that tag on every linked deal record. A tag with no campaign row is just a tag until a campaign with that slug exists; creating the row links the records without a further write.
 
 | Column | Type | Notes |
 |---|---|---|
@@ -173,7 +173,7 @@ Membership is the tag, not a `campaign_id` column. A lead or opportunity can be 
 | `target_won_value` | REAL | Optional. |
 | `created_at`, `updated_at` | TEXT | ISO timestamps. |
 
-Results, win/loss, pacing, and the period breakdown are calculated, not stored. The page and the API call the same function. Disqualified deals are left out of win/loss when a deal's outcome is `disqualified`.
+Results, win/loss, pacing, and the period breakdown are calculated, not stored. The page and the API call the same function. The campaign page lists every lead and opportunity that carries the campaign tag, including lost records. Disqualified leads and opportunities are left out of win/loss when the record's outcome is `disqualified`.
 
 ### `deal_tags`
 
@@ -193,7 +193,7 @@ Writes:
 - `PATCH /api/v1/deals/{id}` takes `service_id` or `service_slug` (not both) to move the deal onto an active service. If the current offer is tied to a different service, the call is rejected unless `offer_id` is an offer for the new service, or null to clear the offer. An offer with no service is kept when `offer_id` is omitted. The timeline gets `Service changed: {old slug} -> {new slug}`. Stage, tags, and next action are not changed unless those fields are also sent.
 - `POST /api/v1/deals/bulk-update` takes `add_tags` / `remove_tags` for the same selection it already uses (`deal_ids`, or `service_slug` plus optional stage and owner).
 - `POST /api/v1/deals/bulk-update` changes service for up to 50 open opportunities when `deal_ids` is passed with `set_service_id` or `set_service_slug` (not both), plus an optional `offer_id` under the same offer rule. `service_slug` only filters. A mismatch writes nothing; the batch is one transaction. Each deal whose service id changes gets the same timeline line.
-- Lead ingest (`POST /api/v1/leads`) takes an optional `tags` array. A re-run merges those tags onto the open deal. Leaving `tags` off the payload leaves the existing set alone. Entries that are not valid slugs are dropped so one bad label cannot fail the lead.
+- Lead ingest (`POST /api/v1/leads`) takes an optional `tags` array. A re-run merges those tags onto the open lead or opportunity. Leaving `tags` off the payload leaves the existing set alone. Entries that are not valid slugs are dropped so one bad label cannot fail the lead.
 
 ### `tags`
 
@@ -577,8 +577,9 @@ The queue shows the top 10. **Fit score** is the `icp_criteria` sum above.
 `app/services/campaign_metrics.py` is a pure function,
 `compute_campaign_metrics(campaign, deals, events, today, tz, period=None)`.
 It does not read the database or the clock. The caller passes the campaign
-window and targets, the deals (each already labelled `open`, `won`, `lost`,
-or `disqualified`), and dated events. Every number comes back with the
+window and targets, the campaign's leads and opportunities (each already
+labelled `open`, `won`, `lost`, or `disqualified`), and dated events. Every
+number comes back with the
 formula and the inputs that produced it. The campaign pages show those inputs
 on hover, in plain words.
 `value` is `None` when the figure does not exist. It is never a stand-in zero.
@@ -615,15 +616,15 @@ Worked example: start 1 September 2026, deadline 30 September 2026, today
 
 | Target | Actual |
 |---|---|
-| Leads | Deals whose outcome is not disqualified. Open, won, and lost all count. |
+| Leads | Deal records whose outcome is not disqualified. Open, won, and lost all count, including leads. |
 | Contacts | Events typed `contact`, `contacts`, or `contact_made`. |
 | Conversations | Events typed `conversation` or `conversations`. |
 | Advanced | Events typed `advanced` or `advance`. |
 | Won | Deals with outcome `won`. |
 | Won value | Sum of `value` on won deals. A missing value counts as 0. |
 
-Contact, conversation, and advanced targets count events, not unique deals.
-A deal is contacted when any of those events names its id. Everyone else is
+Contact, conversation, and advanced targets count events, not unique deal records.
+A lead or opportunity is contacted when any of those events names its id. Everyone else is
 not yet touched.
 
 Naive event timestamps are UTC, then converted to `tz`. A date-only value is
@@ -632,17 +633,17 @@ are calendar dates: a naive datetime keeps its date part.
 
 ### Win/loss
 
-Closed deals are won and lost only. Disqualified deals are excluded from the
-ratio and the win rate, and so are open deals.
+Closed records are won and lost only. Disqualified leads and opportunities are excluded from the
+ratio and the win rate, and so are open records.
 
 - Ratio is `won : lost`, unreduced (`3 : 9`).
 - Win rate is `won / (won + lost) * 100`.
 - When `won + lost` is 0, both are `None` with note `no closed deals`. A run
   of losses and no wins is a real 0%, not that note.
 - Disqualification rate is `disqualified / deals * 100` over every deal
-  passed in. No deals at all is `None` with note `no leads`.
-- Lost deals are grouped by `lost_reason`. Disqualified deals are not in
-  that group. Won value and lost value are separate sums.
+  record passed in, leads included. No records at all is `None` with note `no leads`.
+- Lost leads and opportunities are grouped by `lost_reason`. Disqualified
+  records are not in that group. Won value and lost value are separate sums.
 
 ### Pacing
 
@@ -677,10 +678,11 @@ actual adds the period actuals. Undated rows are listed beside the table
 and are not inside a period; overall actual = last cumulative actual +
 undated.
 
-Lead counts in a period use `created_at` and skip disqualified deals. Won,
-lost, disqualified, and the period win rate use `closed_at`. A period with
-no won or lost deals has win rate `None` and note `no closed deals`, even
-if someone was disqualified that period.
+Lead counts in a period use `created_at` and skip disqualified leads and
+opportunities. Won, lost, disqualified, and the period win rate use
+`closed_at`. A period with no won opportunities and no lost leads or
+opportunities has win rate `None` and note `no closed deals`, even if
+someone was disqualified that period.
 
 ## Follow-ups
 

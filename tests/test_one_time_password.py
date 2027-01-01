@@ -10,12 +10,13 @@ from app.services.auth import (
     get_user_by_email,
     reset_password,
 )
+from tests.conftest import login_form_token
 
 
 def _login(client, email="otp@example.com", password="one-time-pass"):
     return client.post("/auth/login", data={
         "email": email, "password": password,
-        "csrf_token": generate_csrf_token(),
+        "csrf_token": login_form_token(client),
     }, follow_redirects=False)
 
 

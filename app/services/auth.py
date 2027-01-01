@@ -455,9 +455,29 @@ def sanitize_text(value: str, max_len: int = 2000, allow_newlines: bool = False)
     return cleaned.strip()[:max_len].rstrip()
 
 
+def clean_http_url(value, max_len: int = 300):
+    """Keep a URL only when it is http:// or https:// after sanitizing.
+
+    Same scheme rule as activity source_url. Anything else becomes None.
+    """
+    if not value or not isinstance(value, str):
+        return None
+    text = sanitize_text(value, max_len=max_len)
+    if not text:
+        return None
+    lower = text.lower()
+    if not (lower.startswith("http://") or lower.startswith("https://")):
+        return None
+    return text
+
+
 def should_use_secure_cookies() -> bool:
+    # An https BASE_URL always means the browser will talk HTTPS, so the
+    # session cookie must be Secure even if SECURE_COOKIES was left false.
+    # The env flag still controls local / non-https setups.
+    if os.getenv("BASE_URL", "").startswith("https://"):
+        return True
     env_flag = os.getenv("SECURE_COOKIES")
     if env_flag is not None:
         return env_flag.lower() in ("1", "true", "yes")
-    base = os.getenv("BASE_URL", "http://localhost:8000")
-    return base.startswith("https://")
+    return False

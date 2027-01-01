@@ -11,6 +11,7 @@ from app.services import staleness
 from app.services.activities import list_activities_for_deal, log_activity
 from app.services.actor import AGENT, Actor, _acting_as
 from app.services.auth import generate_csrf_token
+from tests.conftest import login_form_token
 from app.services.catalog import create_service
 from app.services.deals import create_deal, get_deal, mark_lost, set_deal_stage, update_deal_fields
 from app.services.delegated_tasks import complete_task, create_task
@@ -57,7 +58,7 @@ def test_login_lands_on_today_unless_next_says_otherwise(client, next_url, lands
     create_user("jo@example.com", "Jo", "password123")
     resp = client.post("/auth/login", data={
         "email": "jo@example.com", "password": "password123",
-        "csrf_token": generate_csrf_token(), "next": next_url,
+        "csrf_token": login_form_token(client), "next": next_url,
     }, follow_redirects=False)
     assert resp.headers["location"] == lands
 

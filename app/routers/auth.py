@@ -1,5 +1,6 @@
 import hashlib
 import os
+import secrets
 from urllib.parse import unquote, urlencode, urlsplit
 
 from fastapi import APIRouter, Request, Form, HTTPException
@@ -27,6 +28,8 @@ SESSION_MAX_AGE = 60 * 60 * 24 * 30
 SESSION_COOKIE_NAME = "session"
 DEFAULT_LANDING = "/today"
 HOST_SESSION_COOKIE_NAME = "__Host-session"
+LOGIN_CSRF_COOKIE_NAME = "login_csrf"
+HOST_LOGIN_CSRF_COOKIE_NAME = "__Host-login-csrf"
 
 
 def _session_signing_secret() -> str:
@@ -83,6 +86,52 @@ def session_cookie_name() -> str:
 
 def get_session_cookie(request: Request) -> str | None:
     return request.cookies.get(session_cookie_name())
+
+
+def login_csrf_cookie_name() -> str:
+    """Nonce cookie that a login CSRF token is bound to.
+
+    Named like the session cookie: `__Host-login-csrf` when Secure cookies
+    are on, else `login_csrf`.
+    """
+    return (
+        HOST_LOGIN_CSRF_COOKIE_NAME if should_use_secure_cookies()
+        else LOGIN_CSRF_COOKIE_NAME
+    )
+
+
+def get_login_csrf_nonce(request: Request) -> str | None:
+    value = request.cookies.get(login_csrf_cookie_name())
+    if not value or not isinstance(value, str):
+        return None
+    value = value.strip()
+    return value or None
+
+
+def set_login_csrf_cookie(response, nonce: str) -> None:
+    secure = should_use_secure_cookies()
+    response.set_cookie(
+        login_csrf_cookie_name(), nonce,
+        httponly=True, samesite="lax",
+        secure=secure,
+        path="/",
+    )
+
+
+def origin_or_referer_mismatch(request: Request) -> bool:
+    """True when Origin or Referer names a different host than Host.
+
+    Same rule as the cookie-authenticated origin guard: omit-both is allowed
+    so a client that sends neither header is not locked out.
+    """
+    host = request.headers.get("host", "")
+    for header in ("origin", "referer"):
+        value = request.headers.get(header)
+        if not value:
+            continue
+        if urlsplit(value).netloc != host:
+            return True
+    return False
 
 
 def clear_session_cookie(response) -> None:
@@ -185,12 +234,35 @@ def safe_return_to(value: str | None) -> str | None:
     return value
 
 
+def _login_nonce(request: Request) -> str:
+    existing = get_login_csrf_nonce(request)
+    if existing:
+        return existing
+    return secrets.token_urlsafe(32)
+
+
+def _login_page(request: Request, *, error: str | None = None, next: str = "", status_code: int = 200):
+    nonce = _login_nonce(request)
+    context = {
+        "request": request,
+        "csrf_token": generate_csrf_token(nonce),
+        "next": next,
+    }
+    if error:
+        context["error"] = error
+    response = templates.TemplateResponse(
+        request, "auth/login.html", context, status_code=status_code,
+    )
+    set_login_csrf_cookie(response, nonce)
+    return response
+
+
 @router.get("/login", response_class=HTMLResponse)
 async def login_page(request: Request):
-    return templates.TemplateResponse(request, "auth/login.html", {
-        "request": request, "csrf_token": generate_csrf_token(),
-        "next": safe_return_to(request.query_params.get("next")) or "",
-    })
+    return _login_page(
+        request,
+        next=safe_return_to(request.query_params.get("next")) or "",
+    )
 
 
 @router.post("/login")
@@ -202,18 +274,18 @@ async def login_submit(
     next: str = Form(""),
 ):
     next = safe_return_to(next) or ""
-    if not validate_csrf_token(csrf_token):
-        return templates.TemplateResponse(request, "auth/login.html", {
-            "request": request, "error": "Invalid form submission. Please try again.",
-            "csrf_token": generate_csrf_token(), "next": next,
-        }, status_code=400)
+    if origin_or_referer_mismatch(request):
+        return HTMLResponse("Cross-origin request blocked", status_code=403)
+    nonce = get_login_csrf_nonce(request)
+    if not nonce or not validate_csrf_token(csrf_token, nonce):
+        return _login_page(
+            request, error="Invalid form submission. Please try again.",
+            next=next, status_code=400,
+        )
 
     user, login_error = check_login(email, password)
     if login_error:
-        return templates.TemplateResponse(request, "auth/login.html", {
-            "request": request, "error": login_error,
-            "csrf_token": generate_csrf_token(), "next": next,
-        }, status_code=403)
+        return _login_page(request, error=login_error, next=next, status_code=403)
     if user:
         landing = PASSWORD_CHANGE_URL if password_change_required(user) else next or DEFAULT_LANDING
         response = RedirectResponse(landing, status_code=303)
@@ -225,15 +297,15 @@ async def login_submit(
     # succeeds; the sixth failure in a minute is 429.
     ip = get_client_ip(request)
     if not check_rate_limit(get_rate_limit_key(ip, email), action="login"):
-        return templates.TemplateResponse(request, "auth/login.html", {
-            "request": request, "error": "Too many attempts. Please wait a minute and try again.",
-            "csrf_token": generate_csrf_token(), "next": next,
-        }, status_code=429)
+        return _login_page(
+            request,
+            error="Too many attempts. Please wait a minute and try again.",
+            next=next, status_code=429,
+        )
 
-    return templates.TemplateResponse(request, "auth/login.html", {
-        "request": request, "error": "Invalid email or password",
-        "csrf_token": generate_csrf_token(), "next": next,
-    }, status_code=400)
+    return _login_page(
+        request, error="Invalid email or password", next=next, status_code=400,
+    )
 
 
 @router.post("/logout")

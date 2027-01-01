@@ -192,6 +192,25 @@ def test_login_includes_nosniff(client):
     _assert_baseline_security_headers(resp, hsts=False)
 
 
+def test_authenticated_html_is_not_stored(logged_in_client):
+    resp = logged_in_client.get("/contacts/partners")
+    assert resp.status_code == 200
+    assert "text/html" in resp.headers.get("content-type", "")
+    assert resp.headers.get("cache-control") == "no-store"
+
+
+def test_login_html_without_session_is_not_forced_no_store(client):
+    resp = client.get("/auth/login")
+    assert resp.status_code == 200
+    assert resp.headers.get("cache-control") != "no-store"
+
+
+def test_authenticated_static_assets_still_revalidate(logged_in_client):
+    resp = logged_in_client.get("/static/style.css")
+    assert resp.status_code == 200
+    assert resp.headers.get("cache-control") == "no-cache"
+
+
 def test_login_loads_call_tap_from_static_not_inline(client):
     resp = client.get("/auth/login")
     assert resp.status_code == 200

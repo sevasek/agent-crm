@@ -864,6 +864,52 @@ def _backfill_lead_model(db) -> None:
     )
 
 
+def _backfill_open_lost_stage_deals(db) -> None:
+    """Mark still-open deals whose stage is is_lost, once those stages exist.
+
+    migrate_008 runs the same lost-stage backfill, but a version-0 file can
+    reach that step with no pipeline_stages rows. Default stages are seeded
+    after migrations, so this runs again afterwards. Only active = 1 rows
+    are updated, so a deal that is already lost keeps its reason.
+    """
+    tables = {
+        row[0]
+        for row in db.execute(
+            "SELECT name FROM sqlite_master WHERE type = 'table'"
+        )
+    }
+    if not {"deals", "lost_reasons", "pipeline_stages"} <= tables:
+        return
+    if "active" not in _table_columns(db, "deals"):
+        return
+    row = db.execute(
+        "SELECT id FROM lost_reasons WHERE name = ?",
+        ("Lost stage (migrated)",),
+    ).fetchone()
+    if not row:
+        return
+    reason_id = row[0]
+    lost_keys = [
+        r[0] for r in db.execute(
+            "SELECT key FROM pipeline_stages WHERE is_lost = 1"
+        ).fetchall()
+    ]
+    if not lost_keys:
+        return
+    placeholders = ",".join("?" * len(lost_keys))
+    db.execute(
+        f"""UPDATE deals
+            SET active = 0,
+                lost_reason_id = ?,
+                closed_at = CASE
+                    WHEN closed_at IS NULL THEN updated_at
+                    ELSE closed_at
+                END
+            WHERE active = 1 AND stage IN ({placeholders})""",
+        (reason_id, *lost_keys),
+    )
+
+
 def migrate_008(db) -> None:
     """Rebuild deals, activities, delegated_tasks for the lead/opportunity model.
 
@@ -1302,6 +1348,11 @@ def _seed_runtime_data() -> None:
                 ],
             )
             db.commit()
+        # migrate_008 marks lost-stage deals, but default stages are seeded
+        # here, after migrations. A version-0 file with no stages yet would
+        # otherwise leave those deals open.
+        _backfill_open_lost_stage_deals(db)
+        db.commit()
 
 
 def init_db():

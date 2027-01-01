@@ -13,6 +13,11 @@ as `vX.Y.Z` and `latest`, as documented in the README.
 
 ### Fixed
 
+- Live refresh sees every commit. The stamp hashed the database file's time and
+  size, which can stay the same when SQLite rewrites pages in place and the
+  filesystem has not ticked mtime yet (#392).
+- On a phone at 352×552 and 360×552, the sticky call-outcome bar no longer
+  covers the Call button (#393).
 - `scripts/backup.sh` works when only the container can read the database, as in
   production: it takes the backup in a one-off `staleness-cron` container. If an
   off-host copy is configured but your user can't read the snapshot, it now fails

@@ -103,7 +103,7 @@ Existing exceptions are tracked in #223: `services/deal_tags.py` imports from
   (the board, the call list) is redrawn when the database has changed. `app.js`
   asks for the page again every 20 seconds, with the version it shows, and
   `live_version` in `admin.py` answers 204 while that is current. The version is a
-  hash of the time and size of the database file and its write-ahead log
+  hash of the contents of the database file and its write-ahead log
   (`change_stamp` in `database.py`), which sees a commit from any process and
   runs no query, with the session, the date and the hour. It is read before the
   page's data, never after. Every full answer renews the page's form tokens, so a

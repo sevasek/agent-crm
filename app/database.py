@@ -967,9 +967,10 @@ def migrate_012(db) -> None:
     )
 
 
-# Campaign rows. Membership is the existing deal tag `campaign:<slug>`,
-# not a column on deals — see migrate_013. Same DDL comment as partner_tags:
-# a fresh database reaches this table only by running the numbered migration.
+# Campaign rows. A lead or an opportunity is in the campaign when it
+# carries the tag `campaign:<slug>`, not a column on deals — see
+# migrate_013. Same DDL comment as partner_tags: a fresh database reaches
+# this table only by running the numbered migration.
 _CAMPAIGNS_DDL = """
 CREATE TABLE IF NOT EXISTS campaigns (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -999,14 +1000,15 @@ CREATE TABLE IF NOT EXISTS campaigns (
 def migrate_013(db) -> None:
     """Add campaigns and one row per distinct `campaign:` tag.
 
-    Does not write a campaign id onto deals. A deal is in the campaign when
-    it carries `campaign:<slug>`. INSERT OR IGNORE so a re-run is safe.
+    Does not write a campaign id onto a lead or an opportunity. A lead or
+    an opportunity is in the campaign when it carries `campaign:<slug>`.
+    INSERT OR IGNORE so a re-run is safe.
     Backfill does not commit; init_db() owns the transaction.
     """
     db.execute(_CAMPAIGNS_DDL)
     # Membership matches the lowercase tag exactly, so a hand-written
     # `Campaign:Slug` row would sit outside its campaign. Lowercase it; drop
-    # it where the deal already has the lowercase tag.
+    # it where the lead or opportunity already has the lowercase tag.
     db.execute(
         """UPDATE OR IGNORE deal_tags SET tag = lower(tag)
            WHERE tag LIKE 'campaign:%' AND tag != lower(tag)"""

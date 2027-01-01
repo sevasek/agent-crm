@@ -121,8 +121,8 @@ as `vX.Y.Z` and `latest`, as documented in the README.
 
 - Documentation and comments now match the lead and opportunity model: delete
   through the API, lead ingest identity and matching, conversion, follow-ups
-  on leads, tags and campaigns on deal records, and the current release
-  version.
+  on leads, tags and campaigns on deal records, archived campaign status,
+  and the current release version.
 - Checks and releases run locally; the GitHub Actions workflows and Dependabot
   updates are gone. `scripts/ci.sh` now includes the Trivy scan and skips checks
   whose inputs did not change (`--all` runs everything). Publish an image with

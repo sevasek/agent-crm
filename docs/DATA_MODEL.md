@@ -165,7 +165,7 @@ Membership is the tag, not a `campaign_id` column. A lead or opportunity can be 
 | `angle` | TEXT | Shared angle. Not a note about one lead. |
 | `opener` | TEXT | Shared opener or call script. |
 | `channel` | TEXT | `phone`, `email`, or `text`. Blank is allowed. |
-| `status` | TEXT NOT NULL DEFAULT 'draft' | `draft`, `active`, `paused`, or `completed`. Backfilled rows are `active`. |
+| `status` | TEXT NOT NULL DEFAULT 'draft' | `draft`, `active`, `paused`, `completed`, or `archived`. Backfilled rows are `active`. |
 | `start_date`, `deadline` | TEXT | ISO dates (`YYYY-MM-DD`). Both optional. Deadline before the start date is rejected. |
 | `target_leads`, `target_contacts`, `target_conversations`, `target_advanced`, `target_won` | INTEGER | Optional counts. Blank means the target is not set. |
 | `target_won_value` | REAL | Optional. |

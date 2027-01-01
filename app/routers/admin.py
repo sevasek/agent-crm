@@ -892,7 +892,11 @@ def _company_rollup(children):
     if not children:
         return {"people_deals": {}, "people_activities": []}
     names = {c["id"]: c["name"] for c in children}
-    people_deals = {pid: list_deals(partner_id=pid) for pid in names}
+    won = set(pipeline_stages.won_stage_keys())
+    people_deals = {
+        pid: [deal for deal in list_deals(partner_id=pid) if deal.get("stage") not in won]
+        for pid in names
+    }
     people_activities = []
     for pid, name in names.items():
         for item in list_activities_for_partner(pid):
@@ -1632,6 +1636,7 @@ _PARENT_FORM_ERRORS = {
     "parent_not_found": "That parent deal does not exist.",
     "parent_partner_mismatch": "Parent deal must belong to the same partner.",
     "parent_cycle": "That parent would create a cycle.",
+    "parent_not_opportunity": "Parent must be an opportunity, not a lead.",
 }
 
 
@@ -2009,6 +2014,10 @@ async def new_deal_submit(
         return invalid("Pick a partner.", "partner_id")
     if not parsed_service_id:
         return invalid("Pick a service.", "service_id")
+    if not get_partner(parsed_partner_id):
+        return invalid("Pick a partner.", "partner_id")
+    if not get_service(parsed_service_id):
+        return invalid("Pick a service.", "service_id")
     parsed_tags, tag_error = parse_tag_list(tags)
     if tag_error:
         return invalid(tag_error, "tags")
@@ -2038,6 +2047,8 @@ async def new_deal_submit(
         tags=parsed_tags or None,
         custom_fields=custom_values,
     )
+    if not deal_id:
+        return invalid("Could not create that deal.", "partner_id")
     flash(request, f"Created a deal for {_deal_name(get_deal(deal_id))}.")
     return RedirectResponse(f"/crm/deals/{deal_id}", status_code=303)
 
@@ -3474,12 +3485,13 @@ async def convert_lead_submit(
                 "next_action": next_action, "next_action_date": next_action_date,
             },
         )
-    value = None
-    if (value_estimate or "").strip():
-        try:
-            value = float(value_estimate)
-        except ValueError:
-            value = None
+    value, value_error = _parse_amount(value_estimate)
+    if value_error:
+        return _lead_form_page(
+            request, user, lead=lead, status_code=400,
+            error=value_error, error_fields=("convert_value",),
+            convert_form=await request.form(),
+        )
     result, error = convert_lead(
         lead_id,
         partner_action=partner_action or "auto",

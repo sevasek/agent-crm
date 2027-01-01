@@ -38,6 +38,7 @@ _MESSAGES = {
     "invalid_status": f"status must be one of: {', '.join(TASK_STATUSES)}",
     "invalid_due_date": "due_date must be a date such as 2026-12-01",
     "title_required": "title is required",
+    "deal_lost": "Restore the deal record before adding a task.",
 }
 
 
@@ -160,7 +161,7 @@ def create_delegated_task(body: TaskCreate):
         created_by=(body.created_by or "").strip() or "agent",
     )
     if error:
-        return _fail(error)
+        return _fail(error, 409 if error == "deal_lost" else 422)
     payload = {
         "status": "created" if created else "existing",
         "task": delegated_task_brief(task),

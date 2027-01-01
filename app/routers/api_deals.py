@@ -334,6 +334,13 @@ def create_deal_endpoint(body: DealCreate):
         parent_deal_id, code = validate_parent_link(None, body.parent_deal_id, body.partner_id)
         if code:
             return _error(code)
+    if body.offer_id:
+        offer = get_offer(body.offer_id)
+        offer_error = check_offer_for_deal({"service_id": service["id"]}, body.offer_id)
+        if offer_error or not offer or not int(offer.get("active") or 0):
+            return _service_error(
+                offer_error or "invalid_offer", service=service, offer_id=body.offer_id,
+            )
     deal_id = create_deal(
         body.partner_id, service["id"],
         source=body.source or "",
@@ -354,6 +361,8 @@ def create_deal_endpoint(body: DealCreate):
         expected_close=body.expected_close or "",
         custom_fields=custom_fields,
     )
+    if not deal_id:
+        return _error("invalid", message="Could not create that deal.")
     return {"deal": deal_brief(get_deal(deal_id)), "status": "created"}
 
 
@@ -491,6 +500,9 @@ def bulk_update_endpoint(body: BulkUpdate):
         stage=body.stage, owner_key=clean_owner_key(body.owner_key), service_slug=service_slug,
         deal_ids=deal_ids or None, type="opportunity",
     )
+    won = pipeline_stages.won_stage_keys()
+    if body.stage not in won:
+        rows = [deal for deal in rows if deal.get("stage") not in won]
     truncated = len(rows) > MAX_BULK
     rows = rows[:MAX_BULK]
     if set_service is not None:

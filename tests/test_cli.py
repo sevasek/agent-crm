@@ -9,6 +9,7 @@ import pytest
 
 from app.services import api_keys
 from app.services.auth import create_user
+from app.services.catalog import create_service
 from app.services.deals import create_deal
 from app.services.partners import create_partner
 
@@ -126,7 +127,7 @@ def test_readable_table_and_raw_json(run):
 
 
 def test_set_stage(run):
-    did = create_deal(create_partner("P"), "D")
+    did = create_deal(create_partner("P"), create_service("Consulting", "consulting"))
     code, out, err = run("deals", "set-stage", str(did), "--stage", "won")
     assert code == 0, err
     assert json.loads(run("deals", "get", str(did), "--json")[1])["deal"]["stage"] == "won"
@@ -437,7 +438,7 @@ def test_body_field_named_help_is_reachable_only_with_data():
 
 
 def test_body_field_named_body_keeps_its_flag(run):
-    did = create_deal(create_partner("P"), "D")
+    did = create_deal(create_partner("P"), create_service("Consulting", "consulting"))
     code, _, err = run("activities", "create", "--deal-id", str(did), "--type", "note", "--body", "Asked for a quote")
     assert code == 0, err
 
@@ -527,14 +528,14 @@ def test_documented_workflows_run(run, tmp_path, monkeypatch):
     """Every `crm ...` line in docs/CLI.md's workflows block runs against the app and succeeds."""
     from app.services.catalog import create_service
     from app.services.leads import ingest_lead
-    create_service("Web design", "web-design")
+    service_id = create_service("Web design", "web-design")
     for i in range(8):
         create_partner(f"Partner {i}")
     for _ in range(4):
-        create_deal(1, "x")
+        create_deal(1, service_id)
     assert ingest_lead({"email": "lead@example.com", "name": "Lead", "source": "t", "service_slug": "web-design"})["status"] == "created"
     for _ in range(7):
-        create_deal(1, "x")
+        create_deal(1, service_id)
     (tmp_path / "leads.json").write_text(json.dumps({"leads": [{"email": "n@example.com", "name": "N", "source": "t"}]}))
     (tmp_path / "changes.json").write_text(json.dumps({"deal_ids": [1], "next_action": "Call"}))
     doc = (REPO / "docs" / "CLI.md").read_text()

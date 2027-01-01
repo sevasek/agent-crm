@@ -9,7 +9,7 @@
     <a class="btn" href="/crm/deals/new">+ New deal</a>
 </div>
 {% if not any_records %}
-<p class="muted">A deal is a lead you've decided to pursue, moving through the pipeline toward Won or Lost. <a href="{{ help_url('deals') }}" target="_blank" rel="noopener">Learn more ↗</a></p>
+<p class="muted">A deal is a qualified pursuit of one service for one partner. It can come from converting a lead, or be created directly. <a href="{{ help_url('deals') }}" target="_blank" rel="noopener">Learn more ↗</a></p>
 {% endif %}
 {% call lists.filter_form(view) %}
     <nav class="filter-tabs" id="deal-show" aria-label="Show">

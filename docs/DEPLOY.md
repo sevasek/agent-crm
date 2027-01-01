@@ -269,9 +269,9 @@ docker compose -f docker-compose.yml -f docker-compose.prod.yml \
 ```
 
 `LEADS_IP_ALLOWLIST` and `STAGES_IP_ALLOWLIST` are optional app-level lists
-for `POST /api/v1/leads` and `/api/v1/stages` only. Leave them unset unless
-you need them. Set `TRUSTED_PROXIES` to the Docker network Traefik uses so
-the allowlist sees the real client.
+for `POST /api/v1/leads`, and for all `/api/v1/stages` methods. Leave them
+unset unless you need them. Set `TRUSTED_PROXIES` to the Docker network
+Traefik uses so the allowlist sees the real client.
 
 `APP_UID` and `APP_GID` default to 1000. A data directory owned by another
 uid and mode `0700` will not start under the prod capability set. Set the

@@ -66,9 +66,10 @@ board, and creating one doesn't create a partner.
 
 ## Deals
 
-A deal is a lead you've decided to pursue. It belongs to one partner and
-one service, and it moves through the pipeline toward Won or Lost. In the
-database this is called an opportunity; on screen it's called a deal.
+A deal is a qualified pursuit of one service for one partner. It can come
+from converting a lead, or be created directly. It moves through the
+pipeline toward Won or Lost. In the database this is called an opportunity;
+on screen it's called a deal.
 
 ## Pipeline
 
@@ -93,8 +94,8 @@ it doesn't decide who you should call.
 
 ## Services
 
-A service is one of the things you sell. Every deal and every offer is
-attached to one service.
+A service is one of the things you sell. Every opportunity is attached to
+one service. A lead or an offer may have none.
 
 ## Stages
 

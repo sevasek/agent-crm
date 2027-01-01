@@ -270,7 +270,8 @@ def is_type_omitted(lead) -> bool:
 
 
 def _lead_names_from_ingest(lead: dict) -> dict:
-    """Map ingest name/company_name/is_company onto lead columns (ADR §7.1)."""
+    """Map ingest name/company_name/is_company onto lead columns
+    (docs/DATA_MODEL.md, Lead ingest)."""
     is_company = bool(lead.get("is_company"))
     name = _text(lead.get("name"))
     company_name = _text(lead.get("company_name"))
@@ -285,7 +286,8 @@ def _lead_names_from_ingest(lead: dict) -> dict:
 
 
 def _strong_open_deal_matches(probe: dict) -> list:
-    """Oldest-first open lead/opportunity matches on strong keys only (Q9)."""
+    """Oldest-first open lead/opportunity matches on strong keys only
+    (docs/DATA_MODEL.md, Lead ingest)."""
     hits, _err = find_duplicates(**probe)
     strong = [
         hit for hit in (hits or [])
@@ -436,7 +438,8 @@ def _ingest_as_lead(lead: dict, email: str) -> dict:
 
 
 def _ingest_as_opportunity(lead: dict, email: str) -> dict:
-    """Pre-ADR ingest: find-or-create partner and create an opportunity."""
+    """Opportunity ingest: find-or-create partner and create an opportunity
+    (docs/DATA_MODEL.md, Lead ingest)."""
     company_name = _text(lead.get("company_name"))
     name = (lead.get("name") or "").strip() or company_name
     service_slug = (lead.get("service_slug") or "").strip()
@@ -539,7 +542,8 @@ def _ingest_as_opportunity(lead: dict, email: str) -> dict:
 
 
 def ingest_lead(lead: dict) -> dict:
-    """Returns {"email": ..., "status": ...}. Default type is lead (Q1).
+    """Returns {"email": ..., "status": ...}. Default type is lead
+    (docs/DATA_MODEL.md, Lead ingest).
 
     Opportunity statuses: created / existing_partner_new_deal /
     duplicate_open_deal / invalid / invalid_service.

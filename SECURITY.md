@@ -10,7 +10,7 @@ tested. You'll get a reply as soon as I can manage; this is a one-person project
 
 ## Supported versions
 
-The project is pre-1.0. Fixes go to `main`.
+The current release is 2.0. Fixes go to `main`.
 
 ## Scope
 

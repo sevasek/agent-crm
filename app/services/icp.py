@@ -3,7 +3,7 @@ learned/predictive model (same "formula, not AI" line the call-priority
 score in app.services.call_queue draws, and the same decision recorded in
 docs/SCOPE.md against predictive lead scoring).
 
-Criteria are configured at /admin/icp, not hardcoded: each names a field
+Criteria are configured at /definitions/icp, not hardcoded: each names a field
 (from MATCHABLE_FIELDS), an operator (from OPERATORS), a comparison value
 (ignored for `is_not_null`), and a weight. A lead's fit score is the sum of
 weights for criteria that match — there's no pass/fail threshold enforced
@@ -417,8 +417,9 @@ def build_matchable_row(partner: dict, deal: dict, *, company_tags=None, deal_ta
     """Flatten the partner + deal fields ICP criteria can reference into one
     dict, keyed by MATCHABLE_FIELDS.
 
-    A lead scores profile fields from its own columns only (ADR §5.7 / Q12).
-    A linked partner never fills empty lead fields (D10). Tag rules are the
+    A lead scores profile fields from its own columns only
+    (docs/DATA_MODEL.md, Fit score). A linked partner never fills empty lead
+    fields. Tag rules are the
     exception: `deal_tag` is this record's tags, and `company_tag` is the
     linked company (or the parent company of a linked person). Both are lists
     of slugs on the row; `has_tag` checks membership.

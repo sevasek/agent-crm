@@ -9,7 +9,7 @@ A **partner** is a person or a company you have confirmed is real. A person can 
 
 A **lead** is someone you might contact who is not confirmed yet. A name and a phone number are enough. A lead is not on the pipeline board, and it does not have to be a partner yet.
 
-A **deal** is a lead you have decided to pursue. It belongs to one partner and one service, and it moves through the pipeline. In the database this is called an opportunity. On screen it is a deal.
+A **deal** is a qualified pursuit of one service for one partner. It can come from converting a lead, or be created directly. It moves through the pipeline. In the database this is called an opportunity. On screen it is a deal.
 
 **Lost** means you stopped. You pick a reason from Lost reasons. The deal leaves the open board. You can bring it back if that was a mistake. A reason can be a disqualification (the wrong kind of business, too small, out of area). That deal shows as disqualified instead of lost. You can change the reason later; the date it closed stays.
 
@@ -44,7 +44,7 @@ A new install starts with seven stages: New, Contacted, Qualified, Nurture, Prop
 
 ## Follow-ups
 
-A deal can have a next step and a date. When that date is today or earlier, the deal shows as due. Once a day the CRM writes a note on the timeline for each one that is due. Lost deals are skipped. "Today" uses the timezone chosen when the CRM was installed.
+A deal or a lead can have a next step and a date. When that date is today or earlier, the record shows as due. Today lists due leads and deals. Once a day the CRM writes a note on the timeline for each due opportunity. Lost records are skipped. "Today" uses the timezone chosen when the CRM was installed.
 
 On the Today page, Done completes a follow-up: it clears the next step and its date, and adds a "Follow-up done" note to the timeline with what the step was and when it was due. Pick a date and press Move to put the follow-up off; the step stays the same, and nothing is added to the timeline. If the step or its date was changed after you opened the page, nothing is saved and the page shows the newer one. The same goes for a deal or lead that was closed or merged in the meantime; after a merge, the message links to the record it was merged into. Done has no Undo: the note keeps the step and the date, so you can enter them again.
 
@@ -88,7 +88,7 @@ Won and Lost ask first everywhere: the call list, the call page, the pipeline, t
 
 ## What an agent can do
 
-If you connect an AI agent, it can search contacts, work the call list, log calls, update leads, and move deals. It cannot delete records, send email, or decide who is allowed to log in.
+If you connect an AI agent, it can search contacts, work the call list, log calls, update leads, and move deals. With a `write` key it can also delete records through the API. It cannot send email, or decide who is allowed to log in. There is no delete button in the web UI.
 
 Turning a lead into a deal is still a decision. The CRM can show the fit score and the call score. It does not make the call.
 

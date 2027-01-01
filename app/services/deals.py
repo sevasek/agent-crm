@@ -27,7 +27,7 @@ LOST_STAGE_REASON = "Lost stage (migrated)"
 # are configurable, not hardcoded — see app.services.pipeline_stages. What
 # used to switch on stage *names* here now switches on stage *roles*
 # (is_qualified_pool, triggers_nurture, is_won, is_lost), so renaming or
-# restructuring the pipeline through /admin/stages or /api/v1/stages doesn't
+# restructuring the pipeline through /definitions/stages or /api/v1/stages doesn't
 # require touching this file.
 
 # One-tap outcomes for a live call, offered on the "Today's calls" queue.

@@ -1251,7 +1251,7 @@ def _seed_runtime_data() -> None:
     # Seed the default pipeline once. Existing behavior (new -> contacted ->
     # qualified -> nurture -> proposal -> won/lost) becomes the starting
     # configuration rather than a hardcoded constant; every field below is
-    # editable afterwards through /admin/stages or /api/v1/stages.
+    # editable afterwards through /definitions/stages or /api/v1/stages.
     with get_db() as db:
         seeded = db.execute("SELECT COUNT(*) AS n FROM pipeline_stages").fetchone()["n"]
         if not seeded:

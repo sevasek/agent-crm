@@ -1,8 +1,8 @@
 # Data model
 
-Every field in the database, plus the ingest rules and the two outbound notifications.
+Every field in the database, plus the ingest rules and the three outbound notifications.
 Day-to-day use is [Using the CRM](USING.md). What the product includes is [Scope](SCOPE.md).
-The REST API is described at `/openapi.json`; the command line is [The crm CLI](CLI.md).
+The REST API is described at `GET /api/v1/openapi.json` (a key is required; production hides `/openapi.json`); the command line is [The crm CLI](CLI.md).
 
 The tables are created in `app/database.py`.
 
@@ -18,15 +18,15 @@ Say **lead**, **opportunity**, or **deal record**. "Deal" on its own is ambiguou
 | **Deal record** | One row in `deals`. A deal record is a lead or an opportunity. |
 | **Lead** | A deal record with `type = 'lead'`. An unqualified signal. It keeps its own contact data. It can exist without a partner and without a service. |
 | **Opportunity** | A deal record with `type = 'opportunity'`. The qualified pursuit of one service for one partner. It must have a partner and a service. Only opportunities use pipeline stages. |
-| **Conversion** | The operation that changes a lead into an opportunity. The record keeps its `id`. Conversion sets `type = 'opportunity'` and `date_conversion`. |
+| **Conversion** | The operation that changes a lead into an opportunity. The record keeps its `id`. See Conversion below. |
 | **Open** | A deal record with `active = 1` that is not in an `is_won` stage. |
 | **Won** | An opportunity in a stage with `is_won = 1`. |
 | **Lost** | A deal record with `active = 0` whose lost reason is not a disqualification. Lost is not a stage. |
 | **Disqualified** | A deal record with `active = 0` whose lost reason has `is_disqualification = 1`. Reported as disqualified, not lost. |
 | **Outcome** | Derived, not stored. `deal_outcome` in `app/services/deal_outcome.py` returns `open`, `won`, `lost`, or `disqualified` from `active`, the stage's `is_won` flag, and the lost reason's current `is_disqualification` flag. |
 | **Lost reason** | One row in `lost_reasons`. Operator configuration. |
-| **Campaign** | One row in `campaigns`. The shared pitch for a set of deals. A deal is in it when the deal carries the tag `campaign:<slug>`. |
-| **Merged** | A lost deal record with `merged_into_id` set. The CRM does not delete merged records. |
+| **Campaign** | One row in `campaigns`. The shared pitch for a set of deal records. A lead or opportunity is in it when it carries the tag `campaign:<slug>`. |
+| **Merged** | A lost deal record with `merged_into_id` set. Merge does not delete the source. A later cascade delete of the target can remove same-partner merged sources. |
 | **Research note** | An `activities` row with `type = 'research'`. |
 | **Fit score** | The sum of weights of the matching `icp_criteria`. A lead's profile fields come from the lead. An opportunity's profile fields come from the partner. Tag rules are separate: `deal_tag` reads that record's tags, and `company_tag` reads the linked company partner (or the parent company when the linked partner is a person). `company_metric` reads that same company's metric snapshots. |
 | **Conversion readiness** | Missing data that conversion needs. Information, not a gate. |
@@ -44,8 +44,22 @@ A company is a partner with `is_company=1`. Its people are partners whose
 no parent. Only a company can be chosen as a parent.
 
 A lead is not a partner. A lead is a row in `deals` that can exist before
-anyone is confirmed. Turning it into an opportunity is what creates or links
-the partner.
+anyone is confirmed. It may have a null `partner_id`, or it may already point
+at a partner. Conversion is what requires a partner.
+
+### Conversion
+
+`convert_lead` turns a lead into an opportunity and keeps the same `id`. It
+sets `type = 'opportunity'` and `date_conversion`. It requires a service:
+the caller's `service_slug`, or the lead's `service_id`. The default
+`partner_action` is `auto`: it matches a partner from the lead's contact
+fields, or creates one. It does not use a `partner_id` already stored on
+the lead unless the caller passes `partner_action=link`. Convert copies
+empty partner fields from the lead, sets `partner_id` and `service_id`,
+moves the record to the default stage, copies that partner onto the
+record's activities and tasks that had no partner, and logs
+`Lead turned into a deal`. An optional `stage` is then an ordinary stage
+move.
 
 ### Why `deals` is separate from `partners`
 
@@ -100,7 +114,7 @@ opportunity needs both.
 | Column | Type | Notes |
 |---|---|---|
 | `id` | INTEGER PK | |
-| `partner_id` | INTEGER | FK to `partners(id)`. Required when `type = 'opportunity'`. Null on a research lead. |
+| `partner_id` | INTEGER | FK to `partners(id)`. Required when `type = 'opportunity'`. A lead may have a null `partner_id`, or may already point at a partner. |
 | `service_id` | INTEGER | FK to `services(id)`. Required when `type = 'opportunity'`. `PATCH /api/v1/deals/{id}` and `POST /api/v1/deals/bulk-update` (`set_service_id` / `set_service_slug` with `deal_ids`) can move it to another active service. |
 | `type` | TEXT NOT NULL DEFAULT 'opportunity' | `lead` or `opportunity`. |
 | `stage` | TEXT NOT NULL DEFAULT 'new' | A `pipeline_stages.key`. Meaningful on opportunities only. |
@@ -108,7 +122,7 @@ opportunity needs both.
 | `value_estimate` | REAL | An estimate, not money. |
 | `pain_points`, `goals` | TEXT | Per deal, not per partner: the same partner may pursue a different service later with different aims. |
 | `next_action` | TEXT | What to do next. |
-| `next_action_date` | TEXT | ISO date. Drives due and overdue flags and the daily follow-up check. |
+| `next_action_date` | TEXT | ISO date. Drives due and overdue flags on leads and opportunities. The daily follow-up check logs due opportunities only. |
 | `created_at`, `updated_at` | TEXT | |
 | `closed_at` | TEXT | Set when an opportunity enters `is_won`, or when any deal record is first marked lost. Cleared on restore. Left unchanged when `mark_lost` only changes the lost reason. |
 | `offer_id` | INTEGER | FK to `offers(id)`. Defaults to the default offer on create. |
@@ -138,7 +152,7 @@ Leads never appear in a pipeline stage column.
 
 The shared pitch for a planned outbound push: who it is for, which service or offer it leads to, the angle, and the opener. Lead-specific notes stay on the deal timeline. A new install has no campaigns. Rows appear when someone creates one, or when migration 13 backfills a row for each distinct `campaign:` tag already on a deal. Migration 12 is the disqualification flag on lost reasons.
 
-Membership is the tag, not a `campaign_id` column. A deal can be in more than one campaign, and the call queue, ingest, and deal list already filter on `campaign:<slug>`. A second id would be another list that can drift from those tags. The slug is the part after `campaign:`. Renaming the slug rewrites that tag on every linked deal. A tag with no campaign row is just a tag until a campaign with that slug exists; creating the row links the deals without a further write.
+Membership is the tag, not a `campaign_id` column. A lead or opportunity can be in more than one campaign, and the call queue, ingest, and deal list already filter on `campaign:<slug>`. A second id would be another list that can drift from those tags. The slug is the part after `campaign:`. Renaming the slug rewrites that tag on every linked deal record. A tag with no campaign row is just a tag until a campaign with that slug exists; creating the row links the records without a further write.
 
 | Column | Type | Notes |
 |---|---|---|
@@ -157,11 +171,11 @@ Membership is the tag, not a `campaign_id` column. A deal can be in more than on
 | `target_won_value` | REAL | Optional. |
 | `created_at`, `updated_at` | TEXT | ISO timestamps. |
 
-Results, win/loss, pacing, and the period breakdown are calculated, not stored. The page and the API call the same function. Disqualified deals are left out of win/loss when a deal's outcome is `disqualified`. Until that outcome exists, a lost deal counts as lost.
+Results, win/loss, pacing, and the period breakdown are calculated, not stored. The page and the API call the same function. Disqualified deals are left out of win/loss when a deal's outcome is `disqualified`.
 
 ### `deal_tags`
 
-Labels on a deal. A campaign link is the tag `campaign:<slug>` (see `campaigns`). A deal has many tags and a tag covers many deals.
+Labels on a deal record (a lead or an opportunity). A campaign link is the tag `campaign:<slug>` (see `campaigns`). A deal record has many tags and a tag covers many records.
 
 | Column | Type | Notes |
 |---|---|---|
@@ -317,12 +331,12 @@ The pipeline itself, in board-column order. `deals.stage` stores the `key`.
 | `label` | TEXT NOT NULL | Display name. |
 | `position` | INTEGER NOT NULL DEFAULT 0 | Column and dropdown order. |
 | `is_default` | INTEGER NOT NULL DEFAULT 0 | Where a new deal starts. Setting it clears the flag elsewhere. |
-| `is_qualified_pool` | INTEGER NOT NULL DEFAULT 0 | Deals here are candidates for the call queue. |
+| `is_qualified_pool` | INTEGER NOT NULL DEFAULT 0 | Open opportunities here are candidates for the call queue. Leads are excluded. |
 | `triggers_nurture` | INTEGER NOT NULL DEFAULT 0 | Entering this stage fires the nurture webhook. |
 | `is_won`, `is_lost` | INTEGER NOT NULL DEFAULT 0 | `is_won` still closes an opportunity and can fire the deal-won webhook. `is_lost` is deprecated: lost is `active = 0` plus a lost reason. Creating a new lost stage is refused. A move into an existing lost stage also runs `mark_lost`: with the reason the person picked in the web app, or "Lost stage (migrated)" through `/api/v1`. A deal created in a lost stage is marked lost with that reason, and one created in a won stage gets `closed_at`, without the webhook or stage automations. |
 | `created_at`, `updated_at` | TEXT | |
 
-Seeded once on first start, then just data. Edit it in `/admin/stages`, or with
+Seeded once on first start, then just data. Edit it in `/definitions/stages`, or with
 `GET / POST / PATCH / DELETE /api/v1/stages` and `POST /api/v1/stages/reorder`
 (the GETs take a `read`-scope key or higher, the rest an `admin`-scope key.
 A `write` key that can post leads cannot reshape the pipeline, because that
@@ -354,7 +368,7 @@ What you pitch on a call.
 | `proof_point` | TEXT | One concrete result to cite. |
 | `price_anchor` | TEXT | Free text said aloud on a call ("$500/mo"), not computed against. Left blank on a new offer, it is filled from `price` in the offer's `currency` ("€1,500"). |
 | `active` | INTEGER NOT NULL DEFAULT 1 | Inactive offers stay on old deals but leave the pickers. |
-| `service_id` | INTEGER | FK to `services(id)`. |
+| `service_id` | INTEGER | FK to `services(id)`. Nullable. |
 | `price` | REAL | Numeric price. |
 | `currency` | TEXT | Defaults to `USD` in the API. An offer added in the web UI starts with the signed-in user's currency. NULL on offers older than the column, read as `USD`. |
 | `description` | TEXT | |
@@ -385,7 +399,7 @@ active criterion that matches, so order does not matter.
 It is a deterministic weighted-rules formula, not a learned model, and it has no
 pass/fail threshold. The call view shows it beside the call-priority score.
 `get_lead` puts the same number on `fit` and on `conversion_readiness.fit_score`.
-`list_leads` with `sort=fit` orders by it. `get_deal` returns it as `icp`.
+`list_leads` with `sort=fit` orders by it. `GET /api/v1/deals/{id}` returns it as `icp` when the record has a partner. An unlinked lead's fit is on `GET /api/v1/leads/{id}`.
 
 A tag rule is one row, one slug, one weight. `company_tag` matches when the
 linked company partner has that tag. If the linked partner is a person, the
@@ -509,7 +523,7 @@ A delete that would orphan or silently change records you did not name is refuse
 | Deal record | `has_child_deals`: other deals have it as `parent_deal_id`. Always, even with cascade. `has_dependents`: it has any of the rows in the next column, or deals merged into it. | its `activities`, `delegated_tasks` and `deal_tags`, and deals merged into it that belong to the same partner (with their own dependents). |
 | Partner | `has_people`: a person partner has it as `parent_id`. Always, even with cascade. `has_child_deals`: a deal outside the partner's own has one of its deals as parent. `has_dependents`: it has any of the rows in the next column, or other partners' deals merged into its deals. | every deal record with `partner_id` = the partner (leads included) and their `activities`, `delegated_tasks` and `deal_tags`, plus the partner's own `activities`, `delegated_tasks`, `partner_tags` and `partner_metric_snapshots`. |
 
-Why: a company's people and a deal's children are other records with their own data. Delete or detach them first, so one call never erases someone you did not name. A new deal always has a "created" activity, so deleting a deal that has any history needs `cascade=true`.
+Why: a company's people and a deal's children are other records with their own data. Delete or detach them first, so one call never erases someone you did not name. A new opportunity always has a "created" activity, so deleting an opportunity that has any history needs `cascade=true`. A new lead may have none.
 
 **Another partner's records are never deleted.** A deal that belongs to a different partner (or to none) and was merged into a deleted deal keeps its row. Only its `merged_into_id` is cleared. A merge copies the source's empty-field contact data (email, phone and so on) and custom field values onto the target, so a record the deleted deal was merged into may still hold the erased person's data.
 
@@ -526,7 +540,9 @@ Not removed, so a privacy erasure must handle them separately: a lead with no `p
 ### Indexes
 
 `partners.parent_id`, `deals.partner_id`, `deals.stage`, `deals.owner_key`,
-`deals.parent_deal_id`, `deals(stage, board_position)`, `activities.partner_id`, `activities.deal_id`,
+`deals.parent_deal_id`, `deals(stage, board_position)`, `deals(type, active)`,
+`deals.email`, `deals.phone`, `deals.website`, `deals.lost_reason_id`,
+`deals.merged_into_id` (migration 8), `activities.partner_id`, `activities.deal_id`,
 `activities(occurred_at, id)`,
 `pipeline_stages.position`, `api_keys.user_id`, `delegated_tasks.deal_id`,
 `delegated_tasks(owner, status)`, `deal_tags(tag)` (the primary key on
@@ -541,8 +557,9 @@ on `(partner_id, tag)` covers lookups by partner; migration 10),
 
 Both scores are formulas computed at query time, not stored columns.
 
-**Call priority**, out of 100 (`app/services/call_queue.py`), for deals in a
-`is_qualified_pool` stage whose partner has a dialable phone number:
+**Call priority**, out of 100 (`app/services/call_queue.py`), for open
+opportunities in an `is_qualified_pool` stage whose partner has a dialable
+phone number. Leads are excluded:
 
 | Component | Max | How |
 |---|---|---|
@@ -693,10 +710,11 @@ Authorization: Bearer {NURTURE_WEBHOOK_TOKEN}      (only if set)
 
 The CRM does not run drip sequences. Point the webhook at a mailing tool, an
 automation platform or an agent. An unset `NURTURE_WEBHOOK_URL` is a silent
-no-op (no timeline note). Missing or invalid `nurture_list_slug`, a partner
-with no email, a network failure, or a non-2xx response is logged as a
-`system` activity and never blocks the stage change. Leaving the stage does
-not undo anything on the receiving side.
+no-op (no timeline note). Missing or invalid `nurture_list_slug`, a missing
+email on the partner (or on the lead, when `partner_id` is null), a network
+failure, or a non-2xx response is logged as a `system` activity and never
+blocks the stage change. Leaving the stage does not undo anything on the
+receiving side.
 
 ## Deal-won invoice hand-off
 
@@ -736,7 +754,9 @@ deal, moving between two `is_won` stages, or entering `is_lost` does not fire.
 body capped).
 The CLI `scripts/inject_leads.py` runs the same logic in-process.
 
-Default `type` is **lead**. That creates a deal record only — no partner.
+Default `type` is **lead**. That creates a deal record. Ingest does not
+create or update a partner row. If exactly one partner has the item's email,
+the new lead stores that `partner_id`.
 A job that still needs a partner and an opportunity must send
 `"type": "opportunity"` (CLI: `--type opportunity`). When REST omits
 `type`, the response includes `type_defaulted` and the header
@@ -745,11 +765,21 @@ A job that still needs a partner and an opportunity must send
 Per item (`app/services/leads.py::ingest_lead`):
 
 1. `service_slug` must exist when a service is required, else `invalid_service`.
-2. Identity is required (company, contact, email, phone, website or LinkedIn).
-3. **Lead (default):** match an open lead or opportunity on strong keys only
-   (email; phone + name; website + name). A strong match fill-empties that
-   record. Weak-key-only matches create a new lead. The partners table is
-   unchanged.
+2. Identity depends on the path. Do not treat `contact_name` as an identity key.
+   - **Lead ingest:** a `name` or `company_name`, and at least one of
+     `company_name`, email, phone, website or LinkedIn. A name-only item and
+     an email-only item are `invalid`.
+   - **Opportunity ingest (`type=opportunity`):** a name, a valid
+     `service_slug`, and email, phone, website or company. LinkedIn is not
+     an opportunity identity key.
+   - **New lead form / `create_lead`:** email, phone, website, LinkedIn,
+     company, or `partner_id`. A name is not required. Email-only is enough.
+3. **Lead (default):** match an open lead or opportunity on the deal record's
+   own contact columns (email; phone + name; website + name). An opportunity
+   whose contact lives only on the partner is not a strong ingest match. A
+   strong match fill-empties that record. Weak-key-only matches create a new
+   lead. The partners table is unchanged. If there is no strong match and
+   exactly one partner has that email, the new lead stores that `partner_id`.
 4. **Opportunity (`type=opportunity`):** the previous path. Match or create a
    partner, then create or fill-empty an open opportunity for that partner
    and service (`created`, `existing_partner_new_deal`,

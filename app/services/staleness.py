@@ -3,8 +3,9 @@
 Same pattern as the daily engagement-gate used elsewhere in our stack, ported
 onto this app's deals: a daily check against an explicit clock (here,
 `next_action_date`) rather than a learned reminder.
-Open deals whose date is today or earlier fail the gate; a one-shot system
-activity is logged per due-date so re-running the cron is idempotent.
+Open opportunities whose date is today or earlier fail the gate; a one-shot
+system activity is logged per due-date so re-running the cron is idempotent.
+Due leads appear on Today and are not logged by this gate.
 
 "Today" is the operator's calendar (UTC by default, overridable
 via `TZ`), not the container's implicit UTC.

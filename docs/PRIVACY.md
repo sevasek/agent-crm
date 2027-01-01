@@ -32,7 +32,7 @@ There is no button in the app for that. The operator does it by hand:
 
 1. Search under Partners and under Leads.
 2. To correct something, edit that page.
-3. To export or delete, follow [Offboarding](OFFBOARDING.md). That exports the whole database. One person's rows have to be taken out of that file by hand.
+3. To delete one person's record, take a backup, then delete it through the API as described in [Data model](DATA_MODEL.md) under Deleting records. Use `cascade=true` when the record has history. [Offboarding](OFFBOARDING.md) is how an instance is exported or shut down.
 
 ## Questions
 

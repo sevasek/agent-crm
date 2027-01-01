@@ -8,11 +8,12 @@ from app.services.auth import create_user, generate_csrf_token
 from app.services.catalog import create_service
 from app.services.deals import (
     create_deal, get_deal, mark_lost, open_record_counts, record_call_outcome,
-    restore_deal, set_deal_service, set_deal_stage, update_deal_fields,
-    validate_parent_link,
+    restore_deal, service_change_message, set_deal_service, set_deal_stage,
+    update_deal_fields, validate_parent_link,
 )
 from app.services.delegated_tasks import create_task, list_tasks
-from app.services.lead_records import create_lead
+from app.services.lead_records import convert_lead, create_lead
+from app.services.leads import ingest_lead
 from app.services.lost_reasons import create_lost_reason, get_lost_reason_by_name, update_lost_reason
 from app.services.nurture import FAILED, SKIPPED, enroll_partner_in_nurture
 from app.services.offers import create_offer, update_offer
@@ -302,6 +303,8 @@ def test_failed_lost_stage_shim_rolls_the_stage_back(db, monkeypatch):
     assert deal["stage"] == "new"
     assert deal["active"] == 1
     assert deal["closed_at"] is None
+    bodies = [a["body"] or "" for a in list_activities_for_deal(deal_id)]
+    assert not any("Stage changed" in body and "lost" in body for body in bodies)
 
 
 def test_failed_lost_create_does_not_leave_an_active_lost_row(db, monkeypatch):
@@ -391,3 +394,108 @@ def test_new_task_is_refused_on_a_lost_deal(client, rw, db):
         headers=rw,
     )
     assert resp.status_code == 409 and resp.json()["error"] == "deal_lost"
+
+
+def test_ingest_fill_refuses_out_of_range_probability(db):
+    create_service("Consulting", "consulting")
+    first = ingest_lead({
+        "type": "opportunity",
+        "name": "Jane Doe",
+        "email": "jane@fill.example",
+        "service_slug": "consulting",
+    })
+    assert first["status"] == "created"
+    deal_id = first["deal_id"]
+
+    again = ingest_lead({
+        "type": "opportunity",
+        "name": "Jane Doe",
+        "email": "jane@fill.example",
+        "service_slug": "consulting",
+        "probability": 150,
+        "next_action": "Call Jane",
+        "source": "referral",
+    })
+    assert again["status"] == "invalid"
+    assert again["status"] != "duplicate_open_deal"
+    deal = get_deal(deal_id)
+    assert deal["probability"] is None
+    assert deal["next_action"] in (None, "")
+    assert deal["source"] in (None, "")
+
+    lead, error = create_lead(
+        company_name="Match Co", email="match@fill.example", service_slug="consulting",
+    )
+    assert error is None
+    converted, convert_error = convert_lead(lead["id"], service_slug="consulting", partner_action="create")
+    assert convert_error is None
+    matched = ingest_lead({
+        "type": "lead",
+        "name": "Match Co",
+        "email": "match@fill.example",
+        "service_slug": "consulting",
+        "probability": 150,
+        "next_action": "Call Match",
+    })
+    assert matched["status"] == "invalid"
+    opportunity = get_deal(converted["opportunity"]["id"])
+    assert opportunity["next_action"] in (None, "")
+    assert opportunity["probability"] is None
+
+
+def test_retrying_an_open_task_after_loss_returns_that_task(client, rw, db):
+    pid, sid = _pair()
+    deal_id = create_deal(pid, sid)
+    existing, error, created = create_task(deal_id, "Keep this", owner="agent")
+    assert error is None and created is True
+    mark_lost(deal_id, lost_reason="Not a fit")
+
+    again, again_error, created_again = create_task(deal_id, "Keep this", owner="agent")
+    assert again_error is None and created_again is False
+    assert again["id"] == existing["id"]
+
+    resp = client.post(
+        "/api/v1/delegated-tasks",
+        json={"deal_id": deal_id, "title": "Keep this", "owner": "agent"},
+        headers=rw,
+    )
+    assert resp.status_code == 200
+    assert resp.json()["status"] == "existing"
+    assert resp.json()["task"]["id"] == existing["id"]
+
+    fresh, fresh_error, _ = create_task(deal_id, "Different work", owner="agent")
+    assert fresh_error == "deal_lost" and fresh is None
+
+
+def test_service_change_message_explains_closed_records(client, rw, db):
+    pid, sid = _pair()
+    other = create_service("Training", "training")
+    deal_id = create_deal(pid, sid)
+    lead, error = create_lead(company_name="Lead Co", email="lead@msg.example", service_slug="consulting")
+    assert error is None
+
+    assert "Restore the deal" in service_change_message("deal_lost")
+    assert "Convert the lead" in service_change_message("not_an_opportunity")
+    assert service_change_message("deal_lost") != "deal_lost"
+    assert service_change_message("not_an_opportunity") != "not_an_opportunity"
+
+    mark_lost(deal_id, lost_reason="Not a fit")
+    lost = client.patch(
+        f"/api/v1/deals/{deal_id}",
+        json={"service_id": other},
+        headers=rw,
+    )
+    assert lost.status_code == 422
+    assert lost.json()["error"] == "deal_lost"
+    assert lost.json()["message"] != "deal_lost"
+    assert "Restore the deal" in lost.json()["message"]
+
+    lead_resp = client.patch(
+        f"/api/v1/deals/{lead['id']}",
+        json={"service_id": other},
+        headers=rw,
+    )
+    assert lead_resp.status_code == 422
+    assert lead_resp.json()["error"] == "not_an_opportunity"
+    assert lead_resp.json()["message"] != "not_an_opportunity"
+    assert "Convert the lead" in lead_resp.json()["message"]

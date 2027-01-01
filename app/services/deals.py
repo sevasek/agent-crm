@@ -319,6 +319,10 @@ def service_change_message(error, *, service=None, offer_id=None, deal_ids=None)
         )
     if error == "not_found":
         return "That deal was not found."
+    if error == "deal_lost":
+        return "Restore the deal before changing its service."
+    if error == "not_an_opportunity":
+        return "Convert the lead before changing its service."
     return error or "Could not change the service."
 
 
@@ -1000,6 +1004,15 @@ def _compact_board_order(db, stage: str, active=1) -> None:
         )
 
 
+def _delete_activity(activity_id):
+    """Drop a timeline row written for a stage move that was rolled back."""
+    if not activity_id:
+        return
+    with get_db() as db:
+        db.execute("DELETE FROM activities WHERE id = ?", (activity_id,))
+        db.commit()
+
+
 def _restore_stage_after_failed_loss(deal_id, old_stage, old_closed_at):
     """Put the stage back when the lost-stage shim could not archive the deal."""
     now = datetime.now(timezone.utc).replace(tzinfo=None).isoformat()
@@ -1073,13 +1086,16 @@ def _change_stage(deal_id: int, new_stage: str, position=None, *,
         return True, False
 
     reached_out = False
-    log_activity(deal["partner_id"], "system", stage_changed_body(old_stage, new_stage), deal_id=deal_id)
+    stage_activity_id = log_activity(
+        deal["partner_id"], "system", stage_changed_body(old_stage, new_stage), deal_id=deal_id,
+    )
 
     if stage_meta["is_lost"] and deal.get("active", 1):
         marked, lost_error = mark_lost(deal_id, lost_reason=lost_reason, note=note)
         if lost_error and lost_error not in ("already_lost",):
             logger.warning("is_lost shim failed for deal %s: %s", deal_id, lost_error)
             _restore_stage_after_failed_loss(deal_id, old_stage, old_closed_at)
+            _delete_activity(stage_activity_id)
             return False, False
         if marked:
             deal = marked

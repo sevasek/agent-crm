@@ -122,8 +122,9 @@ Existing exceptions are tracked in #223: `services/deal_tags.py` imports from
   list would put another deal under the pointer. They take the clicks on them, so
   none reaches an outcome underneath. Without JavaScript, which closes them, they
   stand above the page as elsewhere.
-- **Bot/script call:** `X-API-Key` → `api.py` (IP allowlist → key + scope
-  check → rate limit → body cap) → service → sqlite → JSON.
+- **Bot/script call:** `X-API-Key` → the `/api/v1` router (IP allowlist on
+  ingest and stages only; every call still needs a scoped key → rate limit →
+  body cap) → service → sqlite → JSON.
 - **CLI call:** `crm <resource> <action>` → `GET /api/v1/openapi.json` (cached, read key) to
   find the endpoint → `/api/v1` with `X-API-Key` (from `CRM_KEY`) → as a bot call.
 - **Side effects:** a stage change runs saved stage automations; nurture,

@@ -1,11 +1,13 @@
-"""Campaign records — the shared pitch for a set of deals.
+"""Campaign records — the shared pitch for a set of leads and opportunities.
 
-A deal belongs to a campaign when it carries the tag `campaign:<slug>`.
-There is no `campaign_id` on `deals`. The tag is already how the call
-queue, ingest, and deal list select a campaign, and one deal can carry
-more than one. A second id would drift from those tags. Creating a
-campaign with a slug that is already on deals links those deals without
-rewriting them. Renaming the slug rewrites the tag.
+A lead or opportunity belongs to a campaign when it carries the tag
+`campaign:<slug>`. There is no `campaign_id` on `deals`. The call queue,
+the pipeline board, the deals list, and the leads list filter on that tag.
+Lead ingest can write the tag and does not filter on it. One record can
+carry more than one campaign tag. A second id would drift from those tags.
+Creating a campaign with a slug that is already on a lead or opportunity
+links those records without rewriting them. Renaming the slug rewrites the
+tag.
 
 Lead-specific notes stay on the deal timeline. This table holds only the
 parts that are the same for every lead in the campaign.
@@ -432,7 +434,7 @@ def backfill_campaigns_from_tags(db) -> int:
     """Insert a campaign for each distinct `campaign:` tag. Idempotent.
 
     Uses the caller's connection and does not commit. Status is `active`
-    because the tag is already on deals. The name is a readable form of
+    because the tag may already be on a lead or an opportunity. The name is a readable form of
     the slug.
     """
     rows = db.execute(
@@ -463,7 +465,7 @@ def campaign_links_for_tags(tags):
     """Campaigns referenced by `campaign:` tags, in tag order.
 
     A tag with no campaign row is returned with `campaign` None so the
-    deal page can still show the tag. Creating the campaign later links
+    lead or deal page can still show the tag. Creating the campaign later links
     it, because membership is the tag.
     """
     slugs = []
@@ -540,7 +542,7 @@ def untouched_open_deals(slug: str):
 
 
 def archive_campaign(campaign_id: int, *, close_untouched=False):
-    """Return (campaign, closed deal ids, None) or (None, [], error_code).
+    """Return (campaign, closed lead and opportunity ids, None) or (None, [], error_code).
 
     close_untouched marks the campaign's open records with no updates
     lost with the Campaign cancelled reason. Records someone worked on

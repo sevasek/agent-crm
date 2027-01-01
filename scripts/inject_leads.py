@@ -34,7 +34,7 @@ USAGE = (
     "Usage: python scripts/inject_leads.py [--dry-run] [--http URL] "
     "[--type lead|opportunity] FILE [FILE ...]\n"
     "Load a leads JSON file (see docs/DATA_MODEL.md, Lead ingest) and ingest it. "
-    "Default type is lead. --type opportunity keeps the pre-ADR partner+deal path."
+    "Default type is lead. --type opportunity keeps the partner+opportunity path."
 )
 
 
@@ -243,7 +243,7 @@ def run(argv=None):
         choices=("lead", "opportunity"),
         default="lead",
         help="Default record type when a row omits type (default: lead). "
-             "Use opportunity to keep the pre-ADR partner+deal path.",
+             "Use opportunity to keep the partner+opportunity path.",
     )
     parser.add_argument(
         "files",

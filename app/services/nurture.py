@@ -1,9 +1,14 @@
 """Nurture hand-off via an optional outbound webhook.
 
-The CRM does not run drip sequences. When a deal enters a stage flagged
-``triggers_nurture``, this POSTs the partner to whatever tool you point
-NURTURE_WEBHOOK_URL at (a mailing-list tool, an automation platform, an agent)
-and logs the outcome. Unset URL = no-op (no timeline activity).
+The CRM does not run drip sequences. When an opportunity enters a stage
+flagged ``triggers_nurture``, this POSTs the partner to whatever tool you
+point NURTURE_WEBHOOK_URL at (a mailing-list tool, an automation platform,
+an agent) and logs the outcome. Stage entry passes the deal, so a partner
+with no email can use the deal email. The lead-contact fallback, when
+``partner_id`` is null, is the mark-lost path, which passes the deal row.
+When NURTURE_WEBHOOK_URL is unset, the hand-off is skipped with no timeline
+activity, including when the service has no list slug or the partner has
+no email. The list slug and email are checked only when the URL is set.
 """
 import logging
 import os
@@ -28,10 +33,13 @@ def enroll_partner_in_nurture(partner: dict, service: dict, deal_id: int = None,
                               deal: dict = None, lost_reason: str = None) -> tuple[str, str]:
     """POST the partner (or lead contact) to NURTURE_WEBHOOK_URL.
 
-    Returns ``(SENT, message)`` on 2xx, ``(SKIPPED, message)`` when the URL
-    is unset (callers must not write a timeline activity), or
-    ``(FAILED, message)`` on missing/invalid list slug, missing email, or
-    network / non-2xx errors.
+    Returns ``(SENT, message)`` on 2xx, or ``(SKIPPED, message)`` when the
+    URL is unset (callers must not write a timeline activity). The unset
+    URL skips before the list and email checks, including when the service
+    has no list slug or the partner has no email. When the URL is set,
+    missing or invalid list slug, or a missing email, returns
+    ``(FAILED, message)`` and callers log that failure. Network / non-2xx
+    errors also return ``(FAILED, message)``.
 
     Never raises: this is a network boundary, so an outage must not block
     a stage change.

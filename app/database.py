@@ -418,10 +418,10 @@ _SCHEMA_V1 = """
         CREATE INDEX IF NOT EXISTS idx_delegated_tasks_deal ON delegated_tasks(deal_id);
         CREATE INDEX IF NOT EXISTS idx_delegated_tasks_owner_status ON delegated_tasks(owner, status);
 
-        -- Labels on a deal (campaigns and other slugs). Not a column: a deal
-        -- has many tags and a tag covers many deals. Primary key is the pair
-        -- so the same tag cannot be stored twice; idx_deal_tags_tag serves
-        -- "every deal with this tag".
+        -- Labels on a lead or opportunity (campaigns and other slugs). Not a
+        -- column: a record has many tags and a tag covers many records.
+        -- Primary key is the pair so the same tag cannot be stored twice;
+        -- idx_deal_tags_tag serves "every lead or opportunity with this tag".
         CREATE TABLE IF NOT EXISTS deal_tags (
             deal_id INTEGER NOT NULL REFERENCES deals(id),
             tag TEXT NOT NULL,
@@ -1043,9 +1043,10 @@ def migrate_012(db) -> None:
     )
 
 
-# Campaign rows. Membership is the existing deal tag `campaign:<slug>`,
-# not a column on deals — see migrate_013. Same DDL comment as partner_tags:
-# a fresh database reaches this table only by running the numbered migration.
+# Campaign rows. A lead or an opportunity is in the campaign when it
+# carries the tag `campaign:<slug>`, not a column on deals — see
+# migrate_013. Same DDL comment as partner_tags: a fresh database reaches
+# this table only by running the numbered migration.
 _CAMPAIGNS_DDL = """
 CREATE TABLE IF NOT EXISTS campaigns (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -1075,14 +1076,15 @@ CREATE TABLE IF NOT EXISTS campaigns (
 def migrate_013(db) -> None:
     """Add campaigns and one row per distinct `campaign:` tag.
 
-    Does not write a campaign id onto deals. A deal is in the campaign when
-    it carries `campaign:<slug>`. INSERT OR IGNORE so a re-run is safe.
+    Does not write a campaign id onto a lead or an opportunity. A lead or
+    an opportunity is in the campaign when it carries `campaign:<slug>`.
+    INSERT OR IGNORE so a re-run is safe.
     Backfill does not commit; init_db() owns the transaction.
     """
     db.execute(_CAMPAIGNS_DDL)
     # Membership matches the lowercase tag exactly, so a hand-written
     # `Campaign:Slug` row would sit outside its campaign. Lowercase it; drop
-    # it where the deal already has the lowercase tag.
+    # it where the lead or opportunity already has the lowercase tag.
     db.execute(
         """UPDATE OR IGNORE deal_tags SET tag = lower(tag)
            WHERE tag LIKE 'campaign:%' AND tag != lower(tag)"""
@@ -1165,7 +1167,7 @@ def migrate_015(db) -> None:
 
 
 def migrate_016(db) -> None:
-    """Add `tags`, the definition of each deal tag (description, pill colour).
+    """Add `tags`, the definition of each lead or opportunity tag (description, pill colour).
 
     One row per distinct tag already in deal_tags. Tags that start with
     `missing:` get the palette's yellow slot, so their pills keep the look
@@ -1327,7 +1329,7 @@ def _seed_runtime_data() -> None:
     # Seed the default pipeline once. Existing behavior (new -> contacted ->
     # qualified -> nurture -> proposal -> won/lost) becomes the starting
     # configuration rather than a hardcoded constant; every field below is
-    # editable afterwards through /admin/stages or /api/v1/stages.
+    # editable afterwards through /definitions/stages or /api/v1/stages.
     with get_db() as db:
         seeded = db.execute("SELECT COUNT(*) AS n FROM pipeline_stages").fetchone()["n"]
         if not seeded:

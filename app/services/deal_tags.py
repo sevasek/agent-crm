@@ -1,4 +1,4 @@
-"""Deal tags — labels on a deal, including campaign slugs.
+"""Deal tags — labels on a lead or an opportunity, including campaign slugs.
 
 A tag is a lowercase slug of letters, digits, hyphens and colons, for example
 `campaign:example-2026-09`, `clinic`, `referral`. Stored in
@@ -96,7 +96,7 @@ def parse_tag_list(value):
 def tags_from_lead(raw):
     """Ingest: a list of tags, dropping anything that is not a valid slug.
 
-    None (missing, or not a list) means leave the deal's tags alone.
+    None (missing, or not a list) means leave the lead or opportunity tags alone.
     An empty list adds nothing. Never raises.
     """
     if not isinstance(raw, list):
@@ -117,7 +117,7 @@ def coerce_tag_filter(tags):
     """Return (wanted_tags, impossible).
 
     None / empty means no filter. An invalid tag matches nothing, so the
-    caller should return an empty deal list rather than ignore the filter.
+    caller should return an empty list rather than ignore the filter.
     """
     if tags is None or tags == "" or tags == []:
         return [], False
@@ -162,7 +162,7 @@ def tags_for_deals(deal_ids) -> dict:
 
 
 def attach_tags(deals) -> list:
-    """Set deal['tags'] to a list (empty when the deal has none)."""
+    """Set deal['tags'] to a list (empty when the lead or opportunity has none)."""
     if not deals:
         return deals
     grouped = tags_for_deals([d["id"] for d in deals if d.get("id")])
@@ -228,14 +228,14 @@ def apply_deal_tags(deal_id: int, *, replace=None, add=None, remove=None):
 
 
 def add_deal_tags(deal_id: int, tags) -> None:
-    """Merge tags onto a deal. Used by lead ingest. Ignores an unknown deal."""
+    """Merge tags onto a lead or opportunity. Used by lead ingest. Ignores an unknown id."""
     if not tags:
         return
     apply_deal_tags(deal_id, add=list(tags))
 
 
 def list_tags() -> list:
-    """Tags currently in use, with how many deals carry each one."""
+    """Tags currently in use, with how many active leads and opportunities carry each one."""
     with get_db() as db:
         rows = db.execute(
             """SELECT deal_tags.tag AS tag, COUNT(*) AS count
@@ -258,8 +258,9 @@ def tag_colors() -> dict:
 def list_tag_definitions() -> list:
     """Every defined tag with its description and colour.
 
-    `count` is deals that are not lost (as in list_tags); `total` includes
-    lost and merged ones, which a rename or delete also changes.
+    `count` is active leads and opportunities, including won opportunities
+    (as in list_tags); `total` includes lost and merged ones, which a
+    rename or delete also changes.
     """
     with get_db() as db:
         rows = db.execute(
@@ -307,10 +308,10 @@ def tag_in_use(db, tag) -> bool:
 
 
 def move_tag(db, old: str, new: str) -> None:
-    """Rename `old` to `new` on every deal and in `tags`. Caller commits.
+    """Rename `old` to `new` on every lead and opportunity and in `tags`. Caller commits.
 
-    When `new` already exists this is a merge: deals that had both keep one
-    row, and `new` keeps its own description and colour.
+    When `new` already exists this is a merge: a lead or opportunity that
+    had both keeps one row, and `new` keeps its own description and colour.
     """
     if old == new:
         return
@@ -337,7 +338,7 @@ def rename_tag(old, new, *, merge=False):
     if not old_slug or not new_slug:
         return False, "invalid_tag"
     # campaign:<slug> is campaign membership; renaming it here would orphan
-    # the campaign's deals. Campaign renames go through update_campaign.
+    # the campaign's leads and opportunities. Campaign renames go through update_campaign.
     if old_slug.startswith(CAMPAIGN_PREFIX) or new_slug.startswith(CAMPAIGN_PREFIX):
         return False, "campaign_tag"
     with get_db() as db:
@@ -354,8 +355,8 @@ def rename_tag(old, new, *, merge=False):
 
 
 def delete_tag(tag):
-    """Remove a tag from every deal and drop its definition. Returns
-    (number of deals it was removed from, error_code)."""
+    """Remove a tag from every lead and opportunity and drop its definition.
+    Returns (number of records it was removed from, error_code)."""
     slug = normalize_tag(tag) or ""
     if slug.startswith(CAMPAIGN_PREFIX):
         return 0, "campaign_tag"  # would empty the campaign; see rename_tag

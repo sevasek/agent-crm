@@ -1,9 +1,11 @@
-"""Today's calls — ranked queue of qualified deals a salesperson can work.
+"""Today's calls — ranked queue of qualified opportunities a salesperson can work.
 
-Candidate pool is `deals.stage = 'qualified'` with a callable partner
-(`partners.phone` present). Ranked by a deterministic weighted formula over
-fields already on the deal/partner — computed at query time, not a stored
-column, and not a learned/predictive model. See docs/DATA_MODEL.md → Scoring.
+Candidate pool is open opportunities (`type = 'opportunity'`, `active = 1`) in
+an `is_qualified_pool` stage, with a dialable partner phone
+(`has_callable_phone`). Leads are excluded. Ranked by a deterministic weighted
+formula over fields already on the deal/partner — computed at query time, not
+a stored column, and not a learned/predictive model. See docs/DATA_MODEL.md →
+Scoring.
 """
 
 import re

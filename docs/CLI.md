@@ -134,7 +134,8 @@ crm followups list
 # Filter by several tags
 crm deals list --tag hot --tag east
 
-# Ingest leads from a file ({"leads": [...]})
+# Ingest leads from a file ({"leads": [...]}). Omitted type defaults to lead;
+# send "type": "opportunity" for the partner and opportunity path (docs/DATA_MODEL.md).
 crm leads ingest leads.json
 
 # Complex body from a file or stdin

@@ -118,7 +118,8 @@ def _is_shared_host(key: str) -> bool:
 
 
 def lead_has_identity(fields: dict) -> bool:
-    """Invariant I4."""
+    """A lead needs identity: email, phone, website, LinkedIn, company, or partner_id
+    (docs/DATA_MODEL.md, Lead ingest)."""
     if fields.get("partner_id"):
         return True
     return any((fields.get(key) or "").strip() for key in LEAD_IDENTITY_FIELDS if key != "partner_id")
@@ -136,7 +137,7 @@ def create_lead(
 ):
     """Returns (lead_dict, None) or (None, error_code). Never creates a partner."""
     if parent_deal_id not in (None, "", 0, "0"):
-        return None, "invalid"  # I5
+        return None, "invalid"  # a lead cannot have parent_deal_id
     service_id = None
     slug = (service_slug or "").strip().lower()
     if slug:

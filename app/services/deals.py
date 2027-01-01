@@ -27,7 +27,7 @@ LOST_STAGE_REASON = "Lost stage (migrated)"
 # are configurable, not hardcoded — see app.services.pipeline_stages. What
 # used to switch on stage *names* here now switches on stage *roles*
 # (is_qualified_pool, triggers_nurture, is_won, is_lost), so renaming or
-# restructuring the pipeline through /admin/stages or /api/v1/stages doesn't
+# restructuring the pipeline through /definitions/stages or /api/v1/stages doesn't
 # require touching this file.
 
 # One-tap outcomes for a live call, offered on the "Today's calls" queue.
@@ -1035,10 +1035,11 @@ def set_deal_stage(deal_id: int, new_stage: str, position=None) -> bool:
 
 def _change_stage(deal_id: int, new_stage: str, position=None, *,
                   lost_reason=LOST_STAGE_REASON, note=""):
-    """Move a deal to a new stage. Fires nurture enrollment when the target
-    stage has `triggers_nurture` set (not on every save), fires the deal-won
-    webhook when entering `is_won` from a non-won stage, sets `closed_at`
-    when it has `is_won` or `is_lost` set, and logs the transition.
+    """Move an open opportunity to a new stage. A lead or a lost record is
+    refused. Won opportunities can still move. Fires nurture enrollment when
+    the target stage has `triggers_nurture` set (not on every save), fires
+    the deal-won webhook when entering `is_won` from a non-won stage, sets
+    `closed_at` when it has `is_won` or `is_lost` set, and logs the transition.
 
     `position` is an optional 0-based index in the destination column. A
     same-stage call with a position only reorders the board (no activity,

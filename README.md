@@ -1,8 +1,9 @@
 # agent-crm
 
 **A small CRM your AI agent can run.** It exposes a REST API and a `crm` CLI so an agent
-can search contacts, run the call queue, log calls and move deals, without being
-able to delete anything or send email. A plain web app shows you everything it did.
+can search contacts, run the call queue, log calls and move deals. A `write` key
+can also delete records through the API. The agent cannot send email. A plain
+web app shows you everything it did. There is no delete button in the web UI.
 
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
@@ -10,7 +11,7 @@ able to delete anything or send email. A plain web app shows you everything it d
 
 FastAPI, sqlite, Jinja2, Docker. One container, one database file, no external services.
 
-> **Status: 1.0.** Breaking changes to the API or schema are now
+> **Status: 2.0.** Breaking changes to the API or schema are now
 > called out in [`CHANGELOG.md`](CHANGELOG.md) under a major version bump.
 > Back up `data/crm.db` before upgrading.
 
@@ -65,16 +66,19 @@ instead of overwriting yours.
 ## What's inside
 
 - Companies and people in one table; people link to their company.
+- Leads, kept off the pipeline until you convert them, with their own list,
+  notes, tags and follow-ups.
 - Deals on a pipeline you define: stage names, order and roles are data.
-- A next action and date on every deal, with due and overdue flags and a daily
-  check that logs each due follow-up on the contact's timeline.
+- A next action and date on deals and leads, with due and overdue flags. Today
+  lists due leads and deals. A daily check logs each due opportunity follow-up
+  on the contact's timeline.
 - A daily call list ranked out of 100 by a fixed formula you can read (deal
   value, source, contact completeness, recency).
 - A phone-first call view with tap-to-call, the offer to pitch, and one-tap outcomes.
 - Weighted fit rules, a service catalogue and priced offers you configure.
 - Lead ingest over an API or CLI, with duplicate matching.
-- Tags on deals (a campaign, a region, anything else you want to filter by),
-  set from the deals page or from the agent.
+- Tags on deals and leads (a campaign, a region, anything else you want to filter by),
+  set from those pages or from the agent.
 - Follow-on (post-sale) work is another deal linked with `parent_deal_id`, plus delegated tasks — not a separate fulfilment module.
 - Delegated tasks to hand work to another agent or a person, with an optional webhook.
 - An optional webhook when a deal enters a nurture stage.
@@ -285,9 +289,10 @@ default; `--type lead` is opt-in).
 `/api/v1` is the REST API. Send `X-API-Key: <key>` (header only), with a key
 from **Account Settings → API keys**: `read` for GET, `write` to change
 records, `admin` to change configuration. `GET /api/v1/openapi.json` (any key; `/openapi.json`
-and `/docs` are hidden in production) lists every endpoint and request body. Today it covers lead ingest, pipeline stages,
-partners and deals (including delete, with `?cascade=true` for erasure);
-errors are `{"error": "<code>"}`.
+and `/docs` are hidden in production) lists every endpoint and request body,
+including leads, partners, deals (including delete, with `?cascade=true` for
+erasure), activities, calls and follow-ups, campaigns, delegated tasks,
+partner metrics, catalog and configuration. Errors are `{"error": "<code>"}`.
 
 ```bash
 curl -H "X-API-Key: $KEY" "http://localhost:8000/api/v1/partners?q=jane"

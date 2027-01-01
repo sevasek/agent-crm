@@ -494,6 +494,34 @@ def test_i1_opportunity_has_partner_and_service(db):
     assert get_deal(lead["id"])["type"] == "lead"
 
 
+def test_lead_drops_non_http_profile_urls(db):
+    lead, error = create_lead(
+        company_name="Unsafe Socials",
+        linkedin_url="javascript:alert(1)",
+        x_url="data:text/html,x",
+        instagram_url="//instagram.com/x",
+        facebook_url="https://facebook.com/safe",
+        youtube_url="ftp://youtube.example/x",
+    )
+    assert error is None
+    stored = get_lead(lead["id"])
+    assert stored["linkedin_url"] is None
+    assert stored["x_url"] is None
+    assert stored["instagram_url"] is None
+    assert stored["facebook_url"] == "https://facebook.com/safe"
+    assert stored["youtube_url"] is None
+
+    updated, error = update_lead(
+        lead["id"], fill_empty_only=False,
+        linkedin_url="https://linkedin.com/in/safe",
+        facebook_url="javascript:alert(1)",
+    )
+    assert error is None
+    stored = get_lead(lead["id"])
+    assert stored["linkedin_url"] == "https://linkedin.com/in/safe"
+    assert stored["facebook_url"] is None
+
+
 def test_activities_research_and_null_partner(db):
     lead, _error = create_lead(company_name="Riverstone Dental")
     activity_id = log_activity(

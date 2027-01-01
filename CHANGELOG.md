@@ -13,6 +13,12 @@ as `vX.Y.Z` and `latest`, as documented in the README.
 
 ### Fixed
 
+- Social and profile URLs are kept only when they are `http://` or `https://`,
+  on write and when a partner page renders a link.
+- Login CSRF tokens are bound to a nonce cookie, and `POST /auth/login` checks
+  Origin/Referer even when no session cookie is present.
+- An https `BASE_URL` forces Secure cookies even if `SECURE_COOKIES=false`.
+- Authenticated HTML responses are sent with `Cache-Control: no-store`.
 - `scripts/backup.sh` works when only the container can read the database, as in
   production: it takes the backup in a one-off `staleness-cron` container. If an
   off-host copy is configured but your user can't read the snapshot, it now fails

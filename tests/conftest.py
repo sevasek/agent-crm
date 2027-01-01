@@ -1,4 +1,5 @@
 import os
+import re
 import tempfile
 
 os.environ.setdefault("SECRET_KEY", "test-secret-key")
@@ -91,6 +92,15 @@ def logged_in_client(client):
     token = cookie_signer.dumps({"user_id": user_id, "sv": 0})
     client.cookies.set("session", token)
     return client
+
+
+def login_form_token(client) -> str:
+    """Load /auth/login so the nonce cookie is stored, then return its CSRF token."""
+    page = client.get("/auth/login")
+    assert page.status_code == 200
+    match = re.search(r'name="csrf_token" value="([^"]+)"', page.text)
+    assert match, "login form is missing csrf_token"
+    return match.group(1)
 
 
 def seed_key(plaintext: str, scope: str = "write"):

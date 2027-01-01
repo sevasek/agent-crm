@@ -1,7 +1,7 @@
-from app.services.auth import generate_csrf_token
 from app.services.catalog import create_service
 from app.services.deals import create_deal
 from app.services.partners import create_partner
+from tests.conftest import login_form_token
 
 
 def _assert_skip_and_main(html):
@@ -45,7 +45,7 @@ def test_login_error_is_announced(client):
         data={
             "email": "nobody@example.com",
             "password": "wrong-password",
-            "csrf_token": generate_csrf_token(client.cookies.get("session")),
+            "csrf_token": login_form_token(client),
         },
     )
     assert resp.status_code == 400

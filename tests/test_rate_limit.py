@@ -189,7 +189,8 @@ def test_authenticated_rest_bucket_is_larger_than_unauth(client):
 
 
 def test_login_succeeds_after_failed_attempts(client):
-    from app.services.auth import create_user, generate_csrf_token
+    from app.services.auth import create_user
+    from tests.conftest import login_form_token
 
     create_user("op@example.com", "Op", "correct-horse")
     for _ in range(5):
@@ -198,7 +199,7 @@ def test_login_succeeds_after_failed_attempts(client):
             data={
                 "email": "op@example.com",
                 "password": "wrong-password",
-                "csrf_token": generate_csrf_token(client.cookies.get("session")),
+                "csrf_token": login_form_token(client),
             },
         )
         assert resp.status_code == 400
@@ -208,7 +209,7 @@ def test_login_succeeds_after_failed_attempts(client):
         data={
             "email": "op@example.com",
             "password": "correct-horse",
-            "csrf_token": generate_csrf_token(client.cookies.get("session")),
+            "csrf_token": login_form_token(client),
         },
         follow_redirects=False,
     )
@@ -217,7 +218,8 @@ def test_login_succeeds_after_failed_attempts(client):
 
 
 def test_sixth_failed_login_is_429(client):
-    from app.services.auth import create_user, generate_csrf_token
+    from app.services.auth import create_user
+    from tests.conftest import login_form_token
 
     create_user("op@example.com", "Op", "correct-horse")
     for _ in range(5):
@@ -226,7 +228,7 @@ def test_sixth_failed_login_is_429(client):
             data={
                 "email": "op@example.com",
                 "password": "wrong-password",
-                "csrf_token": generate_csrf_token(client.cookies.get("session")),
+                "csrf_token": login_form_token(client),
             },
         )
         assert resp.status_code == 400
@@ -235,7 +237,7 @@ def test_sixth_failed_login_is_429(client):
         data={
             "email": "op@example.com",
             "password": "wrong-password",
-            "csrf_token": generate_csrf_token(client.cookies.get("session")),
+            "csrf_token": login_form_token(client),
         },
     )
     assert blocked.status_code == 429

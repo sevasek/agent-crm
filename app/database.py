@@ -1,3 +1,4 @@
+import hashlib
 import sqlite3
 import os
 import secrets
@@ -74,24 +75,53 @@ def get_db(timeout=None):
         conn.close()
 
 
+def _nonempty_file_mark(path):
+    """Inode, size and content hash, or None if the file is missing or empty."""
+    try:
+        info = os.stat(path)
+    except FileNotFoundError:
+        return None
+    if not info.st_size:
+        return None
+    digest = hashlib.sha256()
+    try:
+        with open(path, "rb") as fh:
+            for chunk in iter(lambda: fh.read(1024 * 1024), b""):
+                digest.update(chunk)
+    except FileNotFoundError:
+        return None
+    return f"{info.st_ino}.{info.st_size}.{digest.hexdigest()}"
+
+
+_STAMP_CONFIRM_READS = 20
+
+
+def _stamp_marks():
+    db_path = get_db_path()
+    return (_nonempty_file_mark(db_path), _nonempty_file_mark(db_path + "-wal"))
+
+
 def change_stamp() -> str:
     """Text that is different after any commit, by this process or another.
 
-    It reads the time and size of the database file and its write-ahead log,
-    and runs no query. `PRAGMA data_version` only compares reads on one
-    connection, and get_db() opens a new one each time. An empty log is left
-    out: a read creates and removes one. The text may also differ when nothing
+    It hashes the database file and its write-ahead log, and runs no query.
+    `PRAGMA data_version` only compares reads on one connection, and get_db()
+    opens a new one each time. Time and size are not enough: a commit can
+    rewrite pages in place, so the file size stays the same, and some
+    filesystems keep the same mtime for a few milliseconds. The two files are
+    read twice, and read again if they changed. An unconfirmed pair is never
+    returned: if the files keep changing through the retry budget, the stamp
+    is a fresh value so live refresh looks again. An empty log is left out: a
+    read creates and removes one. The text may also differ when nothing
     changed, so a caller must treat a difference as "look again".
     """
-    parts = []
-    for path in (get_db_path(), get_db_path() + "-wal"):
-        try:
-            info = os.stat(path)
-        except FileNotFoundError:
-            continue
-        if info.st_size:
-            parts.append(f"{info.st_ino}.{info.st_mtime_ns}.{info.st_size}")
-    return "-".join(parts)
+    marks = _stamp_marks()
+    for _ in range(_STAMP_CONFIRM_READS):
+        again = _stamp_marks()
+        if again == marks:
+            return "-".join(mark for mark in marks if mark)
+        marks = again
+    return "unstable." + secrets.token_hex(16)
 
 
 def row_to_dict(row):

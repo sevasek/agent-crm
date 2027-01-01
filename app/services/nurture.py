@@ -5,7 +5,11 @@ flagged ``triggers_nurture``, this POSTs the partner to whatever tool you
 point NURTURE_WEBHOOK_URL at (a mailing-list tool, an automation platform,
 an agent) and logs the outcome. Stage entry does not post a lead email.
 The lead-contact fallback, when ``partner_id`` is null, is the mark-lost
-path, which passes the deal row. Unset URL = no-op (no timeline activity).
+path, which passes the deal row. The list slug and email are checked before
+the URL. A missing or invalid nurture list slug, or a missing email, is
+still a failure and is logged even when NURTURE_WEBHOOK_URL is unset. An
+unset URL is skipped, with no timeline activity, only after those checks
+pass.
 """
 import logging
 import os
@@ -30,10 +34,11 @@ def enroll_partner_in_nurture(partner: dict, service: dict, deal_id: int = None,
                               deal: dict = None, lost_reason: str = None) -> tuple[str, str]:
     """POST the partner (or lead contact) to NURTURE_WEBHOOK_URL.
 
-    Returns ``(SENT, message)`` on 2xx, ``(SKIPPED, message)`` when the URL
-    is unset (callers must not write a timeline activity), or
-    ``(FAILED, message)`` on missing/invalid list slug, missing email, or
-    network / non-2xx errors.
+    Returns ``(SENT, message)`` on 2xx. Missing or invalid list slug, or a
+    missing email, returns ``(FAILED, message)`` even when the URL is unset;
+    callers log that failure. ``(SKIPPED, message)`` is returned only when
+    those checks pass and the URL is unset (callers must not write a
+    timeline activity). Network / non-2xx errors return ``(FAILED, message)``.
 
     Never raises: this is a network boundary, so an outage must not block
     a stage change.

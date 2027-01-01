@@ -475,8 +475,9 @@ not run drip sequences.
 that is not already won) POSTs `{deal_id, stage, partner_id, partner_name,
 partner_email, service_id, service_name, service_slug, value_estimate, offer}`
 to `DEAL_WON_WEBHOOK_URL` (Bearer `DEAL_WON_WEBHOOK_TOKEN` if set). An unset
-URL or a network failure is logged as a system activity and the stage change
-still succeeds. Invoice status is not written back into the CRM.
+`DEAL_WON_WEBHOOK_URL` writes no timeline note. A network failure is logged
+as a system activity and the stage change still succeeds. Invoice status is
+not written back into the CRM.
 
 ### `stage_automations` and `stage_automation_actions`
 
@@ -713,9 +714,11 @@ Authorization: Bearer {NURTURE_WEBHOOK_TOKEN}      (only if set)
 ```
 
 The CRM does not run drip sequences. Point the webhook at a mailing tool, an
-automation platform or an agent. An unset `NURTURE_WEBHOOK_URL` is a silent
-no-op (no timeline note). Missing or invalid `nurture_list_slug`, a partner
-with no email, a network failure, or a non-2xx response is logged as a
+automation platform or an agent. The list slug and email are checked before
+the URL. A missing or invalid `nurture_list_slug`, or a partner with no
+email, is logged as a `system` activity even when `NURTURE_WEBHOOK_URL` is
+unset. An unset URL is skipped, with no timeline note, only after those
+checks pass. A network failure or a non-2xx response is logged as a
 `system` activity and never blocks the stage change. This stage-change path
 posts the opportunity's partner. It does not post a lead email when
 `partner_id` is null. That lead-contact fallback is the mark-lost path,

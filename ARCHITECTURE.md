@@ -104,9 +104,10 @@ Existing exceptions are tracked in #223: `services/deal_tags.py` imports from
   asks for the page again every 20 seconds, with the version it shows, and
   `live_version` in `admin.py` answers 204 while that is current. The version is a
   hash of the contents of the database file and its write-ahead log
-  (`change_stamp` in `database.py`), which sees a commit from any process and
-  runs no query, with the session, the date and the hour. It is read before the
-  page's data, never after. Every full answer renews the page's form tokens, so a
+  (`change_stamp` in `database.py`). Those files are read twice and read again
+  if they changed, so a checkpoint during the read still yields a new stamp
+  after a commit. The stamp runs no query, and is combined with the session,
+  the date and the hour. It is read before the page's data, never after. Every full answer renews the page's form tokens, so a
   page left open can still save. Only children that differ from what the server
   last sent are replaced. That waits during a drag, a press, an open menu, a text
   selection or while a field has the focus, but the checks go on, and after three

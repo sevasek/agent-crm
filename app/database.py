@@ -93,6 +93,11 @@ def _nonempty_file_mark(path):
     return f"{info.st_ino}.{info.st_size}.{digest.hexdigest()}"
 
 
+def _stamp_marks():
+    db_path = get_db_path()
+    return (_nonempty_file_mark(db_path), _nonempty_file_mark(db_path + "-wal"))
+
+
 def change_stamp() -> str:
     """Text that is different after any commit, by this process or another.
 
@@ -100,16 +105,19 @@ def change_stamp() -> str:
     `PRAGMA data_version` only compares reads on one connection, and get_db()
     opens a new one each time. Time and size are not enough: a commit can
     rewrite pages in place, so the file size stays the same, and some
-    filesystems keep the same mtime for a few milliseconds. An empty log is
+    filesystems keep the same mtime for a few milliseconds. The two files are
+    read twice, and read again if they changed, so a checkpoint between the
+    reads cannot return the stamp from before the commit. An empty log is
     left out: a read creates and removes one. The text may also differ when
     nothing changed, so a caller must treat a difference as "look again".
     """
-    parts = []
-    for path in (get_db_path(), get_db_path() + "-wal"):
-        mark = _nonempty_file_mark(path)
-        if mark:
-            parts.append(mark)
-    return "-".join(parts)
+    marks = _stamp_marks()
+    for _ in range(20):
+        again = _stamp_marks()
+        if again == marks:
+            return "-".join(mark for mark in marks if mark)
+        marks = again
+    return "-".join(mark for mark in marks if mark)
 
 
 def row_to_dict(row):

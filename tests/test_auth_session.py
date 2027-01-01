@@ -3,6 +3,7 @@ from itsdangerous import SignatureExpired, URLSafeSerializer
 
 from app.routers.auth import SESSION_MAX_AGE, SECRET_KEY, cookie_signer
 from app.services.auth import create_user
+from tests.conftest import login_form_token
 
 
 def test_timed_session_cookie_is_accepted(logged_in_client):
@@ -59,10 +60,10 @@ def _set_cookie_headers(resp):
 
 
 def test_local_login_sets_unprefixed_session_cookie(client):
-    from app.services.auth import create_user, generate_csrf_token
+    from app.services.auth import create_user
 
     create_user("cookie@example.com", "Cookie", "password123")
-    csrf = generate_csrf_token()
+    csrf = login_form_token(client)
     resp = client.post("/auth/login", data={
         "email": "cookie@example.com", "password": "password123", "csrf_token": csrf,
     }, follow_redirects=False)
@@ -82,11 +83,11 @@ def test_secure_login_sets_host_prefixed_session_cookie(db, monkeypatch):
     from fastapi.testclient import TestClient
 
     from app.main import create_app
-    from app.services.auth import create_user, generate_csrf_token
+    from app.services.auth import create_user
 
     create_user("hostcookie@example.com", "Host", "password123")
     with TestClient(create_app(), base_url="https://crm.example.com") as c:
-        csrf = generate_csrf_token()
+        csrf = login_form_token(c)
         resp = c.post("/auth/login", data={
             "email": "hostcookie@example.com", "password": "password123",
             "csrf_token": csrf,
@@ -102,6 +103,44 @@ def test_secure_login_sets_host_prefixed_session_cookie(db, monkeypatch):
     assert flags.get("path") == "/"
     assert "domain" not in flags
     assert not any(h.startswith("session=") for h in cookies)
+
+
+def test_https_base_url_forces_secure_cookies_when_flag_is_false(db, monkeypatch):
+    monkeypatch.setenv("SECURE_COOKIES", "false")
+    monkeypatch.setenv("BASE_URL", "https://crm.example.com")
+    from fastapi.testclient import TestClient
+
+    from app.main import create_app
+    from app.services.auth import create_user, should_use_secure_cookies
+
+    assert should_use_secure_cookies() is True
+    create_user("forced@example.com", "Forced", "password123")
+    with TestClient(create_app(), base_url="https://crm.example.com") as c:
+        page = c.get("/auth/login")
+        nonce = [h for h in page.headers.get_list("set-cookie") if h.startswith("__Host-login-csrf=")]
+        assert nonce
+        assert "secure" in nonce[-1].lower()
+        csrf = login_form_token(c)
+        resp = c.post("/auth/login", data={
+            "email": "forced@example.com", "password": "password123",
+            "csrf_token": csrf,
+        }, follow_redirects=False)
+    cookies = _set_cookie_headers(resp)
+    host = [h for h in cookies if h.startswith("__Host-session=")]
+    assert host
+    flags = _cookie_flags(host[-1])
+    assert flags.get("secure") is True
+    assert not any(h.startswith("session=") for h in cookies)
+
+
+def test_http_base_url_keeps_secure_cookies_flag_override(monkeypatch):
+    from app.services.auth import should_use_secure_cookies
+
+    monkeypatch.setenv("SECURE_COOKIES", "false")
+    monkeypatch.setenv("BASE_URL", "http://localhost:8000")
+    assert should_use_secure_cookies() is False
+    monkeypatch.setenv("SECURE_COOKIES", "true")
+    assert should_use_secure_cookies() is True
 
 
 def test_secure_logout_clears_host_prefixed_cookie(db, monkeypatch):
@@ -130,17 +169,15 @@ def test_secure_logout_clears_host_prefixed_cookie(db, monkeypatch):
 
 
 def test_login_empty_email_or_password_is_html_error_not_422(client):
-    from app.services.auth import generate_csrf_token
-
     empty_email = client.post("/auth/login", data={
-        "email": "", "password": "password123", "csrf_token": generate_csrf_token(),
+        "email": "", "password": "password123", "csrf_token": login_form_token(client),
     })
     assert empty_email.status_code == 400
     assert "text/html" in empty_email.headers.get("content-type", "")
     assert "Invalid email or password" in empty_email.text
 
     empty_password = client.post("/auth/login", data={
-        "email": "test@example.com", "password": "", "csrf_token": generate_csrf_token(),
+        "email": "test@example.com", "password": "", "csrf_token": login_form_token(client),
     })
     assert empty_password.status_code == 400
     assert "text/html" in empty_password.headers.get("content-type", "")
@@ -214,34 +251,28 @@ def test_fresh_databases_get_distinct_install_ids(tmp_path, monkeypatch):
     "evil.example",
 ])
 def test_login_rejects_unsafe_return_to(client, next_url):
-    from app.services.auth import generate_csrf_token
-
     create_user("next@example.com", "Next", "password123")
     page = client.get("/auth/login", params={"next": next_url})
     assert 'name="next"' not in page.text
     resp = client.post("/auth/login", data={
         "email": "next@example.com", "password": "password123",
-        "csrf_token": generate_csrf_token(), "next": next_url,
+        "csrf_token": login_form_token(client), "next": next_url,
     }, follow_redirects=False)
     assert resp.status_code == 303
     assert resp.headers["location"] == "/today"
 
 
 def test_login_keeps_encoded_query_in_return_to(client):
-    from app.services.auth import generate_csrf_token
-
     create_user("next2@example.com", "Next", "password123")
     next_url = "/crm/pipeline?redirect_uri=https%3A%2F%2Fgrok.com%2Fcb&state=a%5Cb"
     resp = client.post("/auth/login", data={
         "email": "next2@example.com", "password": "password123",
-        "csrf_token": generate_csrf_token(), "next": next_url,
+        "csrf_token": login_form_token(client), "next": next_url,
     }, follow_redirects=False)
     assert resp.headers["location"] == next_url
 
 
 def test_deep_link_returns_to_same_url_after_login(client):
-    from app.services.auth import generate_csrf_token
-
     create_user("deep@example.com", "Deep", "password123")
     deep_link = "/crm/pipeline?view=list&q=a%20b"
     resp = client.get(deep_link, follow_redirects=False)
@@ -251,7 +282,7 @@ def test_deep_link_returns_to_same_url_after_login(client):
     assert 'name="next"' in client.get(login_url).text
     resp = client.post("/auth/login", data={
         "email": "deep@example.com", "password": "password123",
-        "csrf_token": generate_csrf_token(), "next": deep_link,
+        "csrf_token": login_form_token(client), "next": deep_link,
     }, follow_redirects=False)
     assert resp.headers["location"] == deep_link
 

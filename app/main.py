@@ -50,9 +50,9 @@ def _low_disk_space() -> bool:
 def _production_intent() -> bool:
     """True when Secure cookies would be on, or BASE_URL is https.
 
-    `should_use_secure_cookies()` already treats unset SECURE_COOKIES +
-    https BASE_URL as production. The extra BASE_URL check covers
-    SECURE_COOKIES=false with an https BASE_URL so /docs still stays off.
+    `should_use_secure_cookies()` is true whenever BASE_URL is https, even
+    if SECURE_COOKIES=false. The extra BASE_URL check is redundant after
+    that, and kept so production intent stays obvious.
     """
     return should_use_secure_cookies() or os.getenv("BASE_URL", "").startswith("https://")
 
@@ -285,6 +285,13 @@ def create_app() -> FastAPI:
         # makes that a cheap 304.
         if request.url.path.startswith("/static/"):
             response.headers["Cache-Control"] = "no-cache"
+        elif (
+            request.cookies.get(session_cookie_name())
+            and response.headers.get("content-type", "").startswith("text/html")
+        ):
+            # Logged-in pages carry contact and deal data. no-store keeps a
+            # shared browser or intermediary from retaining that HTML.
+            response.headers["Cache-Control"] = "no-store"
         response.headers["Content-Security-Policy"] = CONTENT_SECURITY_POLICY
         if _production_intent():
             response.headers["Strict-Transport-Security"] = HSTS_HEADER

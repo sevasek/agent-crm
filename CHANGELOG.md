@@ -136,7 +136,9 @@ as `vX.Y.Z` and `latest`, as documented in the README.
 - Documentation and comments now match the lead and opportunity model: delete
   through the API, lead ingest identity and matching, conversion, follow-ups
   on leads, tags and campaigns on deal records, archived campaign status,
-  and the current release version.
+  and the current release version. Nurture skips silently when
+  `NURTURE_WEBHOOK_URL` is unset, including when the service has no list
+  slug or the partner has no email.
 - Checks and releases run locally; the GitHub Actions workflows and Dependabot
   updates are gone. `scripts/ci.sh` now includes the Trivy scan and skips checks
   whose inputs did not change (`--all` runs everything). Publish an image with

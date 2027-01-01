@@ -103,7 +103,7 @@ The catalogue. Operator-defined and empty on a fresh install.
 | `name` | TEXT NOT NULL | |
 | `slug` | TEXT UNIQUE NOT NULL | |
 | `description` | TEXT | |
-| `nurture_list_slug` | TEXT | Sent as `list_slug` in the nurture webhook when a deal for this service enters a nurture stage. Nullable. A service without one does not skip quietly: `enroll_partner_in_nurture` returns `FAILED`, and the caller logs a failure activity. |
+| `nurture_list_slug` | TEXT | Sent as `list_slug` in the nurture webhook when a deal for this service enters a nurture stage. Nullable. When `NURTURE_WEBHOOK_URL` is set, a service without one does not skip quietly: `enroll_partner_in_nurture` returns `FAILED`, and the caller logs a failure activity. When the URL is unset, the hand-off skips and nothing is logged, including when the service has no list. |
 | `active` | INTEGER NOT NULL DEFAULT 1 | Inactive services drop out of pickers but keep their history. |
 | `created_at` | TEXT | |
 
@@ -126,11 +126,11 @@ opportunity needs both.
 | `next_action` | TEXT | What to do next. |
 | `next_action_date` | TEXT | ISO date. Drives due and overdue flags on leads and opportunities. The daily follow-up check logs due opportunities only. |
 | `created_at`, `updated_at` | TEXT | |
-| `closed_at` | TEXT | Set when an opportunity enters `is_won`, or when any deal record is first marked lost. Cleared on restore. Left unchanged when `mark_lost` only changes the lost reason. |
+| `closed_at` | TEXT | Set when an opportunity enters `is_won`, or when any deal record is first marked lost. Cleared on restore, except that restoring a won opportunity that was marked lost sets `closed_at` again. Left unchanged when `mark_lost` only changes the lost reason. |
 | `offer_id` | INTEGER | FK to `offers(id)`. Defaults to the default offer on create. |
 | `owner_key` | TEXT | Owner slug. |
 | `external_ref` | TEXT | Caller's own id, for example from a source system. A value that is a `campaign:` tag slug is copied onto a tag the first time `deal_tags` is created; the ref itself is left unchanged. |
-| `parent_deal_id` | INTEGER | FK to `deals(id)`. Follow-on opportunity only (not a lead). Same partner required; cycles rejected at the service layer. |
+| `parent_deal_id` | INTEGER | FK to `deals(id)`. Follow-on opportunity only (not a lead). The parent must be an opportunity. Same partner required; cycles rejected at the service layer. |
 | `name`, `contact_name`, `company_name` | TEXT | Lead contact / title. A linked partner does not fill these for scoring. |
 | `email`, `phone`, `website`, `title`, `address` | TEXT | Lead contact columns. |
 | `linkedin_url`, `x_url`, `instagram_url`, `facebook_url`, `youtube_url` | TEXT | Lead social URLs. |
@@ -190,9 +190,9 @@ Writes:
 
 - `POST /api/v1/deals` takes `tags` and sets them on the new row.
 - `PATCH /api/v1/deals/{id}` takes `tags` to replace the set (`[]` clears it). `add_tags` and `remove_tags` merge, and run after a replace when both are sent (`remove_tags` wins on overlap). Omitting all three leaves the set alone.
-- `PATCH /api/v1/deals/{id}` takes `service_id` or `service_slug` (not both) to move the deal onto an active service. If the current offer is tied to a different service, the call is rejected unless `offer_id` is an offer for the new service, or null to clear the offer. An offer with no service is kept when `offer_id` is omitted. The timeline gets `Service changed: {old slug} -> {new slug}`. Stage, tags, and next action are not changed unless those fields are also sent.
-- `POST /api/v1/deals/bulk-update` takes `add_tags` / `remove_tags` for the same selection it already uses (`deal_ids`, or `service_slug` plus optional stage and owner).
-- `POST /api/v1/deals/bulk-update` changes service for up to 50 open opportunities when `deal_ids` is passed with `set_service_id` or `set_service_slug` (not both), plus an optional `offer_id` under the same offer rule. `service_slug` only filters. A mismatch writes nothing; the batch is one transaction. Each deal whose service id changes gets the same timeline line.
+- `PATCH /api/v1/deals/{id}` takes `service_id` or `service_slug` (not both) to move an open opportunity onto an active service. A lead or a lost record is refused. If the current offer is tied to a different service, the call is rejected unless `offer_id` is an offer for the new service, or null to clear the offer. An offer with no service is kept when `offer_id` is omitted. The timeline gets `Service changed: {old slug} -> {new slug}`. Stage, tags, and next action are not changed unless those fields are also sent.
+- `POST /api/v1/deals/bulk-update` takes `add_tags` / `remove_tags` for the same selection it already uses (`deal_ids`, or `service_slug` plus optional stage and owner). Won opportunities are skipped unless the stage filter is a won stage.
+- `POST /api/v1/deals/bulk-update` changes service for up to 50 open opportunities when `deal_ids` is passed with `set_service_id` or `set_service_slug` (not both), plus an optional `offer_id` under the same offer rule. `service_slug` only filters. A mismatch writes nothing; the batch is one transaction. Each deal whose service id changes gets the same timeline line. Won opportunities are skipped unless the stage filter is a won stage.
 - Lead ingest (`POST /api/v1/leads`) takes an optional `tags` array. A re-run merges those tags onto the open lead or opportunity. Leaving `tags` off the payload leaves the existing set alone. Entries that are not valid slugs are dropped so one bad label cannot fail the lead.
 
 ### `tags`
@@ -272,7 +272,7 @@ Operator configuration, seeded once like pipeline stages.
 | `name` | TEXT UNIQUE NOT NULL | |
 | `triggers_nurture` | INTEGER NOT NULL DEFAULT 0 | `mark_lost` with this reason posts the nurture webhook. A later reason change does not post it again. |
 | `is_disqualification` | INTEGER NOT NULL DEFAULT 0 | Deals lost with this reason are reported as disqualified. The flag is read when outcome is derived, so changing it changes those deals' outcome without rewriting them. |
-| `active` | INTEGER NOT NULL DEFAULT 1 | Inactive reasons stay on old records but leave pickers. |
+| `active` | INTEGER NOT NULL DEFAULT 1 | Inactive reasons stay on old records but leave pickers. A newly chosen reason must be active, except "Lost stage (migrated)" and the reason already on the record. |
 | `created_at`, `updated_at` | TEXT | |
 
 Seed names: "Not a fit", "No budget", "Not now" (`triggers_nurture = 1`),
@@ -347,9 +347,13 @@ has a larger blast radius).
 Default stages: `new` (default) → `contacted` → `qualified` (call-queue pool) →
 `nurture` (triggers nurture) → `proposal` → `won` / `lost`.
 
-`nurture` is a branch, not a forced step. `set_deal_stage` accepts a move to any
-configured stage, because one operator moving their own deals does not need a
-transition table. Call outcomes resolve their target by role (`is_won`,
+`nurture` is a branch, not a forced step. On an open opportunity,
+`set_deal_stage` accepts a move to any configured stage, because one operator
+moving their own deals does not need a transition table. A lead or a lost
+record is refused. A won opportunity can still move. The API refuses a call
+outcome on a lead or a lost record. The web call form still logs No answer on
+a lost opportunity and leaves the stage unchanged; every other outcome on a
+lost deal is refused. Call outcomes resolve their target by role (`is_won`,
 `is_lost`, `triggers_nurture`), so renaming those stages or moving the role to
 another stage keeps working. `meeting_scheduled` targets the literal key
 `proposal`; if that stage is gone, the outcome is logged and says the stage was
@@ -438,7 +442,7 @@ project manager: a title, a brief, an owner and a status tied to a deal.
 | Column | Type | Notes |
 |---|---|---|
 | `id` | INTEGER PK | |
-| `deal_id` | INTEGER NOT NULL | FK to `deals(id)`. |
+| `deal_id` | INTEGER NOT NULL | FK to `deals(id)`. A new task is refused on a lost record. Retrying an open task with the same title and owner still returns that task. A won opportunity can still get a task. |
 | `partner_id` | INTEGER | FK to `partners(id)`. Null when the deal record is a lead without a partner. |
 | `title` | TEXT NOT NULL | |
 | `brief` | TEXT | |
@@ -467,9 +471,13 @@ role, or marking it lost with a reason that has `triggers_nurture`, POSTs
 `{email, name, list_slug, partner_id, deal_id}` to `NURTURE_WEBHOOK_URL`
 (Bearer `NURTURE_WEBHOOK_TOKEN` if set). When fired from mark-lost, the payload
 also has `type` and `lost_reason`. `partner_id` may be null; `email` and `name`
-then come from the lead. `list_slug` is the service's `nurture_list_slug`. A
-lead with no service logs a failure activity and does not POST. The CRM does
-not run drip sequences.
+then come from the lead. If the partner has no email, the deal email is used.
+`list_slug` is the service's `nurture_list_slug`. A lead with no service logs
+a failure activity and does not POST, including when `NURTURE_WEBHOOK_URL` is
+unset. When the URL is unset, nurture otherwise skips silently, with no
+timeline note, including when the service has no list slug or the partner has
+no email. When the URL is set, a missing or invalid list slug, or a missing
+email, is logged as a failure. The CRM does not run drip sequences.
 
 **Deal won.** Moving a deal into a stage with the `is_won` role (from a stage
 that is not already won) POSTs `{deal_id, stage, partner_id, partner_name,
@@ -703,9 +711,9 @@ is no longer what the page showed, or if the record is no longer open (lost, mer
 
 ## Nurture hand-off
 
-When `set_deal_stage` moves a deal **into** a stage with `triggers_nurture`,
+When `set_deal_stage` moves an opportunity **into** a stage with `triggers_nurture`,
 `app/services/nurture.py::enroll_partner_in_nurture` POSTs to
-`NURTURE_WEBHOOK_URL`:
+`NURTURE_WEBHOOK_URL`. A lead or a lost record cannot make that move.
 
 ```
 POST {NURTURE_WEBHOOK_URL}
@@ -714,16 +722,15 @@ Authorization: Bearer {NURTURE_WEBHOOK_TOKEN}      (only if set)
 ```
 
 The CRM does not run drip sequences. Point the webhook at a mailing tool, an
-automation platform or an agent. The list slug and email are checked before
-the URL. A missing or invalid `nurture_list_slug`, or a partner with no
-email, is logged as a `system` activity even when `NURTURE_WEBHOOK_URL` is
-unset. An unset URL is skipped, with no timeline note, only after those
-checks pass. A network failure or a non-2xx response is logged as a
-`system` activity and never blocks the stage change. This stage-change path
-posts the opportunity's partner. It does not post a lead email when
-`partner_id` is null. That lead-contact fallback is the mark-lost path,
-described under Outbound webhooks. Leaving the stage does not undo anything
-on the receiving side.
+automation platform or an agent. When `NURTURE_WEBHOOK_URL` is unset, nurture
+skips silently, with no timeline note, including when the service has no list
+slug or the partner has no email. When the URL is set, a missing or invalid
+`nurture_list_slug`, a missing email, a network failure, or a non-2xx response
+is logged as a `system` activity and never blocks the stage change. This
+stage-change path posts the opportunity's partner. If the partner has no
+email, the deal email is used. The lead-contact fallback, when `partner_id`
+is null, is the mark-lost path, described under Outbound webhooks. Leaving
+the stage does not undo anything on the receiving side.
 
 ## Deal-won invoice hand-off
 
@@ -788,13 +795,16 @@ Per item (`app/services/leads.py::ingest_lead`):
 3. **Lead (default):** match an open lead or opportunity on the deal record's
    own contact columns (email; phone + name; website + name). An opportunity
    whose contact lives only on the partner is not a strong ingest match. A
-   strong match fill-empties that record. Weak-key-only matches create a new
-   lead. The partners table is unchanged. If there is no strong match and
-   exactly one partner has that email, the new lead stores that `partner_id`.
+   strong match fill-empties that record. If that fill-empty write is refused
+   on an opportunity, the item is `invalid` and the other empty fields are
+   left alone. Weak-key-only matches create a new lead. The partners table is
+   unchanged. If there is no strong match and exactly one partner has that
+   email, the new lead stores that `partner_id`.
 4. **Opportunity (`type=opportunity`):** the previous path. Match or create a
    partner, then create or fill-empty an open opportunity for that partner
    and service (`created`, `existing_partner_new_deal`,
-   `duplicate_open_deal`).
+   `duplicate_open_deal`). If that fill-empty write is refused, the item is
+   `invalid` and the other empty fields are left alone.
 
 **Duplicate open deals and card titles.** Opportunity ingest, client import,
 lead convert and `POST /api/v1/deals` share one check: does this partner already
@@ -820,6 +830,8 @@ The New deal form does not run this check.
 creates a partner and an opportunity. `--type lead` is opt-in.
 
 Re-runs fill empty fields and never overwrite values an operator edited.
+If an opportunity fill-empty write is refused, the item is `invalid` and the
+other empty fields are left alone.
 Allowed keys include the previous contact fields plus `type`,
 `probability`, `priority` and `expected_close`. `tags`, when present, is
 an array of slugs merged onto the deal record.

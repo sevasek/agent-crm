@@ -1035,10 +1035,11 @@ def set_deal_stage(deal_id: int, new_stage: str, position=None) -> bool:
 
 def _change_stage(deal_id: int, new_stage: str, position=None, *,
                   lost_reason=LOST_STAGE_REASON, note=""):
-    """Move a deal to a new stage. Fires nurture enrollment when the target
-    stage has `triggers_nurture` set (not on every save), fires the deal-won
-    webhook when entering `is_won` from a non-won stage, sets `closed_at`
-    when it has `is_won` or `is_lost` set, and logs the transition.
+    """Move an open opportunity to a new stage. A lead or a lost record is
+    refused. Won opportunities can still move. Fires nurture enrollment when
+    the target stage has `triggers_nurture` set (not on every save), fires
+    the deal-won webhook when entering `is_won` from a non-won stage, sets
+    `closed_at` when it has `is_won` or `is_lost` set, and logs the transition.
 
     `position` is an optional 0-based index in the destination column. A
     same-stage call with a position only reorders the board (no activity,

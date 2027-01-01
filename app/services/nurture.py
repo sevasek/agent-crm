@@ -3,13 +3,12 @@
 The CRM does not run drip sequences. When an opportunity enters a stage
 flagged ``triggers_nurture``, this POSTs the partner to whatever tool you
 point NURTURE_WEBHOOK_URL at (a mailing-list tool, an automation platform,
-an agent) and logs the outcome. Stage entry does not post a lead email.
-The lead-contact fallback, when ``partner_id`` is null, is the mark-lost
-path, which passes the deal row. The list slug and email are checked before
-the URL. A missing or invalid nurture list slug, or a missing email, is
-still a failure and is logged even when NURTURE_WEBHOOK_URL is unset. An
-unset URL is skipped, with no timeline activity, only after those checks
-pass.
+an agent) and logs the outcome. Stage entry passes the deal, so a partner
+with no email can use the deal email. The lead-contact fallback, when
+``partner_id`` is null, is the mark-lost path, which passes the deal row.
+When NURTURE_WEBHOOK_URL is unset, the hand-off is skipped with no timeline
+activity, including when the service has no list slug or the partner has
+no email. The list slug and email are checked only when the URL is set.
 """
 import logging
 import os
@@ -34,11 +33,13 @@ def enroll_partner_in_nurture(partner: dict, service: dict, deal_id: int = None,
                               deal: dict = None, lost_reason: str = None) -> tuple[str, str]:
     """POST the partner (or lead contact) to NURTURE_WEBHOOK_URL.
 
-    Returns ``(SENT, message)`` on 2xx. Missing or invalid list slug, or a
-    missing email, returns ``(FAILED, message)`` even when the URL is unset;
-    callers log that failure. ``(SKIPPED, message)`` is returned only when
-    those checks pass and the URL is unset (callers must not write a
-    timeline activity). Network / non-2xx errors return ``(FAILED, message)``.
+    Returns ``(SENT, message)`` on 2xx, or ``(SKIPPED, message)`` when the
+    URL is unset (callers must not write a timeline activity). The unset
+    URL skips before the list and email checks, including when the service
+    has no list slug or the partner has no email. When the URL is set,
+    missing or invalid list slug, or a missing email, returns
+    ``(FAILED, message)`` and callers log that failure. Network / non-2xx
+    errors also return ``(FAILED, message)``.
 
     Never raises: this is a network boundary, so an outage must not block
     a stage change.

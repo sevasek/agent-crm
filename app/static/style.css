@@ -784,7 +784,7 @@ code { background: var(--structure); padding: 0.1rem 0.4rem; border-radius: 3px;
    grow with the browser's text size, so large text counts as a small screen. */
 @media (min-width: 20rem) and (max-width: 44rem) and (min-height: 36.75rem), (min-width: 22rem) and (max-width: 44rem) and (min-height: 34.5rem) {
     .call-view-outcome-form {
-        position: sticky; bottom: 0; z-index: 10; margin-inline: -1rem; padding: 0.6rem 1rem;
+        position: sticky; bottom: 0; z-index: 10; margin-inline: -1rem; padding: 0.45rem 1rem;
         background: var(--surface); border-top: 1px solid var(--control-border);
     }
     /* What gets the focus is not left behind it. Not for the bar's own fields:

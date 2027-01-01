@@ -1,10 +1,11 @@
 """Nurture hand-off via an optional outbound webhook.
 
-The CRM does not run drip sequences. When a deal enters a stage flagged
-``triggers_nurture``, this POSTs the partner (or the lead's email and name
-when ``partner_id`` is null) to whatever tool you point NURTURE_WEBHOOK_URL
-at (a mailing-list tool, an automation platform, an agent) and logs the
-outcome. Unset URL = no-op (no timeline activity).
+The CRM does not run drip sequences. When an opportunity enters a stage
+flagged ``triggers_nurture``, this POSTs the partner to whatever tool you
+point NURTURE_WEBHOOK_URL at (a mailing-list tool, an automation platform,
+an agent) and logs the outcome. Stage entry does not post a lead email.
+The lead-contact fallback, when ``partner_id`` is null, is the mark-lost
+path, which passes the deal row. Unset URL = no-op (no timeline activity).
 """
 import logging
 import os

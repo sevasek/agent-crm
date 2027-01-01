@@ -53,8 +53,10 @@ at a partner. Conversion is what requires a partner.
 sets `type = 'opportunity'` and `date_conversion`. It requires a service:
 the caller's `service_slug`, or the lead's `service_id`. The default
 `partner_action` is `auto`: it matches a partner from the lead's contact
-fields, or creates one. It does not use a `partner_id` already stored on
-the lead unless the caller passes `partner_action=link`. Convert copies
+fields, or creates one. Neither `auto` nor `link` reads a `partner_id`
+already stored on the lead. `partner_action=link` uses the caller-supplied
+`partner_id`. `link` with no `partner_id` is `partner_not_found`, even when
+the lead is already linked. Convert copies
 empty partner fields from the lead, sets `partner_id` and `service_id`,
 moves the record to the default stage, copies that partner onto the
 record's activities and tasks that had no partner, and logs
@@ -182,7 +184,7 @@ Labels on a deal record (a lead or an opportunity). A campaign link is the tag `
 | `deal_id` | INTEGER NOT NULL | FK to `deals(id)`. With `tag`, the primary key. |
 | `tag` | TEXT NOT NULL | Lowercase slug of letters, digits, hyphens and colons. Examples: `campaign:example-2026-09`, `clinic`, `referral`. At most 80 characters. |
 
-`GET /api/v1/deals/{id}` and the deals list always include `tags`, an empty list when the deal has none. The list accepts `tag` (one or more). A deal must carry every listed tag, and the filter combines with stage, owner, service and parent. `GET /api/v1/tags` returns each defined tag (see `tags`) with a `count` of deals.
+`GET /api/v1/deals/{id}` and the deals list always include `tags`, an empty list when the record has none. The list accepts `tag` (one or more). A deal record must carry every listed tag, and the filter combines with stage, owner, service and parent. `GET /api/v1/tags` returns each defined tag (see `tags`) with a `count` of open deal records, including leads.
 
 Writes:
 
@@ -195,7 +197,7 @@ Writes:
 
 ### `tags`
 
-The definition of each deal tag. Added in migration 16, which adds one row per distinct tag already in `deal_tags` and gives tags starting with `missing:` the `yellow` colour. Every write that puts a tag on a deal (forms, `apply_deal_tags`, lead ingest, the API, bulk updates) adds a blank row with `INSERT OR IGNORE`, so a tag is never rejected for lacking a definition. Renaming a campaign slug renames its `campaign:` row. Partner tags are not covered.
+The definition of each deal-record tag. Added in migration 16, which adds one row per distinct tag already in `deal_tags` and gives tags starting with `missing:` the `yellow` colour. Every write that puts a tag on a lead or an opportunity (forms, `apply_deal_tags`, lead ingest, the API, bulk updates) adds a blank row with `INSERT OR IGNORE`, so a tag is never rejected for lacking a definition. Renaming a campaign slug renames its `campaign:` row. Partner tags are not covered.
 
 | Column | Type | Notes |
 |---|---|---|
@@ -710,11 +712,13 @@ Authorization: Bearer {NURTURE_WEBHOOK_TOKEN}      (only if set)
 
 The CRM does not run drip sequences. Point the webhook at a mailing tool, an
 automation platform or an agent. An unset `NURTURE_WEBHOOK_URL` is a silent
-no-op (no timeline note). Missing or invalid `nurture_list_slug`, a missing
-email on the partner (or on the lead, when `partner_id` is null), a network
-failure, or a non-2xx response is logged as a `system` activity and never
-blocks the stage change. Leaving the stage does not undo anything on the
-receiving side.
+no-op (no timeline note). Missing or invalid `nurture_list_slug`, a partner
+with no email, a network failure, or a non-2xx response is logged as a
+`system` activity and never blocks the stage change. This stage-change path
+posts the opportunity's partner. It does not post a lead email when
+`partner_id` is null. That lead-contact fallback is the mark-lost path,
+described under Outbound webhooks. Leaving the stage does not undo anything
+on the receiving side.
 
 ## Deal-won invoice hand-off
 

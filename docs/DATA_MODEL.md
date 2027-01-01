@@ -103,7 +103,7 @@ The catalogue. Operator-defined and empty on a fresh install.
 | `name` | TEXT NOT NULL | |
 | `slug` | TEXT UNIQUE NOT NULL | |
 | `description` | TEXT | |
-| `nurture_list_slug` | TEXT | Sent as `list_slug` in the nurture webhook when a deal for this service enters a nurture stage. Nullable; a service without one skips the hand-off. |
+| `nurture_list_slug` | TEXT | Sent as `list_slug` in the nurture webhook when a deal for this service enters a nurture stage. Nullable. A service without one does not skip quietly: `enroll_partner_in_nurture` returns `FAILED`, and the caller logs a failure activity. |
 | `active` | INTEGER NOT NULL DEFAULT 1 | Inactive services drop out of pickers but keep their history. |
 | `created_at` | TEXT | |
 

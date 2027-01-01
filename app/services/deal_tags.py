@@ -354,8 +354,8 @@ def rename_tag(old, new, *, merge=False):
 
 
 def delete_tag(tag):
-    """Remove a tag from every deal and drop its definition. Returns
-    (number of deals it was removed from, error_code)."""
+    """Remove a tag from every lead and opportunity and drop its definition.
+    Returns (number of records it was removed from, error_code)."""
     slug = normalize_tag(tag) or ""
     if slug.startswith(CAMPAIGN_PREFIX):
         return 0, "campaign_tag"  # would empty the campaign; see rename_tag

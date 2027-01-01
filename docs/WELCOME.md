@@ -141,9 +141,9 @@ small, out of area) shows the deal as disqualified rather than lost.
 A tag is a short label on a deal or lead, such as `missing:bond` or
 `referral`. The Tags page lists every tag, with a description of what it
 means and an optional colour for its pill, so everyone (and any AI agent)
-spells it the same way. Typing a new tag on a deal adds it to the list
-on its own. You can rename a tag, merge two tags into one, or delete a
-tag from every deal.
+spells it the same way. Typing a new tag on a deal or lead adds it to the
+list on its own. You can rename a tag, merge two tags into one, or delete a
+tag from every lead and deal.
 
 ## ICP
 

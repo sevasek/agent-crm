@@ -152,7 +152,7 @@ Leads never appear in a pipeline stage column.
 
 ### `campaigns`
 
-The shared pitch for a planned outbound push: who it is for, which service or offer it leads to, the angle, and the opener. Lead-specific notes stay on the deal timeline. A new install has no campaigns. Rows appear when someone creates one, or when migration 13 backfills a row for each distinct `campaign:` tag already on a deal. Migration 12 is the disqualification flag on lost reasons.
+The shared pitch for a planned outbound push: who it is for, which service or offer it leads to, the angle, and the opener. Lead-specific notes stay on the deal timeline. A new install has no campaigns. Rows appear when someone creates one, or when migration 13 backfills a row for each distinct `campaign:` tag already on a lead or an opportunity. Migration 12 is the disqualification flag on lost reasons.
 
 Membership is the tag, not a `campaign_id` column. A lead or opportunity can be in more than one campaign, and the call queue, ingest, and deal list already filter on `campaign:<slug>`. A second id would be another list that can drift from those tags. The slug is the part after `campaign:`. Renaming the slug rewrites that tag on every linked deal record. A tag with no campaign row is just a tag until a campaign with that slug exists; creating the row links the records without a further write.
 
@@ -184,7 +184,7 @@ Labels on a deal record (a lead or an opportunity). A campaign link is the tag `
 | `deal_id` | INTEGER NOT NULL | FK to `deals(id)`. With `tag`, the primary key. |
 | `tag` | TEXT NOT NULL | Lowercase slug of letters, digits, hyphens and colons. Examples: `campaign:example-2026-09`, `clinic`, `referral`. At most 80 characters. |
 
-`GET /api/v1/deals/{id}` and the deals list always include `tags`, an empty list when the record has none. The list accepts `tag` (one or more). A deal record must carry every listed tag, and the filter combines with stage, owner, service and parent. `GET /api/v1/tags` returns each defined tag (see `tags`) with a `count` of open deal records, including leads.
+`GET /api/v1/deals/{id}` and the deals list always include `tags`, an empty list when the record has none. The list accepts `tag` (one or more). A deal record must carry every listed tag, and the filter combines with stage, owner, service and parent. `GET /api/v1/tags` returns each defined tag (see `tags`) with a `count` of deal records that have `active = 1`, including leads and won opportunities.
 
 Writes:
 
@@ -206,7 +206,7 @@ The definition of each deal-record tag. Added in migration 16, which adds one ro
 | `color` | TEXT | A palette slot name (`blue`, `orange`, `aqua`, `yellow`, `magenta`, `violet`), or null for the neutral pill. |
 | `created_at`, `updated_at` | TEXT | ISO timestamps. |
 
-Renaming a tag (Settings → Tags) rewrites `deal_tags`. Renaming onto an existing tag merges: a deal with both keeps one row, and the target keeps its description and colour. Deleting a tag removes it from every deal.
+Renaming a tag (Settings → Tags) rewrites `deal_tags` on every matching lead and opportunity. Renaming onto an existing tag merges: a deal record with both keeps one row, and the target keeps its description and colour. Deleting a tag removes it from every lead and opportunity.
 
 ### `deal_fields`
 
@@ -771,8 +771,10 @@ Per item (`app/services/leads.py::ingest_lead`):
 1. `service_slug` must exist when a service is required, else `invalid_service`.
 2. Identity depends on the path. Do not treat `contact_name` as an identity key.
    - **Lead ingest:** a `name` or `company_name`, and at least one of
-     `company_name`, email, phone, website or LinkedIn. A name-only item and
-     an email-only item are `invalid`.
+     `company_name`, email, phone, website or LinkedIn. When `is_company`
+     is true, `name` is copied onto `company_name`, so a name-only item
+     with `is_company` true can create a lead. A name-only item with
+     `is_company` not true, and an email-only item, are `invalid`.
    - **Opportunity ingest (`type=opportunity`):** a name, a valid
      `service_slug`, and email, phone, website or company. LinkedIn is not
      an opportunity identity key.

@@ -5,7 +5,7 @@ from urllib.parse import urlsplit, urlunsplit
 
 from app.database import get_db
 from app.services.activities import insert_activity, list_activities_for_deal, log_activity
-from app.services.auth import clean_owner_key, sanitize_text
+from app.services.auth import clean_http_url, clean_owner_key, sanitize_text
 from app.services.catalog import get_service, get_service_by_slug
 from app.services import deal_fields
 from app.services.deal_tags import (
@@ -161,11 +161,11 @@ def create_lead(
         "website": sanitize_text(website, max_len=254) or None,
         "title": sanitize_text(title, max_len=120) or None,
         "address": sanitize_text(address, max_len=300) or None,
-        "linkedin_url": sanitize_text(linkedin_url, max_len=300) or None,
-        "x_url": sanitize_text(x_url, max_len=300) or None,
-        "instagram_url": sanitize_text(instagram_url, max_len=300) or None,
-        "facebook_url": sanitize_text(facebook_url, max_len=300) or None,
-        "youtube_url": sanitize_text(youtube_url, max_len=300) or None,
+        "linkedin_url": clean_http_url(linkedin_url, max_len=300),
+        "x_url": clean_http_url(x_url, max_len=300),
+        "instagram_url": clean_http_url(instagram_url, max_len=300),
+        "facebook_url": clean_http_url(facebook_url, max_len=300),
+        "youtube_url": clean_http_url(youtube_url, max_len=300),
         "industry": sanitize_text(industry, max_len=120) or None,
         "preferred_channel": (preferred_channel or "").strip().lower() or None,
         "source": sanitize_text(source, max_len=120) or None,
@@ -256,9 +256,12 @@ def update_lead(lead_id: int, *, fill_empty_only=True, tags=None, add_tags=None,
     text_limits = {
         "name": 200, "contact_name": 200, "company_name": 200, "email": 254,
         "phone": 50, "website": 254, "title": 120, "address": 300,
-        "linkedin_url": 300, "x_url": 300, "instagram_url": 300,
-        "facebook_url": 300, "youtube_url": 300, "industry": 120, "source": 120,
+        "industry": 120, "source": 120,
         "next_action": 500, "external_ref": 200,
+    }
+    url_fields = {
+        "linkedin_url": 300, "x_url": 300, "instagram_url": 300,
+        "facebook_url": 300, "youtube_url": 300,
     }
     long_text = {"pain_points": 2000, "goals": 2000}
     for key in LEAD_WRITE_FIELDS:
@@ -267,6 +270,8 @@ def update_lead(lead_id: int, *, fill_empty_only=True, tags=None, add_tags=None,
         value = fields[key]
         if key in long_text:
             value = sanitize_text(value or "", max_len=long_text[key], allow_newlines=True) or None
+        elif key in url_fields:
+            value = clean_http_url(value, max_len=url_fields[key])
         elif key in text_limits:
             value = sanitize_text(value or "", max_len=text_limits[key]) or None
         elif key == "preferred_channel":

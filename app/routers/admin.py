@@ -188,6 +188,10 @@ actions_router = APIRouter(prefix="", tags=["admin"], dependencies=_EVERY_PAGE)
 templates = Jinja2Templates(directory="app/templates")
 templates.env.filters["tel_href"] = to_tel_href
 templates.env.tests["dialable"] = has_callable_phone
+templates.env.tests["http_url"] = lambda value: bool(
+    isinstance(value, str)
+    and (value.lower().startswith("http://") or value.lower().startswith("https://"))
+)
 
 
 def _date_input(value):

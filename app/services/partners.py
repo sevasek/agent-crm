@@ -2,7 +2,7 @@ from datetime import datetime, timezone
 from urllib.parse import urlparse
 
 from app.database import get_db
-from app.services.auth import clean_owner_key, sanitize_text
+from app.services.auth import clean_http_url, clean_owner_key, sanitize_text
 from app.services.matching import matcher
 from app.services.phone import phone_digits
 
@@ -66,7 +66,7 @@ def platform_field_for_url(url):
 
 
 def _clean_social_url(value):
-    return sanitize_text(value, max_len=300) or None
+    return clean_http_url(value, max_len=300)
 
 
 def apply_social_fields(existing=None, incoming=None):
@@ -98,23 +98,24 @@ def primary_social_url(partner):
     if not partner:
         return None
     for field in SOCIAL_FIELDS:
-        if partner.get(field):
-            return partner[field]
-    return partner.get("social_url") or None
+        url = _clean_social_url(partner.get(field))
+        if url:
+            return url
+    return _clean_social_url(partner.get("social_url"))
 
 
 def listed_social_links(partner):
-    """(label, url) pairs for display, skipping blanks."""
+    """(label, url) pairs for display, skipping blanks and non-http(s) URLs."""
     if not partner:
         return []
     links = []
     seen = set()
     for field, label, _hosts in SOCIAL_PLATFORMS:
-        url = partner.get(field)
+        url = _clean_social_url(partner.get(field))
         if url and url not in seen:
             links.append((label, url))
             seen.add(url)
-    leftover = partner.get("social_url")
+    leftover = _clean_social_url(partner.get("social_url"))
     if leftover and leftover not in seen:
         links.append(("Profile", leftover))
     return links

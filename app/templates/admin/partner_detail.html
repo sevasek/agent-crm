@@ -21,7 +21,9 @@
     {% if partner.preferred_channel %}<li>prefers {{ partner.preferred_channel }}</li>{% endif %}
     {% if partner.address %}<li>{{ partner.address }}</li>{% endif %}
     {% for label, url in social_links %}
+    {% if url is http_url %}
     <li><a href="{{ url }}" target="_blank" rel="noopener">{{ label }}</a></li>
+    {% endif %}
     {% endfor %}
     {% for t in partner_tags %}
     <li><a class="pill pill-tag" href="/contacts/partners?tag={{ t }}">{{ t }}</a></li>

@@ -13,11 +13,12 @@ as `vX.Y.Z` and `latest`, as documented in the README.
 
 ### Fixed
 
-- Live refresh sees a commit even when SQLite checkpoints while the stamp is
-  read. The stamp hashes the database and WAL contents and reads them again if
-  they changed. It no longer uses the file's time and size, which can stay the
-  same when SQLite rewrites pages in place and the filesystem has not ticked
-  mtime yet (#392, #410).
+- Live refresh looks again when it cannot get a stable read of the database
+  and WAL. The stamp hashes those files and rereads them if they changed. It
+  does not return an unconfirmed pair after the retry budget; that path uses a
+  fresh value so a check is not treated as unchanged. The stamp no longer uses
+  the file's time and size, which can stay the same when SQLite rewrites pages
+  in place and the filesystem has not ticked mtime yet (#392, #410).
 - On a phone at 352×552 and 360×552, the sticky call-outcome bar no longer
   covers the Call button (#393).
 - `scripts/backup.sh` works when only the container can read the database, as in

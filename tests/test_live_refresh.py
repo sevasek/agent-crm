@@ -63,6 +63,45 @@ def test_a_checkpoint_during_the_stamp_still_changes_it(db, monkeypatch):
             holder.__exit__(None, None, None)
 
 
+def test_an_unstable_stamp_does_not_return_the_pre_commit_stamp(db, monkeypatch):
+    """If the files never settle, a checkpoint on the last read must not restore the old stamp."""
+    holder = get_db()
+    conn = holder.__enter__()
+    conn.execute("SELECT * FROM deals").fetchall()
+    closed = False
+    try:
+        before = change_stamp()
+        _write()  # stays in the WAL while holder is open
+        real_marks = database._stamp_marks
+        real_mark = database._nonempty_file_mark
+        calls = {"n": 0}
+
+        def marks():
+            nonlocal closed
+            calls["n"] += 1
+            if calls["n"] <= database._STAMP_CONFIRM_READS:
+                pair = real_marks()
+                _write()  # keep the WAL changing so no pair is confirmed
+                return pair
+
+            def mark_then_checkpoint(path):
+                nonlocal closed
+                mark = real_mark(path)
+                if path == database.get_db_path() and not closed:
+                    closed = True
+                    holder.__exit__(None, None, None)
+                return mark
+
+            monkeypatch.setattr(database, "_nonempty_file_mark", mark_then_checkpoint)
+            return real_marks()
+
+        monkeypatch.setattr(database, "_stamp_marks", marks)
+        assert change_stamp() != before
+    finally:
+        if not closed:
+            holder.__exit__(None, None, None)
+
+
 @pytest.mark.parametrize("url", PAGES)
 def test_an_unchanged_page_is_an_empty_204(logged_in_client, url):
     version = _version(logged_in_client.get(url).text)

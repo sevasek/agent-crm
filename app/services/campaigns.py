@@ -1,11 +1,13 @@
-"""Campaign records — the shared pitch for a set of deals.
+"""Campaign records — the shared pitch for a set of leads and opportunities.
 
-A deal belongs to a campaign when it carries the tag `campaign:<slug>`.
-There is no `campaign_id` on `deals`. The tag is already how the call
-queue, ingest, and deal list select a campaign, and one deal can carry
-more than one. A second id would drift from those tags. Creating a
-campaign with a slug that is already on deals links those deals without
-rewriting them. Renaming the slug rewrites the tag.
+A lead or opportunity belongs to a campaign when it carries the tag
+`campaign:<slug>`. There is no `campaign_id` on `deals`. The call queue,
+the pipeline board, the deals list, and the leads list filter on that tag.
+Lead ingest can write the tag and does not filter on it. One record can
+carry more than one campaign tag. A second id would drift from those tags.
+Creating a campaign with a slug that is already on a lead or opportunity
+links those records without rewriting them. Renaming the slug rewrites the
+tag.
 
 Lead-specific notes stay on the deal timeline. This table holds only the
 parts that are the same for every lead in the campaign.

@@ -218,16 +218,29 @@ def _write_service_plan(db, deal, service, plan):
     return True
 
 
+def _open_opportunity_error(deal):
+    """Error when a pipeline or service change is not allowed on this record."""
+    if not deal:
+        return "not_found"
+    if deal.get("type") != "opportunity":
+        return "not_an_opportunity"
+    if not deal.get("active", 1):
+        return "deal_lost"
+    return None
+
+
 def set_deal_service(deal_id: int, service_id: int, *, offer_id=UNSET):
     """Move a deal to another service. Returns (deal, None) or (None, error).
 
     The service must exist and be active. See `_plan_service_change` for the
     offer rule. Does not change stage, tags, next action, or next action date.
     Logs `Service changed: {old slug} -> {new slug}` when the service id changes.
+    Only an active opportunity can change service.
     """
     deal = get_deal(deal_id)
-    if not deal:
-        return None, "not_found"
+    blocked = _open_opportunity_error(deal)
+    if blocked:
+        return None, blocked
     _ids, error, _blocked = assign_deals_service([deal], service_id, offer_id=offer_id)
     if error:
         return None, error
@@ -250,6 +263,9 @@ def assign_deals_service(deals, service_id: int, *, offer_id=UNSET):
     plans = []
     blocked = []
     for deal in deals or []:
+        lifecycle = _open_opportunity_error(deal)
+        if lifecycle:
+            return None, lifecycle, None
         plan, error = _plan_service_change(deal, service, offer_id)
         if error == "offer_service_mismatch":
             blocked.append(deal["id"])
@@ -338,19 +354,18 @@ def create_deal(partner_id: int, service_id: int, source: str = "", value_estima
     lost one is marked lost as a move there would mark it. No won webhook or
     stage automations run, because the deal never moved.
     """
+    if not get_partner(partner_id) or not get_service(service_id):
+        return None
     if not stage or not pipeline_stages.get_stage(stage):
         stage = pipeline_stages.default_stage_key()
     stage_meta = pipeline_stages.get_stage(stage) or {}
     closed_at = None
     if stage_meta.get("is_won"):
         closed_at = datetime.now(timezone.utc).replace(tzinfo=None).isoformat()
-    if offer_id and get_offer(offer_id):
-        pass
-    elif attach_default_offer:
-        offer_id = default_offer_id()
-    else:
-        offer_id = None
-    cleaned_parent, _parent_error = validate_parent_link(None, parent_deal_id, partner_id)
+    offer_id = _offer_id_for_new_deal(offer_id, service_id, attach_default_offer)
+    cleaned_parent, parent_error = validate_parent_link(None, parent_deal_id, partner_id)
+    if parent_error:
+        return None
     try:
         priority_value = int(priority) if priority not in (None, "") else 0
     except (TypeError, ValueError):
@@ -406,7 +421,42 @@ def create_deal(partner_id: int, service_id: int, source: str = "", value_estima
         _marked, lost_error = mark_lost(deal_id, lost_reason=LOST_STAGE_REASON)
         if lost_error:
             logger.warning("could not mark new deal %s lost: %s", deal_id, lost_error)
+            _delete_unmarked_deal(deal_id)
+            return None
     return deal_id
+
+
+def _offer_id_for_new_deal(offer_id, service_id, attach_default_offer):
+    """Offer to store on create. A passed offer that cannot sit on this service is dropped.
+
+    Opportunity ingest calls create_deal and treats the returned id as success, so a
+    bad offer does not abort the insert. POST /deals rejects that offer before create.
+    """
+    if offer_id:
+        offer = get_offer(offer_id)
+        if (
+            offer
+            and int(offer.get("active") or 0)
+            and not _offer_tied_to_other_service(offer, service_id)
+        ):
+            return offer["id"]
+        return None
+    if not attach_default_offer:
+        return None
+    default_id = default_offer_id()
+    default = get_offer(default_id) if default_id else None
+    if default and not _offer_tied_to_other_service(default, service_id):
+        return default["id"]
+    return None
+
+
+def _delete_unmarked_deal(deal_id):
+    """Remove a deal that was inserted in a lost stage but could not be marked lost."""
+    with get_db() as db:
+        db.execute("DELETE FROM activities WHERE deal_id = ?", (deal_id,))
+        db.execute("DELETE FROM deal_tags WHERE deal_id = ?", (deal_id,))
+        db.execute("DELETE FROM deals WHERE id = ?", (deal_id,))
+        db.commit()
 
 
 def get_deal(deal_id: int):
@@ -586,9 +636,16 @@ def open_record_counts(column: str) -> dict:
     if column not in ("service_id", "offer_id"):
         raise ValueError(column)
     with get_db() as db:
+        won = pipeline_stages.won_stage_keys()
+        won_sql = ""
+        params = []
+        if won:
+            won_sql = f" AND stage NOT IN ({','.join('?' * len(won))})"
+            params.extend(won)
         rows = db.execute(
             f"SELECT {column} AS ref, type, COUNT(*) AS n FROM deals"
-            f" WHERE active = 1 AND {column} IS NOT NULL GROUP BY {column}, type"
+            f" WHERE active = 1{won_sql} AND {column} IS NOT NULL GROUP BY {column}, type",
+            params,
         ).fetchall()
     counts = {}
     for row in rows:
@@ -614,6 +671,8 @@ def validate_parent_link(deal_id, parent_deal_id, partner_id):
     parent = get_deal(parent_id)
     if not parent:
         return None, "parent_not_found"
+    if parent.get("type") != "opportunity":
+        return None, "parent_not_opportunity"
     if partner_id and parent["partner_id"] != partner_id:
         return None, "parent_partner_mismatch"
     if _makes_cycle(deal_id, parent_id, _parent_links()):
@@ -675,7 +734,10 @@ def update_deal_fields(deal_id: int, **fields):
     if "owner_key" in updates:
         updates["owner_key"] = clean_owner_key(updates["owner_key"])
     if "offer_id" in updates:
-        updates["offer_id"] = updates["offer_id"] if get_offer(updates["offer_id"]) else None
+        if updates["offer_id"] in (None, "", 0, "0"):
+            updates["offer_id"] = None
+        elif not get_offer(updates["offer_id"]):
+            return False
     if "parent_deal_id" in updates:
         deal = get_deal(deal_id)
         if not deal:
@@ -685,21 +747,27 @@ def update_deal_fields(deal_id: int, **fields):
             return False
         updates["parent_deal_id"] = cleaned
     if "probability" in updates:
-        try:
-            value = int(updates["probability"]) if updates["probability"] not in (None, "") else None
-        except (TypeError, ValueError):
-            value = None
-        if value is not None and (value < 0 or value > 100):
-            value = None
-        updates["probability"] = value
+        if updates["probability"] in (None, ""):
+            updates["probability"] = None
+        else:
+            try:
+                value = int(updates["probability"])
+            except (TypeError, ValueError):
+                return False
+            if value < 0 or value > 100:
+                return False
+            updates["probability"] = value
     if "priority" in updates:
-        try:
-            value = int(updates["priority"]) if updates["priority"] not in (None, "") else 0
-        except (TypeError, ValueError):
-            value = 0
-        if value < 0 or value > 3:
-            value = 0
-        updates["priority"] = value
+        if updates["priority"] in (None, ""):
+            updates["priority"] = 0
+        else:
+            try:
+                value = int(updates["priority"])
+            except (TypeError, ValueError):
+                return False
+            if value < 0 or value > 3:
+                return False
+            updates["priority"] = value
     if "expected_close" in updates:
         updates["expected_close"] = sanitize_text(updates["expected_close"] or "", max_len=32) or None
     if not updates:
@@ -717,6 +785,20 @@ def _lost_reason_was_supplied(lost_reason_id, lost_reason) -> bool:
     if lost_reason_id not in (None, "", 0, "0"):
         return True
     return bool(lost_reason)
+
+
+def _lost_reason_usable(reason, deal) -> bool:
+    """A new loss needs an active reason. The legacy shim name stays usable while inactive.
+
+    Keeping the reason already on the record is allowed after that reason is retired.
+    """
+    if not reason:
+        return False
+    if reason.get("active"):
+        return True
+    if reason.get("name") == LOST_STAGE_REASON:
+        return True
+    return deal.get("lost_reason_id") == reason.get("id")
 
 
 def mark_lost(deal_id: int, *, lost_reason_id=None, lost_reason=None, note=""):
@@ -739,12 +821,12 @@ def mark_lost(deal_id: int, *, lost_reason_id=None, lost_reason=None, note=""):
         # A merged source keeps its Duplicate reason.
         if not supplied or deal.get("merged_into_id"):
             return None, "already_lost"
-        if not reason:
+        if not reason or not _lost_reason_usable(reason, deal):
             return None, "invalid_lost_reason"
         if deal.get("lost_reason_id") == reason["id"]:
             return None, "already_lost"
         return _change_lost_reason(deal, reason, note)
-    if not reason:
+    if not reason or not _lost_reason_usable(reason, deal):
         return None, "invalid_lost_reason"
     with get_db() as db:
         write_lost(db, deal, reason, note)
@@ -846,13 +928,19 @@ def restore_deal(deal_id: int):
         if meta and meta["is_lost"]:
             stage = pipeline_stages.default_stage_key()
     now = datetime.now(timezone.utc).replace(tzinfo=None).isoformat()
+    # Restore clears closed_at for an open record. A win that was marked lost
+    # comes back on the won stage, and a won opportunity needs a close date.
+    closed_at = None
+    restored_meta = pipeline_stages.get_stage(stage) if deal.get("type") == "opportunity" else None
+    if restored_meta and restored_meta.get("is_won"):
+        closed_at = now
     with get_db() as db:
         db.execute(
             """UPDATE deals
                SET active = 1, lost_reason_id = NULL, lost_note = NULL,
-                   closed_at = NULL, stage = ?, updated_at = ?
+                   closed_at = ?, stage = ?, updated_at = ?
                WHERE id = ?""",
-            (stage, now, deal_id),
+            (closed_at, stage, now, deal_id),
         )
         db.commit()
     log_activity(deal.get("partner_id"), "system", "Restored from lost", deal_id=deal_id)
@@ -912,6 +1000,21 @@ def _compact_board_order(db, stage: str, active=1) -> None:
         )
 
 
+def _restore_stage_after_failed_loss(deal_id, old_stage, old_closed_at):
+    """Put the stage back when the lost-stage shim could not archive the deal."""
+    now = datetime.now(timezone.utc).replace(tzinfo=None).isoformat()
+    deal = get_deal(deal_id)
+    with get_db() as db:
+        db.execute(
+            "UPDATE deals SET stage = ?, closed_at = ?, updated_at = ? WHERE id = ?",
+            (old_stage, old_closed_at, now, deal_id),
+        )
+        if deal:
+            _compact_board_order(db, deal["stage"], active=deal.get("active", 1))
+            _compact_board_order(db, old_stage, active=deal.get("active", 1))
+        db.commit()
+
+
 def set_deal_stage(deal_id: int, new_stage: str, position=None) -> bool:
     """`_change_stage` for callers that only need to know it was accepted."""
     return _change_stage(deal_id, new_stage, position)[0]
@@ -939,7 +1042,10 @@ def _change_stage(deal_id: int, new_stage: str, position=None, *,
     deal = get_deal(deal_id)
     if not deal:
         return False, False
+    if _open_opportunity_error(deal):
+        return False, False
     old_stage = deal["stage"]
+    old_closed_at = deal.get("closed_at")
     parsed_position = _coerce_board_position(position)
     stage_changed = old_stage != new_stage
     if not stage_changed and parsed_position is None:
@@ -973,6 +1079,8 @@ def _change_stage(deal_id: int, new_stage: str, position=None, *,
         marked, lost_error = mark_lost(deal_id, lost_reason=lost_reason, note=note)
         if lost_error and lost_error not in ("already_lost",):
             logger.warning("is_lost shim failed for deal %s: %s", deal_id, lost_error)
+            _restore_stage_after_failed_loss(deal_id, old_stage, old_closed_at)
+            return False, False
         if marked:
             deal = marked
             reached_out = _nurture_ran(marked)
@@ -980,7 +1088,7 @@ def _change_stage(deal_id: int, new_stage: str, position=None, *,
     if stage_meta["triggers_nurture"]:
         partner = get_partner(deal["partner_id"])
         service = get_service(deal["service_id"])
-        status, message = enroll_partner_in_nurture(partner, service, deal_id=deal_id)
+        status, message = enroll_partner_in_nurture(partner, service, deal_id=deal_id, deal=deal)
         if status != NURTURE_SKIPPED:
             reached_out = reached_out or nurture_configured()
             log_system_activity(
@@ -1041,7 +1149,7 @@ def _apply_call_outcome(deal_id: int, outcome: str, note: str = "", *, lost_reas
     if outcome not in _CALL_OUTCOME_MAP:
         return False, False
     deal = get_deal(deal_id)
-    if not deal:
+    if not deal or _open_opportunity_error(deal):
         return False, False
 
     label, target = _CALL_OUTCOME_MAP[outcome]

@@ -266,6 +266,8 @@ def create_task(deal_id: int, title: str, *, brief="", owner=None, status=None,
     deal = get_deal(deal_id)
     if not deal:
         return None, "not_found", False
+    if not deal.get("active", 1):
+        return None, "deal_lost", False
     title = sanitize_text(title, max_len=200)
     if not title:
         return None, "title_required", False

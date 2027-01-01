@@ -216,10 +216,11 @@ def test_lost_stage_shim_does_not_replace_an_existing_reason(db):
     service_id = create_service("Consulting", "consulting-shim-dq")
     deal_id = create_deal(partner_id, service_id)
     lost, _ = mark_lost(deal_id, lost_reason="No budget")
-    assert set_deal_stage(deal_id, "lost") is True
+    assert set_deal_stage(deal_id, "lost") is False
     fresh = get_deal(deal_id)
     assert fresh["lost_reason_id"] == lost["lost_reason_id"]
-    assert fresh["stage"] == "lost"
+    assert fresh["stage"] == lost["stage"]
+    assert fresh["active"] == 0
 
 
 def test_lists_and_pages_say_disqualified(logged_in_client, db):
